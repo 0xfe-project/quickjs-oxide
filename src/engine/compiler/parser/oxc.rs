@@ -13,7 +13,7 @@ use crate::engine::compiler::model::ir::function::{
 };
 use crate::engine::compiler::model::ir::{IdentifierAccess, IrConstant, IrOp};
 use crate::engine::compiler::parser::builder::FunctionBuilder;
-use crate::engine::compiler::parser::context::{Parser, StatementCompletion};
+use crate::engine::compiler::parser::context::{BreakControlKind, Parser, StatementCompletion};
 use crate::engine::value::{JsString, PrimitiveValue as Value};
 use crate::source::{QuickJsSourceLocator, SourceLocation, SourceOffset, SourceSpan};
 use tachyon_frontend::oxc::ast::ast::*;
@@ -221,15 +221,9 @@ impl<'source> Parser<'source> {
                 self.oxc_unsupported(class.span(), "class declarations")
             }
             Statement::ForStatement(statement) => self.lower_oxc_for(statement, completion),
-            Statement::ForInStatement(statement) => {
-                self.oxc_unsupported(statement.span(), "for-in statements")
-            }
-            Statement::ForOfStatement(statement) => {
-                self.oxc_unsupported(statement.span(), "for-of statements")
-            }
-            Statement::SwitchStatement(statement) => {
-                self.oxc_unsupported(statement.span(), "switch statements")
-            }
+            Statement::ForInStatement(statement) => self.lower_oxc_for_in(statement, completion),
+            Statement::ForOfStatement(statement) => self.lower_oxc_for_of(statement, completion),
+            Statement::SwitchStatement(statement) => self.lower_oxc_switch(statement, completion),
             Statement::TryStatement(statement) => self.lower_oxc_try(statement, completion),
             Statement::BreakStatement(statement) => self.lower_oxc_loop_jump(statement.span, false),
             Statement::ContinueStatement(statement) => {
@@ -1045,4 +1039,365 @@ fn oxc_binary_instruction(operator: BinaryOperator) -> Option<Instruction> {
         BinaryOperator::Instanceof => Instruction::InstanceOf,
         BinaryOperator::In => Instruction::In,
     })
+}
+
+impl<'source> Parser<'source> {
+    // For-in statement lowering
+    // Implements: for (let/const/var x in obj) { body }
+    // Stack layout: [ ...entry | enumerator | value ]
+    fn lower_oxc_for_in(
+        &mut self,
+        statement: &ForInStatement<'_>,
+        completion: StatementCompletion,
+    ) -> Result<(), Error> {
+        let entry_depth = self.current_ir().context.stack_depth;
+        let outer_scope = self.current_ir().context.current_scope;
+
+        // Jump to expression (right-hand side) first
+        let expression_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+        let assignment_target = self.current_ir().ops.len();
+
+        // Stack here: [ ...entry | enumerator | value ]
+        self.current_ir_mut().context.stack_depth = entry_depth + 2;
+
+        // Lower the assignment target (left-hand side)
+        self.lower_oxc_for_in_assignment(&statement.left)?;
+        self.require_stack_depth(entry_depth + 1, "for-in assignment target")?;
+
+        let body_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+        // Expression target: evaluate the object being iterated
+        let expression_target = self.current_ir().ops.len();
+        self.patch_jump(expression_jump, expression_target)?;
+        self.current_ir_mut().context.stack_depth = entry_depth;
+
+        // Lower the right-hand side expression
+        self.lower_oxc_expression(&statement.right)?;
+
+        // Start for-in enumeration: pushes enumerator onto stack
+        self.emit_instruction(Instruction::ForInStart)?;
+        let record_depth = entry_depth + 1;
+        self.require_stack_depth(record_depth, "for-in iterator start")?;
+
+        let next_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+        // Body: execute loop body
+        let body_target = self.current_ir().ops.len();
+        self.patch_jump(body_jump, body_target)?;
+        self.current_ir_mut().context.stack_depth = record_depth;
+
+        // Push for-in control onto break/continue stack
+        self.push_for_in_control(entry_depth, None, outer_scope)?;
+
+        // Lower the loop body
+        self.lower_oxc_statement(&statement.body, completion)?;
+        self.require_stack_depth(record_depth, "for-in body")?;
+
+        // Next iteration: get next property or finish
+        let next_target = self.current_ir().ops.len();
+        self.patch_jump(next_jump, next_target)?;
+        self.emit_instruction(Instruction::ForInNext)?;
+
+        // If more properties, jump back to assignment; otherwise exit
+        let assignment_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        self.patch_jump(assignment_jump, assignment_target)?;
+
+        // Exit: drop enumerator
+        self.emit_instruction(Instruction::Drop)?;
+        let break_target = self.current_ir().ops.len();
+        self.emit_instruction(Instruction::Drop)?;
+        self.require_stack_depth(entry_depth, "for-in close")?;
+
+        // Patch control flow jumps
+        let control = self.pop_break_control()?;
+        if control.kind != BreakControlKind::ForIn || control.drop_count != 1 {
+            return Err(Error::internal("for-in control stack is unbalanced"));
+        }
+        for jump in control.continue_jumps {
+            self.patch_jump(jump, next_target)?;
+        }
+        for jump in control.break_jumps {
+            self.patch_jump(jump, break_target)?;
+        }
+
+        Ok(())
+    }
+
+    // For-of statement lowering
+    // Implements: for (let/const/var x of iterable) { body }
+    // Stack layout: [ ...entry | iter_record(3 slots) | value ]
+    fn lower_oxc_for_of(
+        &mut self,
+        statement: &ForOfStatement<'_>,
+        completion: StatementCompletion,
+    ) -> Result<(), Error> {
+        let entry_depth = self.current_ir().context.stack_depth;
+        let outer_scope = self.current_ir().context.current_scope;
+        let await_flag = statement.r#await; // for await (x of async_iter)
+
+        if await_flag {
+            return self.oxc_unsupported(statement.span(), "for-await-of statements");
+        }
+
+        // Jump to expression (right-hand side) first
+        let expression_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+        let assignment_target = self.current_ir().ops.len();
+
+        // Stack here: [ ...entry | iter_record(3) | value ]
+        self.current_ir_mut().context.stack_depth = entry_depth + 4;
+
+        // Lower the assignment target (left-hand side)
+        self.lower_oxc_for_of_assignment(&statement.left)?;
+        self.require_stack_depth(entry_depth + 3, "for-of assignment target")?;
+
+        let body_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+        // Expression target: evaluate the iterable being iterated
+        let expression_target = self.current_ir().ops.len();
+        self.patch_jump(expression_jump, expression_target)?;
+        self.current_ir_mut().context.stack_depth = entry_depth;
+
+        // Lower the right-hand side expression
+        self.lower_oxc_expression(&statement.right)?;
+
+        // Start for-of iteration: pushes 3-slot iterator record onto stack
+        self.emit_instruction(Instruction::ForOfStart)?;
+        let record_depth = entry_depth + 3;
+        self.require_stack_depth(record_depth, "for-of iterator start")?;
+
+        let next_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+        // Body: execute loop body
+        let body_target = self.current_ir().ops.len();
+        self.patch_jump(body_jump, body_target)?;
+        self.current_ir_mut().context.stack_depth = record_depth;
+
+        // Push for-of control onto break/continue stack
+        self.push_for_of_control(entry_depth, None, outer_scope)?;
+
+        // Lower the loop body
+        self.lower_oxc_statement(&statement.body, completion)?;
+        self.require_stack_depth(record_depth, "for-of body")?;
+
+        // Next iteration: call iterator.next()
+        let next_target = self.current_ir().ops.len();
+        self.patch_jump(next_jump, next_target)?;
+        self.emit_instruction(Instruction::ForOfNext(0))?;
+
+        // If iterator not done, jump back to assignment; otherwise exit
+        let assignment_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        self.patch_jump(assignment_jump, assignment_target)?;
+
+        // Exit: close iterator and clean up
+        self.emit_instruction(Instruction::Drop)?;
+        let break_target = self.current_ir().ops.len();
+        self.emit_instruction(Instruction::IteratorClose)?;
+        self.require_stack_depth(entry_depth, "for-of close")?;
+
+        // Patch control flow jumps
+        let control = self.pop_break_control()?;
+        if control.kind != BreakControlKind::ForOf || control.drop_count != 3 {
+            return Err(Error::internal("for-of control stack is unbalanced"));
+        }
+        for jump in control.continue_jumps {
+            self.patch_jump(jump, next_target)?;
+        }
+        for jump in control.break_jumps {
+            self.patch_jump(jump, break_target)?;
+        }
+
+        Ok(())
+    }
+
+    fn lower_oxc_for_of_assignment(&mut self, left: &ForStatementLeft<'_>) -> Result<(), Error> {
+        // Same logic as for-in assignment
+        match left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                if decl.declarations.len() != 1 {
+                    return Err(Error::syntax(
+                        "for-of head must have exactly one binding",
+                        self.oxc_span(decl.span).unwrap_or_default(),
+                    ));
+                }
+                let declarator = &decl.declarations[0];
+                let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind else {
+                    return self.oxc_unsupported(declarator.id.span(), "destructuring in for-of");
+                };
+
+                let name = self.names.intern(identifier.name.as_str());
+                let span = self.oxc_span(identifier.span)?;
+
+                if !matches!(decl.kind, VariableDeclarationKind::Var) {
+                    let is_const = decl.kind == VariableDeclarationKind::Const;
+                    self.register_lexical_binding(name, span, span, false, is_const)?;
+                }
+
+                self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+            }
+            ForStatementLeft::AssignmentTargetIdentifier(ident) => {
+                let name = self.names.intern(ident.name.as_str());
+                let span = self.oxc_span(ident.span)?;
+                self.emit_identifier(name, span, IdentifierAccess::Put)?;
+            }
+            _ => {
+                // We've matched VariableDeclaration and AssignmentTargetIdentifier above.
+                // Any other case is a complex form like computed property or destructuring.
+                return self.oxc_unsupported(left.span(), "complex assignment targets in for-of");
+            }
+        }
+        Ok(())
+    }
+
+    // Switch statement lowering
+    // Implements: switch (discriminant) { case expr: statements; default: statements; }
+    // Stack layout: [ ...entry | discriminant ]
+    fn lower_oxc_switch(
+        &mut self,
+        statement: &SwitchStatement<'_>,
+        completion: StatementCompletion,
+    ) -> Result<(), Error> {
+        let outer_depth = self.current_ir().context.stack_depth;
+
+        // Evaluate discriminant and keep it on stack
+        self.lower_oxc_expression(&statement.discriminant)?;
+        let switch_depth = outer_depth + 1;
+        self.require_stack_depth(switch_depth, "switch discriminant")?;
+
+        // Enter switch scope and push break control
+        let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Switch);
+        self.push_break_control(BreakControlKind::Switch, None, switch_depth, 1);
+
+        let mut pending_no_match: Option<usize> = None;
+        let mut default_target: Option<usize> = None;
+
+        // Iterate through cases: emit test chains, track body targets
+        for case in &statement.cases {
+            if let Some(test) = &case.test {
+                // Regular case with test expression
+                let previous_no_match = pending_no_match.take();
+                let fallthrough_jump = if previous_no_match.is_some() {
+                    Some(self.emit_instruction(Instruction::Goto(u32::MAX))?)
+                } else {
+                    None
+                };
+
+                let test_target = self.current_ir().ops.len();
+                if let Some(previous_no_match) = previous_no_match {
+                    self.patch_jump(previous_no_match, test_target)?;
+                }
+
+                // Support consecutive case labels without body (e.g., case 1: case 2: body)
+                let mut matched_jumps = Vec::new();
+
+                // This case's test
+                self.emit_instruction(Instruction::Dup)?;
+                self.lower_oxc_expression(test)?;
+                self.emit_instruction(Instruction::StrictEq)?;
+
+                // Check if next is also a case (fallthrough pattern)
+                // Note: OXC structure doesn't have consecutive labels in same case,
+                // but consequent can be empty for fallthrough
+                if case.consequent.is_empty() {
+                    // Empty consequent means fallthrough to next case
+                    matched_jumps.push(self.emit_instruction(Instruction::IfTrue(u32::MAX))?);
+                } else {
+                    // Non-empty consequent: jump to body if matched
+                    pending_no_match = Some(self.emit_instruction(Instruction::IfFalse(u32::MAX))?);
+                    let body_target = self.current_ir().ops.len();
+                    if let Some(fallthrough_jump) = fallthrough_jump {
+                        self.patch_jump(fallthrough_jump, body_target)?;
+                    }
+                    for matched_jump in matched_jumps {
+                        self.patch_jump(matched_jump, body_target)?;
+                    }
+                    self.require_stack_depth(switch_depth, "switch case tests")?;
+
+                    // Emit case body
+                    self.lower_oxc_statements(&case.consequent, completion)?;
+                    self.require_stack_depth(switch_depth, "switch case body")?;
+                }
+            } else {
+                // Default case
+                if default_target.is_some() {
+                    return Err(Error::syntax(
+                        "duplicate default clause",
+                        self.oxc_span(case.span).unwrap_or_default(),
+                    ));
+                }
+                if pending_no_match.is_none() {
+                    pending_no_match = Some(self.emit_instruction(Instruction::Goto(u32::MAX))?);
+                }
+                default_target = Some(self.current_ir().ops.len());
+
+                // Emit default body
+                self.lower_oxc_statements(&case.consequent, completion)?;
+                self.require_stack_depth(switch_depth, "switch default body")?;
+            }
+        }
+
+        // Patch final no-match jump to default or exit
+        let no_match_target = default_target.unwrap_or(self.current_ir().ops.len());
+        if let Some(pending_no_match) = pending_no_match {
+            self.patch_jump(pending_no_match, no_match_target)?;
+        }
+
+        // Exit: drop discriminant and clean up
+        let break_target = self.current_ir().ops.len();
+        self.emit_instruction(Instruction::Drop)?;
+        self.require_stack_depth(outer_depth, "switch tail")?;
+
+        // Patch all break jumps
+        let control = self.pop_break_control()?;
+        if !control.continue_jumps.is_empty() {
+            return Err(Error::internal("switch received a continue jump"));
+        }
+        for jump in control.break_jumps {
+            self.patch_jump(jump, break_target)?;
+        }
+
+        self.pop_scope(scope)?;
+        Ok(())
+    }
+
+    fn lower_oxc_for_in_assignment(&mut self, left: &ForStatementLeft<'_>) -> Result<(), Error> {
+        match left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                // for (let/const/var x in obj)
+                if decl.declarations.len() != 1 {
+                    return Err(Error::syntax(
+                        "for-in head must have exactly one binding",
+                        self.oxc_span(decl.span).unwrap_or_default(),
+                    ));
+                }
+                let declarator = &decl.declarations[0];
+                let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind else {
+                    return self.oxc_unsupported(declarator.id.span(), "destructuring in for-in");
+                };
+
+                let name = self.names.intern(identifier.name.as_str());
+                let span = self.oxc_span(identifier.span)?;
+
+                // Register the binding if it's lexical (let/const)
+                if !matches!(decl.kind, VariableDeclarationKind::Var) {
+                    let is_const = decl.kind == VariableDeclarationKind::Const;
+                    self.register_lexical_binding(name, span, span, false, is_const)?;
+                }
+
+                // Emit assignment
+                self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+            }
+            ForStatementLeft::AssignmentTargetIdentifier(ident) => {
+                // for (x in obj) where x is an existing variable
+                let name = self.names.intern(ident.name.as_str());
+                let span = self.oxc_span(ident.span)?;
+                self.emit_identifier(name, span, IdentifierAccess::Put)?;
+            }
+            _ => {
+                // We've matched VariableDeclaration and AssignmentTargetIdentifier above.
+                // Any other case is a complex form like computed property or destructuring.
+                return self.oxc_unsupported(left.span(), "complex assignment targets in for-in");
+            }
+        }
+        Ok(())
+    }
 }
