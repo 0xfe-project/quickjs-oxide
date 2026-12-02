@@ -27,6 +27,7 @@ path = "src/main.rs"
 
 [features]
 default = []
+tachyon-frontend = ["quickjs-oxide/tachyon-frontend"]
 test262-host = ["quickjs-oxide/test262-host"]
 # `qjs --gc-stress=N`: the stress collector.
 gc-stress = ["quickjs-oxide/gc-stress"]

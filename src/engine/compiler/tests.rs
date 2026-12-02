@@ -155,3 +155,35 @@ mod array_literals;
 mod debug;
 
 mod raw_source;
+
+#[cfg(feature = "tachyon-frontend")]
+#[test]
+fn tachyon_sidecar_maps_stack_instructions_to_oxc_nodes() {
+    let function = compile_unlinked_script("const x = 40; x + 2").unwrap();
+    let metadata = function.tachyon_metadata().unwrap();
+    assert!(!metadata.transformed);
+    assert!(!metadata.nodes.is_empty());
+    assert_eq!(metadata.instruction_nodes.len(), function.code().len());
+    assert!(metadata.instruction_nodes.iter().any(Option::is_some));
+    assert!(
+        metadata
+            .instruction_nodes
+            .iter()
+            .flatten()
+            .all(|id| { metadata.nodes.iter().any(|node| node.id == *id) })
+    );
+}
+
+#[cfg(feature = "tachyon-frontend")]
+#[test]
+fn transformed_sidecar_does_not_fake_original_instruction_offsets() {
+    let function = compile_unlinked_script_with_filename(
+        "const x: number = 42; x",
+        "fixture.ts",
+        DebugInfoMode::Full,
+    )
+    .unwrap();
+    let metadata = function.tachyon_metadata().unwrap();
+    assert!(metadata.transformed);
+    assert!(metadata.instruction_nodes.is_empty());
+}

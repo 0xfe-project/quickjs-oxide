@@ -29,6 +29,7 @@ use crate::engine::value::JsString;
 use crate::source::SourceOffset;
 use crate::source::text::SourceText;
 
+#[cfg_attr(feature = "tachyon-frontend", allow(dead_code))]
 impl<'source> Parser<'source> {
     pub(in crate::engine::compiler) fn parse(
         source: &'source str,
@@ -95,6 +96,17 @@ impl<'source> Parser<'source> {
         source_text: Option<&'source SourceText>,
         filename: JsString,
         context: RootCompileContext,
+    ) -> Result<FunctionTree<'source>, Error> {
+        Self::parse_root_with(source, source_text, filename, context, None)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn parse_root_with(
+        source: &'source str,
+        source_text: Option<&'source SourceText>,
+        filename: JsString,
+        context: RootCompileContext,
+        direct_body: Option<&mut dyn FnMut(&mut Self) -> Result<(), Error>>,
     ) -> Result<FunctionTree<'source>, Error> {
         validate_source_length(source.len())?;
         let is_module = matches!(&context, RootCompileContext::Module);
@@ -266,15 +278,21 @@ impl<'source> Parser<'source> {
                 &mut parser.names,
             )?;
         }
-        let strict =
-            inherited_strict || parser.directive_prologue_has_use_strict(inherited_strict)?;
-        parser.relex_current_with_strict(strict)?;
-        parser.functions[0].strict = strict;
         parser.functions[0].arguments_forbidden = arguments_forbidden;
-        if is_module {
-            parser.parse_module_body()?;
+        if let Some(lower) = direct_body {
+            parser.functions[0].ops.clear();
+            parser.functions[0].context.stack_depth = 0;
+            lower(&mut parser)?;
         } else {
-            parser.parse_script_body()?;
+            let strict =
+                inherited_strict || parser.directive_prologue_has_use_strict(inherited_strict)?;
+            parser.relex_current_with_strict(strict)?;
+            parser.functions[0].strict = strict;
+            if is_module {
+                parser.parse_module_body()?;
+            } else {
+                parser.parse_script_body()?;
+            }
         }
         Ok(FunctionTree {
             functions: parser
@@ -290,8 +308,38 @@ impl<'source> Parser<'source> {
             filename,
             module: parser.module,
             pending_unsupported: parser.pending_unsupported,
+            #[cfg(feature = "tachyon-frontend")]
+            tachyon_metadata: None,
             path_scratch: Vec::new(),
         })
+    }
+
+    #[cfg(feature = "tachyon-frontend")]
+    pub(in crate::engine::compiler) fn parse_oxc(
+        source: &'source str,
+        filename: JsString,
+        context: RootCompileContext,
+    ) -> Result<FunctionTree<'source>, Error> {
+        let goal = match &context {
+            RootCompileContext::Script => tachyon_frontend::ParseGoal::Script,
+            RootCompileContext::Module => tachyon_frontend::ParseGoal::Module,
+            RootCompileContext::Eval(_) => tachyon_frontend::ParseGoal::Eval,
+        };
+        let kind = tachyon_frontend::SourceKind::from_filename(&filename.to_utf8_lossy());
+        tachyon_frontend::with_ast(
+            &filename.to_utf8_lossy(),
+            source,
+            kind,
+            goal,
+            |program, metadata| {
+                let mut lower = |parser: &mut Self| parser.lower_oxc_program(program);
+                let mut tree =
+                    Self::parse_root_with(source, None, filename, context, Some(&mut lower))?;
+                tree.tachyon_metadata = Some(metadata);
+                Ok(tree)
+            },
+        )
+        .map_err(crate::engine::compiler::tachyon::diagnostic_error)?
     }
 }
 

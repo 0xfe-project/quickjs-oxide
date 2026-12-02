@@ -268,6 +268,8 @@ pub(super) fn lower_unlinked_tree(
         filename,
         module: _,
         pending_unsupported: _,
+        #[cfg(feature = "tachyon-frontend")]
+        tachyon_metadata,
         path_scratch: _,
     } = tree;
     let source_index = if debug_info == DebugInfoMode::StripDebug {
@@ -328,6 +330,8 @@ pub(super) fn lower_unlinked_tree(
     let mut functions = tree_functions.into_iter().map(Some).collect::<Vec<_>>();
     let mut lowered = (0..function_count).map(|_| None).collect::<Vec<_>>();
 
+    #[cfg(feature = "tachyon-frontend")]
+    let mut root_pc_sites = None;
     for function_id in (0..function_count).rev() {
         let mut function = *functions[function_id]
             .take()
@@ -505,6 +509,10 @@ pub(super) fn lower_unlinked_tree(
                 })
             })
             .transpose()?;
+        #[cfg(feature = "tachyon-frontend")]
+        if function_id == 0 {
+            root_pc_sites = Some(lowered_ops.pc_sites.clone());
+        }
         let code = lowered_ops.code;
         let constants = function
             .constants
@@ -657,9 +665,32 @@ pub(super) fn lower_unlinked_tree(
         });
     }
 
-    lowered[0]
+    let root = lowered[0]
         .take()
-        .ok_or_else(|| Error::internal("root function was not lowered"))
+        .ok_or_else(|| Error::internal("root function was not lowered"))?;
+    #[cfg(feature = "tachyon-frontend")]
+    let root = {
+        let mut metadata = tachyon_metadata;
+        if let Some(sidecar) = metadata.as_mut()
+            && !sidecar.transformed
+        {
+            sidecar.instruction_nodes = root_pc_sites
+                .unwrap_or_default()
+                .iter()
+                .map(|site| {
+                    let offset = site.map_or(u32::MAX, |offset| offset.as_usize() as u32);
+                    sidecar
+                        .nodes
+                        .iter()
+                        .filter(|node| node.span.start <= offset && offset < node.span.end)
+                        .min_by_key(|node| node.span.end - node.span.start)
+                        .map(|node| node.id)
+                })
+                .collect();
+        }
+        root.with_tachyon_metadata(metadata)
+    };
+    Ok(root)
 }
 
 struct LoweredOps {

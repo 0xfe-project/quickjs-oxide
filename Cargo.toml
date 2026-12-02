@@ -23,12 +23,15 @@ workspace = true
 oxide-core = { workspace = true }
 # The regular-expression engine and Unicode tables.
 oxide-regexp = { workspace = true }
+tachyon-frontend = { workspace = true, optional = true }
 num-bigint = { workspace = true }
 num-traits = { workspace = true }
 
 [features]
 default = []
 test262-host = []
+# Parse and lower source through the independent OXC-based Tachyon frontend.
+tachyon-frontend = ["dep:tachyon-frontend"]
 test-support = []
 # The core's stress mode (collect before every allocation), for the register
 # lowering's tests and `qjs --gc-stress`.
@@ -52,7 +55,7 @@ name = "main_thread_stack_probe"
 harness = false
 
 [workspace]
-members = ["adapters/native", "adapters/web", ".", "apps/cli", "apps/web", "conformance/test262", "core", "regexp"]
+members = ["adapters/native", "adapters/web", ".", "apps/cli", "apps/web", "conformance/test262", "core", "regexp", "tachyon-frontend"]
 default-members = [".", "apps/cli"]
 resolver = "3"
 
@@ -78,6 +81,8 @@ quickjs-oxide = { path = ".", version = "0.5.0", default-features = false }
 # `oxide_regexp`.
 oxide-core = { path = "core", version = "0.5.0", package = "quickjs-oxide-core" }
 oxide-regexp = { path = "regexp", version = "0.5.0", package = "quickjs-oxide-regexp" }
+tachyon-frontend = { path = "tachyon-frontend", version = "0.5.0", default-features = false }
+oxc = { version = "=0.103.0", default-features = false, features = ["transformer", "codegen", "semantic", "ast_visit"] }
 num-bigint = "=0.5.1"
 num-traits = "=0.2.19"
 # Internal maps keep the engine's existing FxHasher, without a default hasher.

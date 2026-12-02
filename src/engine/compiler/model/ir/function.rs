@@ -786,6 +786,8 @@ pub(in crate::engine::compiler) struct FunctionTree<'source> {
     pub(in crate::engine::compiler) filename: JsString,
     pub(in crate::engine::compiler) module: Option<module::IrModule>,
     pub(in crate::engine::compiler) pending_unsupported: Option<Error>,
+    #[cfg(feature = "tachyon-frontend")]
+    pub(in crate::engine::compiler) tachyon_metadata: Option<tachyon_frontend::TachyonMetadata>,
     /// A buffer identifier resolution reuses for ancestor paths.
     pub(in crate::engine::compiler) path_scratch: Vec<FunctionId>,
 }
