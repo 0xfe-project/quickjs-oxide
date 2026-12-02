@@ -810,7 +810,36 @@ impl<'source> Parser<'source> {
             Expression::NewExpression(expression) => self.lower_oxc_new(expression),
             Expression::UpdateExpression(expression) => self.lower_oxc_update(expression),
             Expression::TemplateLiteral(template) => {
-                self.oxc_unsupported(template.span(), "template literals")
+                // Template literal: `text${expr}text`
+                // Compile as: quasis[0] + expressions[0] + quasis[1] + ...
+                
+                // Start with first quasi (always exists, may be empty)
+                if template.quasis.is_empty() {
+                    // Empty template: ``
+                    return self.emit_value(Value::String(Rc::from("")));
+                }
+                
+                // Emit first quasi
+                let first_quasi = &template.quasis[0];
+                self.emit_value(Value::String(Rc::from(first_quasi.value.raw.as_str())))?;
+                
+                // Interleave expressions and quasis
+                for (i, expr) in template.expressions.iter().enumerate() {
+                    // Emit expression
+                    self.lower_oxc_expression(expr)?;
+                    
+                    // Convert to string and add
+                    self.emit_instruction(Instruction::Plus)?;
+                    
+                    // Emit next quasi if exists
+                    if i + 1 < template.quasis.len() {
+                        let quasi = &template.quasis[i + 1];
+                        self.emit_value(Value::String(Rc::from(quasi.value.raw.as_str())))?;
+                        self.emit_instruction(Instruction::Plus)?;
+                    }
+                }
+                
+                Ok(())
             }
             Expression::TaggedTemplateExpression(template) => {
                 self.oxc_unsupported(template.span(), "tagged templates")
