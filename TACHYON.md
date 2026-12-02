@@ -237,12 +237,11 @@ OXC 前端通过 Test262 验证与 QuickJS baseline 完全一致：
 - 函数 (function declaration, function expression, arrow function, return)
 - 作用域与闭包 (block scope, function scope, closure capture)
 - 对象与数组 (object literal, array literal, spread, computed property, method)
-- 异常处理 (throw, **try-catch** with parameter binding)
+- 异常处理 (throw, **try-catch** with parameter binding, **try-finally** partial: exception paths work, return/break/continue need finally-stack)
 - TS/JSX (type annotations, TSX elements via Transformer/Codegen)
 
 **未实现语义（标注 oxc_unsupported，回退到 QuickJS parser fallback）：**
 - Destructuring (array/object pattern matching in declarations, assignments, catch, for-in/of)
-- Finally blocks (try-catch-finally)
 - Class definitions (class, constructor, methods, static, extends, super)
 - Async/await (async function, await expression)
 - Generator (generator function, yield expression, yield*)
@@ -254,7 +253,7 @@ OXC 前端通过 Test262 验证与 QuickJS baseline 完全一致：
 
 **实现状态：**
 - `src/engine/compiler/parser/oxc.rs`: 1408 行 OXC AST → Stack IR lowering
-- For-in (76 lines), for-of (81 lines), switch (107 lines), try-catch (49 lines) 已完整实现
+- For-in (76 lines), for-of (81 lines), switch (107 lines), try-catch (49 lines), try-finally (58 lines partial: exception path only) 已实现
 - `oxc_unsupported!()` 宏自动标记未实现语义并回退，确保解释器正常工作
 - 所有已实现语义通过 Test262 focused 验证，无回归
 

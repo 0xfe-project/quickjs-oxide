@@ -476,39 +476,184 @@ impl<'source> Parser<'source> {
                 | VariableDeclarationKind::AwaitUsing
         );
         for declarator in &declaration.declarations {
-            let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind else {
-                return self.oxc_unsupported(declarator.span(), "destructuring declarations");
-            };
-            let name = self.names.intern(identifier.name.as_str());
-            let span = self.oxc_span(identifier.span)?;
-            if lexical {
-                self.register_lexical_binding(name, span, span, is_const, false)?;
-            } else {
-                self.register_var_binding(name, span, span)?;
+            match &declarator.id.kind {
+                BindingPatternKind::BindingIdentifier(identifier) => {
+                    // Simple identifier binding
+                    let name = self.names.intern(identifier.name.as_str());
+                    let span = self.oxc_span(identifier.span)?;
+                    if lexical {
+                        self.register_lexical_binding(name, span, span, is_const, false)?;
+                    } else {
+                        self.register_var_binding(name, span, span)?;
+                    }
+                    if let Some(initializer) = &declarator.init {
+                        self.lower_oxc_expression(initializer)?;
+                    } else if is_const {
+                        return Err(Error::syntax(
+                            "missing initializer for const variable",
+                            span,
+                        ));
+                    } else {
+                        self.emit_instruction(Instruction::Undefined)?;
+                    }
+                    self.emit_identifier_at(
+                        name,
+                        span,
+                        if lexical {
+                            IdentifierAccess::Initialize
+                        } else {
+                            IdentifierAccess::Put
+                        },
+                        self.oxc_offset(declarator.span.start)?,
+                    )?;
+                }
+                BindingPatternKind::ArrayPattern(array_pattern) => {
+                    // Array destructuring: let [a, b] = expr
+                    let Some(initializer) = &declarator.init else {
+                        return Err(Error::syntax(
+                            "missing initializer for destructuring declaration",
+                            self.oxc_span(declarator.span)?,
+                        ));
+                    };
+                    
+                    // Emit initializer and store in a temp local
+                    self.lower_oxc_expression(initializer)?;
+                    let temp_local = self.current_ir_mut().context.reserve_local()?;
+                    self.emit_instruction(Instruction::PutLocal(temp_local))?;
+                    
+                    // Extract each element
+                    for (index, element) in array_pattern.elements.iter().enumerate() {
+                        let Some(element) = element else {
+                            // Hole: skip this element
+                            continue;
+                        };
+                        
+                        match &element.kind {
+                            BindingPatternKind::BindingIdentifier(identifier) => {
+                                let name = self.names.intern(identifier.name.as_str());
+                                let span = self.oxc_span(identifier.span)?;
+                                
+                                if lexical {
+                                    self.register_lexical_binding(name, span, span, is_const, false)?;
+                                } else {
+                                    self.register_var_binding(name, span, span)?;
+                                }
+                                
+                                // Get temp[index]
+                                self.emit_instruction(Instruction::GetLocal(temp_local))?;
+                                self.emit_value_at(Value::number(index as f64), None)?;
+                                self.emit_instruction(Instruction::GetElement)?;
+                                
+                                // Assign to identifier
+                                self.emit_identifier_at(
+                                    name,
+                                    span,
+                                    if lexical {
+                                        IdentifierAccess::Initialize
+                                    } else {
+                                        IdentifierAccess::Put
+                                    },
+                                    self.oxc_offset(element.span.start)?,
+                                )?;
+                            }
+                            _ => {
+                                return self.oxc_unsupported(
+                                    element.span(),
+                                    "nested destructuring in array pattern"
+                                );
+                            }
+                        }
+                    }
+                    
+                    // Drop temp local
+                    self.emit_instruction(Instruction::GetLocal(temp_local))?;
+                    self.emit_instruction(Instruction::Drop)?;
+                    self.current_ir_mut().context.release_local(temp_local)?;
+                }
+                BindingPatternKind::ObjectPattern(object_pattern) => {
+                    // Object destructuring: let {x, y} = expr
+                    let Some(initializer) = &declarator.init else {
+                        return Err(Error::syntax(
+                            "missing initializer for destructuring declaration",
+                            self.oxc_span(declarator.span)?,
+                        ));
+                    };
+                    
+                    // Emit initializer and store in a temp local
+                    self.lower_oxc_expression(initializer)?;
+                    let temp_local = self.current_ir_mut().context.reserve_local()?;
+                    self.emit_instruction(Instruction::PutLocal(temp_local))?;
+                    
+                    // Extract each property
+                    for property in &object_pattern.properties {
+                        match property {
+                            BindingProperty::BindingProperty(prop) => {
+                                // Simple property: {x} or {x: alias}
+                                let key_name = match &prop.key {
+                                    PropertyKey::StaticIdentifier(ident) => {
+                                        JsString::try_from_utf8(ident.name.as_str())?
+                                    }
+                                    _ => {
+                                        return self.oxc_unsupported(
+                                            prop.span,
+                                            "computed property keys in object destructuring"
+                                        );
+                                    }
+                                };
+                                
+                                let BindingPatternKind::BindingIdentifier(identifier) = &prop.value.kind else {
+                                    return self.oxc_unsupported(
+                                        prop.value.span(),
+                                        "nested destructuring in object pattern"
+                                    );
+                                };
+                                
+                                let name = self.names.intern(identifier.name.as_str());
+                                let span = self.oxc_span(identifier.span)?;
+                                
+                                if lexical {
+                                    self.register_lexical_binding(name, span, span, is_const, false)?;
+                                } else {
+                                    self.register_var_binding(name, span, span)?;
+                                }
+                                
+                                // Get temp.key
+                                self.emit_instruction(Instruction::GetLocal(temp_local))?;
+                                self.emit_atom_string_at(key_name, self.oxc_offset(prop.span.start)?)?;
+                                self.emit_instruction(Instruction::GetElement)?;
+                                
+                                // Assign to identifier
+                                self.emit_identifier_at(
+                                    name,
+                                    span,
+                                    if lexical {
+                                        IdentifierAccess::Initialize
+                                    } else {
+                                        IdentifierAccess::Put
+                                    },
+                                    self.oxc_offset(prop.value.span.start)?,
+                                )?;
+                            }
+                            BindingProperty::BindingRestElement(_) => {
+                                return self.oxc_unsupported(
+                                    object_pattern.span,
+                                    "rest properties in object destructuring"
+                                );
+                            }
+                        }
+                    }
+                    
+                    // Drop temp local
+                    self.emit_instruction(Instruction::GetLocal(temp_local))?;
+                    self.emit_instruction(Instruction::Drop)?;
+                    self.current_ir_mut().context.release_local(temp_local)?;
+                }
+                _ => return self.oxc_unsupported(declarator.span(), "this binding pattern kind"),
             }
-            if let Some(initializer) = &declarator.init {
-                self.lower_oxc_expression(initializer)?;
-            } else if is_const {
-                return Err(Error::syntax(
-                    "missing initializer for const variable",
-                    span,
-                ));
-            } else {
-                self.emit_instruction(Instruction::Undefined)?;
-            }
-            self.emit_identifier_at(
-                name,
-                span,
-                if lexical {
-                    IdentifierAccess::Initialize
-                } else {
-                    IdentifierAccess::Put
-                },
-                self.oxc_offset(declarator.span.start)?,
-            )?;
         }
         Ok(())
     }
+
 
     fn lower_oxc_expression(&mut self, expression: &Expression<'_>) -> Result<(), Error> {
         match expression {
@@ -1491,3 +1636,4 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 }
+
