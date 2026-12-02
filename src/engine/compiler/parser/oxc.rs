@@ -5,6 +5,7 @@
 //! parser; no statement/expression compatibility IR is introduced.
 
 use crate::engine::api::error::{Error, ErrorKind};
+use crate::engine::code::oxide_regexp;
 use crate::engine::code::bytecode::Instruction;
 use crate::engine::code::function::metadata::FunctionKind as BytecodeFunctionKind;
 use crate::engine::compiler::lexer::Span;
@@ -12,6 +13,7 @@ use crate::engine::compiler::model::ir::function::{
     FunctionIrOptions, FunctionKind, FunctionSourceInfo, ParentLink, SuperCapabilities,
 };
 use crate::engine::compiler::model::ir::{IdentifierAccess, IrConstant, IrOp};
+use std::rc::Rc;
 use crate::engine::compiler::parser::builder::FunctionBuilder;
 use crate::engine::compiler::parser::context::{BreakControlKind, Parser, StatementCompletion};
 use crate::engine::value::{JsString, PrimitiveValue as Value};
@@ -695,7 +697,31 @@ impl<'source> Parser<'source> {
                 self.emit_value(Value::BigInt(bigint))
             }
             Expression::RegExpLiteral(literal) => {
-                self.oxc_unsupported(literal.span(), "regular expression literals")
+                // RegExp literal: /pattern/flags
+                let pattern_str = literal.regex.pattern.as_str();
+                let flags_str = literal.regex.flags.as_str();
+                
+                // Compile the RegExp
+                let pattern = JsString::from_utf8(pattern_str.as_bytes());
+                let program = oxide_regexp::compile(pattern_str, flags_str).map_err(|error| {
+                    let kind = match error.kind {
+                        oxide_regexp::CompileErrorKind::OutOfMemory => ErrorKind::OutOfMemory,
+                        _ => ErrorKind::Syntax,
+                    };
+                    let message = oxide_regexp::javascript_compile_error_message(&error).to_owned();
+                    self.report_error(
+                        self.oxc_offset(literal.span().start).unwrap_or(0),
+                        message,
+                    )
+                })?;
+                
+                let constant = self.add_constant(IrConstant::RegExp {
+                    pattern,
+                    program: Rc::new(program),
+                })?;
+                
+                self.emit_instruction(Instruction::RegExp(constant))?;
+                Ok(())
             }
             Expression::Identifier(identifier) => {
                 let name = self.names.intern(identifier.name.as_str());
