@@ -679,7 +679,20 @@ impl<'source> Parser<'source> {
                 .emit_instruction_at(Instruction::Null, self.oxc_offset(literal.span.start)?)
                 .map(|_| ()),
             Expression::BigIntLiteral(literal) => {
-                self.oxc_unsupported(literal.span(), "BigInt literals")
+                // BigInt literal: 123n
+                // Parse as JsBigInt (strip trailing 'n')
+                let raw = literal.raw.as_str();
+                let number_str = raw.strip_suffix('n').unwrap_or(raw);
+                
+                let bigint = JsBigInt::parse_js_string(number_str)
+                    .map_err(|_| {
+                        self.report_error(
+                            self.oxc_offset(literal.span().start).unwrap_or(0),
+                            format!("invalid BigInt literal: {}", raw),
+                        )
+                    })?;
+                
+                self.emit_value(Value::BigInt(bigint))
             }
             Expression::RegExpLiteral(literal) => {
                 self.oxc_unsupported(literal.span(), "regular expression literals")
