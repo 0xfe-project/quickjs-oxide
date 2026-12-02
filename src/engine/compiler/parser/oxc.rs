@@ -762,6 +762,49 @@ impl<'source> Parser<'source> {
                 self.patch_jump(jump, end)
             }
             Expression::UnaryExpression(expression) => {
+                // Handle delete operator specially
+                if expression.operator == UnaryOperator::Delete {
+                    match expression.argument.get_inner_expression() {
+                        // delete obj.prop (static member)
+                        Expression::StaticMemberExpression(member) => {
+                            self.lower_oxc_expression(&member.object)?;
+                            let key = self.add_constant(
+                                crate::engine::compiler::model::ir::IrConstant::Primitive(
+                                    Value::String(JsString::try_from_utf8(member.property.name.as_str())?),
+                                )
+                            )?;
+                            self.emit_instruction(Instruction::PushConstant(key))?;
+                            self.emit_instruction_at(Instruction::Delete, self.oxc_offset(expression.span.start)?)?;
+                        }
+                        // delete obj[key] (computed member)
+                        Expression::ComputedMemberExpression(member) => {
+                            self.lower_oxc_expression(&member.object)?;
+                            self.lower_oxc_expression(&member.expression)?;
+                            self.emit_instruction_at(Instruction::Delete, self.oxc_offset(expression.span.start)?)?;
+                        }
+                        // delete identifier
+                        Expression::Identifier(_) => {
+                            if self.current_ir().strict {
+                                return Err(self.oxc_error(expression.span(), "cannot delete a direct reference in strict mode"));
+                            }
+                            let start = self.current_ir().ops.len();
+                            self.lower_oxc_expression(&expression.argument)?;
+                            if let Some(operation) = self.current_ir_mut().ops.get_mut(start)
+                                && let IrOp::Identifier { access, .. } = &mut operation.op
+                            {
+                                *access = IdentifierAccess::Delete;
+                            }
+                        }
+                        // delete <other-expression>: always returns true
+                        _ => {
+                            self.lower_oxc_expression(&expression.argument)?;
+                            self.emit_instruction(Instruction::Drop)?;
+                            self.emit_instruction(Instruction::PushTrue)?;
+                        }
+                    }
+                    return Ok(());
+                }
+
                 let typeof_identifier = expression.operator == UnaryOperator::Typeof;
                 let start = self.current_ir().ops.len();
                 self.lower_oxc_expression(&expression.argument)?;
@@ -779,9 +822,7 @@ impl<'source> Parser<'source> {
                     UnaryOperator::BitwiseNot => Instruction::BitNot,
                     UnaryOperator::Typeof => Instruction::TypeOf,
                     UnaryOperator::Void => Instruction::Drop,
-                    UnaryOperator::Delete => {
-                        return self.oxc_unsupported(expression.span(), "delete expressions");
-                    }
+                    UnaryOperator::Delete => unreachable!("delete handled above"),
                 };
                 self.emit_instruction_at(instruction, self.oxc_offset(expression.span.start)?)?;
                 if expression.operator == UnaryOperator::Void {
