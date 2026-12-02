@@ -1,0 +1,252 @@
+# Tachyon
+
+Tachyon 是 quickjs-oxide 的 fork。它保留 quickjs-oxide 的对象模型、GC、解释器、builtins 和 RegExp，并允许编译器把适合静态优化的函数生成 NJVM/Wasm 代码。解释器与 AOT 代码被构建为同一个 Wasm，在 WNJR 中共享运行时。
+
+本文记录 Tachyon 的架构决策和实施边界。文中尚未实现的接口与组件均属于设计目标，不代表现有代码已经具备对应能力。
+
+## 目标
+
+- 使用 OXC 接收 TS、TSX、JS 和 JSX。
+- 保留 quickjs-oxide 作为唯一 JS 运行时和通用解释器。
+- 建立类似 Porffor 的类型推导、数值专用化和其他 HIR 优化，用于生成 AOT 代码。
+- 直接生成 NJVM IR，再由 njvm-link 生成 Wasm。C 和 wcc 不进入主链路。
+- 将 quickjs-oxide runtime、编译器和全部预编译 AOT 静态链接为一个 Wasm，由 WNJR 执行。
+- 解释器和 AOT 共享 JS 值、对象堆、闭包、异常语义和 GC。
+- 不支持 AOT 的函数继续使用 bytecode 解释执行。
+
+## 非目标
+
+- 不重写 JS 对象模型、解释器或 GC。
+- 不引入第二套 JS heap 或第二套 builtins。
+- 不使用 wcc GC 管理 quickjs-oxide 对象。
+- 不实现函数中途退优化或栈上替换。
+- 不要求所有 JS 函数都生成 AOT 代码。
+- 不在运行时生成、加载或替换 AOT Wasm 模块。
+- 不在没有性能数据时增加重编译、多层优化或多内存机制。
+
+## 总体架构
+
+```text
+tachyon.wasm
+  ├─ quickjs-oxide runtime
+  │   ├─ 对象模型与 NaN-boxed values
+  │   ├─ 非移动 GC
+  │   ├─ builtins 与 RegExp
+  │   ├─ bytecode 解释器
+  │   ├─ 模块和函数描述符注册表
+  │   └─ runtime ABI + linear memory
+  ├─ OXC：TS/TSX/JS/JSX 前端
+  ├─ Tachyon HIR 与编译器
+  ├─ 全部预编译 AOT 函数
+  └─ 内置 CodeUnit/AOT 编译缓存
+```
+
+quickjs-oxide、quickjs-oxide-regexp、OXC、Tachyon 编译器和全部预编译 AOT 代码位于同一个 `tachyon.wasm`，由 WNJR 执行。Tachyon 不依赖 Xmas.JS；宿主只提供 Tachyon 明确请求的系统能力。
+
+## 编译管线
+
+```text
+TS / TSX / JS / JSX
+        ↓ OXC
+Tachyon HIR
+  ├─ 作用域、闭包和模块信息
+  ├─ 类型推导
+  ├─ 常量折叠
+  ├─ 数值专用化
+  └─ boxing / unboxing
+        ├──────────────────────┐
+        ▼                      ▼
+bytecode lowering        Tachyon AOT IR
+        ↓                      ↓
+quickjs-oxide CodeUnit      NJVM IR
+                               ↓
+                           njvm-link
+                               ↓
+                与 runtime 静态链接为 tachyon.wasm
+```
+
+HIR 是解释器和 AOT 的共同输入。编译器直接在 Tachyon runtime 内构建并验证 CodeUnit，不经过 host/guest 序列化。只有跨进程或磁盘缓存使用可移植编码。
+
+不从 register bytecode 重建 CFG 和类型信息。bytecode-only 输入直接进入解释器。
+
+## 单 Wasm 构建与分发
+
+Tachyon 以固定包构建和分发。构建期完成以下工作：
+
+1. 将 quickjs-oxide runtime、OXC 和 Tachyon 编译器编译为 Wasm。
+2. 将确定的 AOT 函数生成 NJVM IR，再由 njvm-link 生成 Wasm。
+3. 在构建期解析 AOT 对 runtime memory、对象操作、GC root、异常和解释器入口的引用。
+4. 将 runtime 和全部 AOT 静态链接为 `tachyon.wasm`。
+5. 将预编译 CodeUnit/AOT 缓存作为数据嵌入包内。
+
+静态链接器负责函数与全局符号重定位、memory/table 合并、索引修正、导出冲突检查和起始函数处理。链接完成后，runtime 与 AOT 的调用是模块内调用，不需要宿主拼接 Wasm imports。
+
+包发布后不在运行时追加函数或替换 AOT 代码。更新 AOT 时重新构建并分发整个 `tachyon.wasm`。
+
+## 内存与所有权
+
+整个 `tachyon.wasm` 使用一块共享线性内存。runtime 与 AOT 在构建期链接到同一内存，不创建独立 JS heap。
+
+所有 JS 对象地址都属于 runtime memory。AOT 不拥有 JS 对象，也不能单独释放这些对象。对象生命周期统一由 quickjs-oxide GC 管理。
+
+不使用 Wasm multi-memory。若未来实测证明内存隔离或容量确有必要，再单独评审该改动。
+
+## Runtime ABI
+
+Tachyon 导出稳定的 `tachyon_abi_v1` ABI。ABI 至少覆盖：
+
+- JS 值类型检查和转换。
+- 数值与 JS 值之间的 boxing/unboxing。
+- 对象、数组和字符串分配。
+- 属性读取、写入和删除。
+- 函数调用和构造调用。
+- 闭包环境读取和写入。
+- GC root range 的 push/pop。
+- 可恢复异常状态的返回和传播。
+- 根据函数描述符进入解释器。
+
+runtime 提供 ABI version 和 feature bits。新增能力通过新增导出和 feature bit 提供；破坏性修改升级 ABI 版本。
+
+ABI 只使用明确的 Wasm 标量、共享内存地址和稳定句柄，不暴露 Rust 类型布局，也不传递 Rust 引用、Rust 生命周期或宿主裸指针。构建期静态链接不得绕过这些约定直接依赖 Rust 内部布局。
+
+### GC rooting
+
+quickjs-oxide GC 不知道 AOT 栈中的活值。AOT 编译器必须在所有可能分配、触发 GC 或调用其他 JS 函数的位置保持正确 root。
+
+统一使用显式 root range：
+
+```text
+保存活 JS 值
+→ root_push
+→ 调用 runtime helper
+→ 读取结果
+→ root_pop
+```
+
+AOT 中证明不会逃逸且不需要跨 GC 点保存的数值可以保留为未装箱的 i32、i64 或 f64。
+
+### 异常协议
+
+普通 JS 异常不得统一转换为 Wasm trap。runtime helper 返回可检查的成功或失败状态，AOT 按当前函数的异常路径传播。
+
+不支持完整异常语义的函数不生成对应 AOT 路径，直接从函数入口进入解释器。
+
+## 函数描述符与回退
+
+每个可执行 JS 函数具有统一描述符，包含：
+
+- CodeUnit 和 bytecode entry。
+- 可选 AOT entry。
+- 参数和闭包环境布局。
+- AOT 能力标志和所需 guard。
+- 调试和源码位置映射。
+- 所属模块和生命周期信息。
+
+函数调用采用统一选择规则：
+
+- 存在 AOT entry 且 guard 成立时进入 AOT。
+- 不存在 AOT entry 或 guard 失败时，从函数入口进入解释器。
+- 编译期发现不支持的动态情况时，不为该函数生成对应 AOT 路径。运行期 guard 在函数体产生副作用之前完成检查，不存在从任意 NJVM PC 恢复解释器寄存器的流程。
+
+guard 失败的函数保留解释器路径并记录 miss。当前设计不自动重编译，也不做栈上替换；出现明确性能问题后再评估这些机制。
+
+## 动态代码
+
+`eval` 和 `Function` 与静态代码使用相同的 guest 内编译管线：
+
+```text
+source → OXC → Tachyon HIR → CodeUnit → interpreter
+```
+
+动态代码不请求 host 编译，也不产生同步 hostcall。动态代码和新加载的 JS 只生成 CodeUnit，不生成 AOT Wasm。构建包时已确定的静态函数可以同时具有 CodeUnit 和 AOT entry。
+
+## 包与模块生命周期
+
+`tachyon.wasm` 是不可变执行包。全部 AOT entry 在包构建时确定，与 runtime 具有相同的实例生命周期。运行时没有 AOT 模块加载、卸载、引用计数或原子替换流程。
+
+runtime 持有 JS 模块注册表和函数描述符注册表。解释器与 AOT 通过稳定 ID 引用函数。新加载或动态编译的 JS 模块只注册 CodeUnit 数据，其函数描述符不包含新的 AOT entry。
+
+JS 模块数据加载流程为：
+
+```text
+编译 → 验证 → 注册 → 发布
+```
+
+验证失败的模块不进入可见注册表。JS 对象和可回收模块数据由 runtime 的所有权规则与 GC 管理。
+
+## 缓存与失效
+
+编译缓存使用可移植编码。构建期 AOT 缓存和运行时 CodeUnit 缓存使用同一套失效键，缓存键包含：
+
+- 源码内容 hash。
+- Tachyon 编译器版本。
+- runtime ABI 版本。
+- 编译选项。
+- 影响编译结果的依赖版本。
+
+缓存同时保存模块元数据、函数描述符映射和源码位置映射。加载缓存时重新验证格式、ABI 和函数签名。预编译缓存可以嵌入 `tachyon.wasm`；运行时缓存只包含数据，不包含可执行 Wasm 代码。
+
+源码或依赖变化产生新的缓存键。需要更新 AOT 或内置缓存时，构建系统重新生成完整 `tachyon.wasm`。运行时新增 CodeUnit 缓存不修改现有 AOT entry。
+
+## 各组件职责
+
+### quickjs-oxide
+
+保留：
+
+- NaN-boxed JS values。
+- 对象、shape、字符串和闭包。
+- 非移动 GC。
+- register CodeUnit 和解释器。
+- builtins。
+- RegExp 和 Unicode 数据。
+
+新增：
+
+- guest 内 CodeUnit 构建与验证。
+- 稳定的 runtime ABI。
+- AOT root range 和函数描述符支持。
+- JS 模块注册表和缓存验证。
+- WNJR/Wasm 运行所需导出。
+
+### OXC / Tachyon compiler
+
+实现：
+
+- OXC AST → Tachyon HIR。
+- HIR → quickjs-oxide CodeUnit。
+- 类型推导与优化。
+- AOT IR → NJVM IR。
+- 模块、源码位置和 AOT/bytecode 对应信息。
+- 动态代码的 guest 内编译。
+- Porffor
+
+复用Porffor优化策略和代码生成经验，不直接复用其私有对象模型、builtins 或 GC。
+Porffor codegen 同时承担 AST lowering、类型推导、builtins 选择和对象布局，因此需要提取或重写相关优化，不能假设存在可直接调用的独立 pass 库。
+
+## 实施内容
+
+- 完成 OXC AST → Tachyon HIR → CodeUnit，覆盖作用域、闭包、控制流、异常、模块、generator 和 async。
+- 冻结 `tachyon_abi_v1` 及共享内存布局。
+- 实现 AOT IR → NJVM IR，并在构建期与 runtime 静态链接为单个 `tachyon.wasm`。
+- 接入纯数值函数，再接入对象、字符串、属性、函数调用和闭包。
+- 完成 root range、异常传播、函数级回退和固定包生命周期。
+- 实现 CodeUnit/AOT 缓存及内容寻址失效。
+- 根据基准数据扩大类型推导、数值专用化、直接调用、boxing 消除、shape guard 和内联的覆盖范围。
+
+## 验证要求
+
+所有相关改动至少运行：
+
+- quickjs-oxide 现有单元测试。
+- 相关 Test262 子集。
+- 解释器与 AOT 差分测试。
+- 解释器 → AOT、AOT → 解释器和嵌套调用测试。
+- 异常跨执行方式传播测试。
+- GC stress 与 root 生命周期测试。
+- NaN、-0、Infinity、整数溢出和数值转换测试。
+- 动态 eval/Function 的语义测试。
+- JS 模块重复加载、缓存失效和固定包初始化测试。
+- ABI version、feature bits 和损坏缓存验证测试。
+
+不得仅以纯数值 benchmark 推断完整 JS 的 AOT 收益。runtime helper 调用和 root 管理成本必须计入基准。
