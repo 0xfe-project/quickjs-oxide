@@ -991,13 +991,16 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_call(&mut self, expression: &CallExpression<'_>) -> Result<(), Error> {
-        let count = u16::try_from(expression.arguments.len())
-            .map_err(|_| Error::new(ErrorKind::JsInternal, "too many call arguments"))?;
+        // Check if there are any spread elements
+        let has_spread = expression.arguments.iter().any(|arg| arg.is_spread());
+        
         let method = matches!(
             expression.callee,
             Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_)
         );
+        
         self.lower_oxc_expression(&expression.callee)?;
+        
         if method {
             let last = self
                 .current_ir()
@@ -1018,20 +1021,71 @@ impl<'source> Parser<'source> {
             }
             self.current_ir_mut().context.stack_depth += 1;
         }
-        for argument in &expression.arguments {
-            let Some(argument) = argument.as_expression() else {
-                return self.oxc_unsupported(expression.span(), "spread call arguments");
-            };
-            self.lower_oxc_expression(argument)?;
-        }
-        self.emit_instruction_at(
+        
+        if has_spread {
+            // Spread call: build an array with all arguments
+            self.emit_instruction(Instruction::NewArray)?; // []
+            self.emit_instruction(Instruction::PushI32(0))?; // [array, 0]
+            
+            for argument in &expression.arguments {
+                match argument {
+                    Argument::SpreadElement(spread) => {
+                        // Append spread element to array
+                        self.lower_oxc_expression(&spread.argument)?; // [array, idx, spread_value]
+                        self.emit_instruction(Instruction::Append)?; // [array, new_idx]
+                    }
+                    Argument::Expression(expr) => {
+                        // Define regular element
+                        self.lower_oxc_expression(expr)?; // [array, idx, value]
+                        self.emit_instruction(Instruction::DefineArrayEl)?; // [array, idx]
+                        self.emit_instruction(Instruction::Inc)?; // [array, idx+1]
+                    }
+                    _ => return self.oxc_unsupported(expression.span(), "this argument type"),
+                }
+            }
+            
+            self.emit_instruction(Instruction::Drop)?; // [array] - drop the index
+            
+            // Now stack is [callee, (this if method), args_array]
+            // For spread call, we need: [callee, this, args_array]
             if method {
-                Instruction::CallMethod(count)
+                // Stack: [base, this, func, array]
+                // QuickJS: obj func array -> func obj array
+                self.emit_instruction(Instruction::Perm3)?;
             } else {
-                Instruction::Call(count)
-            },
-            self.oxc_offset(expression.span.start)?,
-        )?;
+                // Stack: [func, array]
+                // QuickJS: func array -> func undefined array
+                self.emit_instruction(Instruction::Undefined)?;
+                self.emit_instruction(Instruction::Insert2)?;
+                self.emit_instruction(Instruction::Drop)?;
+            }
+            
+            self.emit_instruction_at(
+                Instruction::Apply(crate::engine::code::bytecode::ApplyKind::Call),
+                self.oxc_offset(expression.span.start)?,
+            )?;
+        } else {
+            // Normal call: push all arguments
+            let count = u16::try_from(expression.arguments.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many call arguments"))?;
+            
+            for argument in &expression.arguments {
+                let Some(argument) = argument.as_expression() else {
+                    return Err(Error::internal("unexpected non-expression argument in normal call"));
+                };
+                self.lower_oxc_expression(argument)?;
+            }
+            
+            self.emit_instruction_at(
+                if method {
+                    Instruction::CallMethod(count)
+                } else {
+                    Instruction::Call(count)
+                },
+                self.oxc_offset(expression.span.start)?,
+            )?;
+        }
+        
         Ok(())
     }
 
