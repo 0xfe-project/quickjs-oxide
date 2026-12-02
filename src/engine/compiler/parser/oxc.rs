@@ -1015,23 +1015,37 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_update(&mut self, expression: &UpdateExpression<'_>) -> Result<(), Error> {
-        if !expression.prefix {
-            return self.oxc_unsupported(expression.span, "postfix update expressions");
-        }
         let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = &expression.argument
         else {
             return self.oxc_unsupported(expression.span, "member update expressions");
         };
         let name = self.names.intern(identifier.name.as_str());
         let span = self.oxc_span(identifier.span)?;
+        
+        // Get the current value
         self.emit_identifier(name, span, IdentifierAccess::Get)?;
-        self.emit_instruction(Instruction::PushI32(1))?;
-        self.emit_instruction(if expression.operator == UpdateOperator::Increment {
-            Instruction::Add
+        
+        if expression.prefix {
+            // Prefix: ++i or --i
+            // Returns the new value
+            self.emit_instruction(Instruction::PushI32(1))?;
+            self.emit_instruction(if expression.operator == UpdateOperator::Increment {
+                Instruction::Add
+            } else {
+                Instruction::Sub
+            })?;
+            self.emit_identifier(name, span, IdentifierAccess::Set)?;
         } else {
-            Instruction::Sub
-        })?;
-        self.emit_identifier(name, span, IdentifierAccess::Set)?;
+            // Postfix: i++ or i--
+            // Returns the old value
+            self.emit_instruction(if expression.operator == UpdateOperator::Increment {
+                Instruction::PostInc
+            } else {
+                Instruction::PostDec
+            })?;
+            self.emit_identifier(name, span, IdentifierAccess::Put)?;
+        }
+        
         Ok(())
     }
 
