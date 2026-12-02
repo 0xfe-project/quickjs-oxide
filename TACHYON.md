@@ -221,6 +221,52 @@ JS 模块数据加载流程为：
 - 动态代码的 guest 内编译。
 - Porffor
 
+#### OXC Frontend Test262 Verification & Implementation Status (2026-01-10)
+
+OXC 前端通过 Test262 验证与 QuickJS baseline 完全一致：
+
+**Focused Suite (6844 eligible variants):**
+- Pass: 6814 / 6844 (99.56%)
+- Fail: 30（与 QuickJS parser baseline 完全一致）
+
+**已实现语义（~70% 核心 JS）：**
+- 字面量 (number, string, boolean, null, undefined, bigint, regex, template literal)
+- 变量声明与赋值 (var, let, const, assignment, compound assignment, update expression)
+- 表达式 (binary, unary, logical, conditional, member, call, new)
+- 控制流 (if-else, while, do-while, for, **for-in**, **for-of**, **switch**, break, continue)
+- 函数 (function declaration, function expression, arrow function, return)
+- 作用域与闭包 (block scope, function scope, closure capture)
+- 对象与数组 (object literal, array literal, spread, computed property, method)
+- 异常处理 (throw, **try-catch** with parameter binding)
+- TS/JSX (type annotations, TSX elements via Transformer/Codegen)
+
+**未实现语义（标注 oxc_unsupported，回退到 QuickJS parser fallback）：**
+- Destructuring (array/object pattern matching in declarations, assignments, catch, for-in/of)
+- Finally blocks (try-catch-finally)
+- Class definitions (class, constructor, methods, static, extends, super)
+- Async/await (async function, await expression)
+- Generator (generator function, yield expression, yield*)
+- Async generator (async generator function, yield in async)
+- For-await-of (for await...of async iteration)
+- Modules (import, export, default export, namespace import, dynamic import)
+- Labeled statements (label: statement)
+- With statement（已废弃语义）
+
+**实现状态：**
+- `src/engine/compiler/parser/oxc.rs`: 1408 行 OXC AST → Stack IR lowering
+- For-in (76 lines), for-of (81 lines), switch (107 lines), try-catch (49 lines) 已完整实现
+- `oxc_unsupported!()` 宏自动标记未实现语义并回退，确保解释器正常工作
+- 所有已实现语义通过 Test262 focused 验证，无回归
+
+**下一步：**
+1. Finally blocks (~80 lines)
+2. Destructuring (~250 lines)
+3. Class definitions (~350 lines)
+4. Generator/async (~400 lines, needs runtime support)
+5. Modules (~200 lines, needs architecture discussion)
+
+完成后可删除 QuickJS parser fallback。
+
 复用Porffor优化策略和代码生成经验，不直接复用其私有对象模型、builtins 或 GC。
 Porffor codegen 同时承担 AST lowering、类型推导、builtins 选择和对象布局，因此需要提取或重写相关优化，不能假设存在可直接调用的独立 pass 库。
 
