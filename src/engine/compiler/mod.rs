@@ -12,16 +12,7 @@
 //! diagnostic on the current token. Directive-prologue probes clone and seek
 //! the lexer, then the committed stream is rescanned under its strict context.
 
-pub mod arrow;
-mod class;
-mod destructuring;
-mod function;
-mod generator;
 mod module;
-mod object_literal;
-mod optional_chain;
-mod private_reference;
-mod template;
 pub mod lexer;
 mod options;
 pub use options::{CompileOptions, DEFAULT_EVAL_FILENAME, EvalCompileContext};

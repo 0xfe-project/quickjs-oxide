@@ -18,7 +18,7 @@ use crate::engine::compiler::relocation::{insert_hoist_fragment, prepend_hoist_p
 
 use super::{
     ARG_EVAL_VARIABLE_OBJECT_LOCAL_NAME, EVAL_VARIABLE_OBJECT_LOCAL_NAME, MAX_LOCAL_VARIABLES,
-    WITH_OBJECT_LOCAL_NAME, module, private_reference,
+    WITH_OBJECT_LOCAL_NAME, module,
 };
 use crate::engine::api::error::Error;
 use crate::engine::api::error::ErrorKind;
@@ -208,7 +208,10 @@ pub(super) fn resolve_identifiers(tree: &mut FunctionTree) -> Result<(), Error> 
                         }
                         UnresolvedAccess::ImportMeta => resolve_import_meta(tree, function_id)?,
                         UnresolvedAccess::PrivateField(access) => {
-                            private_reference::resolve_private_field_operation(tree)?
+                            return Err(Error::syntax(
+                                "private class fields are not supported by the OXC frontend yet",
+                                span,
+                            ))
                         }
                     };
                     tree.functions[function_id].ops[operation_index].op = operation;
