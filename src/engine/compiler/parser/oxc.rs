@@ -312,22 +312,22 @@ impl<'source> Parser<'source> {
         }
 
         // Interleave expressions and middle/tail quasis
+        // Pattern: head_str + expr0 + middle_str + expr1 + ... + tail_str
+        // Each quasi that is non-empty gets pushed and Added; empty ones are skipped.
         for (i, expression) in expressions.iter().enumerate() {
-            // Push the expression and add to running string
+            // Push the expression value and string-Add to running string
             self.lower_oxc_expression(expression)?;
             self.emit_instruction(Instruction::Add)?;
 
-            // Push the following quasi
+            // Push the following quasi and Add if non-empty
             let quasi = &quasis[i + 1];
             let quasi_cooked = quasi.value.cooked.as_deref().unwrap_or(quasi.value.raw.as_str());
-            let quasi_string = JsString::try_from_utf8(quasi_cooked)?;
-            if !quasi_cooked.is_empty() || quasi.tail {
+            if !quasi_cooked.is_empty() {
+                let quasi_string = JsString::try_from_utf8(quasi_cooked)?;
                 self.emit_atom_string(quasi_string)?;
-                if !quasi.tail {
-                    self.emit_instruction(Instruction::Add)?;
-                }
+                self.emit_instruction(Instruction::Add)?;
             }
-            // If quasi is tail and empty, skip pushing it (keep Add result)
+            // If quasi is empty (whether middle or tail), skip: running string stays as-is
         }
 
         Ok(())
@@ -382,25 +382,50 @@ impl<'source> Parser<'source> {
         statement: &ForInStatement<'_>,
         completion: StatementCompletion,
     ) -> Result<(), Error> {
-        use crate::engine::compiler::model::scope::ScopeKind;
         let entry_depth = self.current_ir().context.stack_depth;
         self.lower_oxc_expression(&statement.right)?;
         self.emit_instruction(Instruction::ForInStart)?;
-        self.push_loop_control(entry_depth + 1, None);
-        let next_target = self.current_ir().ops.len();
-        self.emit_instruction(Instruction::ForInNext)?;
-        let done_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        // depth = entry+1 (enum obj)
+        // Jump to ForInNext immediately (skip body/assign on first entry)
+        let goto_first_next = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+        // [assign_then_body]: entry+2 (enum, value on stack after IfFalse taken)
+        let assign_target = self.current_ir().ops.len();
+        self.current_ir_mut().context.stack_depth = entry_depth + 2;
+        // Open per-iteration scope for let/const
         let scope = self.lower_oxc_for_in_of_lhs_assign(&statement.left, entry_depth)?;
+        // depth = entry+1 (value consumed by assign)
+
+        // Loop control covers the body (depth = entry+1)
+        self.push_loop_control(entry_depth + 1, None);
+        // Body
         self.lower_oxc_statement(&statement.body, completion)?;
-        if let Some(s) = scope { self.pop_scope(s)?; }
-        self.emit_instruction(Instruction::Goto(next_target as u32))?;
-        let ctrl = self.pop_break_control()?;
+        // Close per-iteration scope after body
+        if let Some(s) = scope {
+            self.pop_scope(s)?;
+        }
+
+        // [next_target]: entry+1 (enum obj)
+        let next_target = self.current_ir().ops.len();
+        self.patch_jump(goto_first_next, next_target)?;
+        self.emit_instruction(Instruction::ForInNext)?;
+        // depth = entry+3 (enum, value, done)
+        let done_false_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        self.patch_jump(done_false_jump, assign_target)?;
+        // Fall through: done is truthy = exhausted
+        // depth = entry+2 (enum, value)
+        self.emit_instruction(Instruction::Drop)?; // drop value → entry+1
+
+        // [break_target]: entry+1 (enum obj)
         let break_target = self.current_ir().ops.len();
-        self.patch_jump(done_jump, break_target)?;
-        for j in ctrl.break_jumps { self.patch_jump(j, break_target)?; }
-        for j in ctrl.continue_jumps { self.patch_jump(j, next_target)?; }
-        self.emit_instruction(Instruction::Drop)?;
-        self.emit_instruction(Instruction::Drop)?;
+        let ctrl = self.pop_break_control()?;
+        for j in ctrl.break_jumps {
+            self.patch_jump(j, break_target)?;
+        }
+        for j in ctrl.continue_jumps {
+            self.patch_jump(j, next_target)?;
+        }
+        self.emit_instruction(Instruction::Drop)?; // drop enum → entry
         Ok(())
     }
 
@@ -409,28 +434,66 @@ impl<'source> Parser<'source> {
         statement: &ForOfStatement<'_>,
         completion: StatementCompletion,
     ) -> Result<(), Error> {
-        use crate::engine::compiler::model::scope::ScopeKind;
         if statement.r#await {
             return self.oxc_unsupported(statement.span, "for-await-of");
         }
         let entry_depth = self.current_ir().context.stack_depth;
         self.lower_oxc_expression(&statement.right)?;
         self.emit_instruction(Instruction::ForOfStart)?;
-        self.push_loop_control(entry_depth + 3, None);
-        let next_target = self.current_ir().ops.len();
-        self.emit_instruction(Instruction::ForOfNext(0))?;
-        let done_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        // depth = entry+3 (record: iterator,next,marker)
+        let goto_first_next = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+        // [assign_then_body]: entry+4 (record + value)
+        let assign_target = self.current_ir().ops.len();
+        self.current_ir_mut().context.stack_depth = entry_depth + 4;
         let scope = self.lower_oxc_for_in_of_lhs_assign(&statement.left, entry_depth)?;
+        // depth = entry+3
+
+        self.push_loop_control(entry_depth + 3, None);
         self.lower_oxc_statement(&statement.body, completion)?;
-        if let Some(s) = scope { self.pop_scope(s)?; }
-        self.emit_instruction(Instruction::Goto(next_target as u32))?;
-        let ctrl = self.pop_break_control()?;
-        let break_target = self.current_ir().ops.len();
-        self.patch_jump(done_jump, break_target)?;
-        for j in ctrl.break_jumps { self.patch_jump(j, break_target)?; }
-        for j in ctrl.continue_jumps { self.patch_jump(j, next_target)?; }
+        if let Some(s) = scope {
+            self.pop_scope(s)?;
+        }
+
+        // [next_target]: entry+3
+        let next_target = self.current_ir().ops.len();
+        self.patch_jump(goto_first_next, next_target)?;
+        self.emit_instruction(Instruction::ForOfNext(0))?;
+        // depth = entry+5 (record, value, done)
+        let done_false_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        self.patch_jump(done_false_jump, assign_target)?;
+        // exhausted: drop value → entry+3
         self.emit_instruction(Instruction::Drop)?;
+
+        // [break_target]: entry+3
+        let break_target = self.current_ir().ops.len();
+        let ctrl = self.pop_break_control()?;
+        for j in ctrl.break_jumps {
+            self.patch_jump(j, break_target)?;
+        }
+        for j in ctrl.continue_jumps {
+            self.patch_jump(j, next_target)?;
+        }
         self.emit_instruction(Instruction::IteratorClose)?;
+        Ok(())
+    }
+
+    fn push_for_in_scope< T: GetSpan>(
+        &mut self,
+        _statement: &T,
+    ) -> Result<Option<crate::engine::compiler::model::scope::ScopeId>, Error> {
+        // The per-iteration scope is created lazily by the lhs-assign helper
+        // for let/const; var needs none.
+        Ok(None)
+    }
+
+    fn require_stack_depth_after_loop(&mut self, entry_depth: usize) -> Result<(), Error> {
+        let depth = self.current_ir().context.stack_depth;
+        if depth != entry_depth {
+            return Err(Error::internal(
+                "for-in/of left an unbalanced evaluation stack",
+            ));
+        }
         Ok(())
     }
 
@@ -537,9 +600,9 @@ impl<'source> Parser<'source> {
             };
             self.patch_jump(if_false, target)?;
         }
-        // Patch Goto(body_i) -> body_starts[i]
-        for (_, i, _, goto_body) in test_positions.iter() {
-            self.patch_jump(*goto_body, body_starts[*i])?;
+        // Patch Goto(body_i) -> body_starts[case_idx]
+        for (case_idx, _, _, goto_body) in test_positions.iter() {
+            self.patch_jump(*goto_body, body_starts[*case_idx])?;
         }
         // Patch default_jump -> default body or end
         let default_target = statement
@@ -565,88 +628,11 @@ impl<'source> Parser<'source> {
         statement: &TryStatement<'_>,
         completion: StatementCompletion,
     ) -> Result<(), Error> {
-        // try-catch without finally: simple Catch/DropCatch/Goto pattern
-        // try-finally or try-catch-finally: use Gosub/Ret for finally body
         let entry = self.current_ir().context.stack_depth;
         let has_finally = statement.finalizer.is_some();
-        let has_catch = statement.handler.is_some();
 
-        if has_finally {
-            // Pattern:
-            //   Catch(catch_target)
-            //   <try body>
-            //   DropCatch
-            //   Gosub(finally_target)
-            //   Goto(end)
-            // [catch_target]:
-            //   [catch body, or Drop if no catch clause]
-            //   Gosub(finally_target)
-            //   Goto(end)
-            // [finally_target]:
-            //   <finally body>
-            //   Ret
-            // [end]:
-
-            let catch_jump = self.emit_instruction(Instruction::Catch(u32::MAX))?;
-            self.lower_oxc_statements(&statement.block.body, completion)?;
-            self.emit_instruction(Instruction::DropCatch)?;
-            let normal_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
-            let normal_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
-
-            // catch branch
-            self.current_ir_mut().context.stack_depth = entry + 1;
-            let catch_target = self.current_ir().ops.len();
-            self.patch_jump(catch_jump, catch_target)?;
-
-            if let Some(handler) = &statement.handler {
-                let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Catch);
-                self.current_ir_mut().ops.push(
-                    crate::engine::compiler::model::ir::SpannedIrOp {
-                        op: IrOp::PrepareCatchScope(scope),
-                        pc_site: None,
-                    }
-                );
-                let catch_prepare = self.current_ir().ops.len() - 1;
-                self.patch_jump(catch_jump, catch_prepare)?;
-                if let Some(parameter) = &handler.param {
-                    let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
-                        return self.oxc_unsupported(parameter.pattern.span(), "destructuring catch parameters");
-                    };
-                    let name = self.names.intern(identifier.name.as_str());
-                    let span = self.oxc_span(identifier.span)?;
-                    self.register_lexical_binding(name, span, span, false, false)?;
-                    let binding = self.current_ir().binding_id_in_scope(scope, name)
-                        .ok_or_else(|| Error::internal("catch binding missing"))?;
-                    self.current_ir_mut().bindings[binding.0].is_catch_parameter = true;
-                    self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
-                } else {
-                    self.emit_instruction(Instruction::Drop)?;
-                }
-                self.lower_oxc_statements(&handler.body.body, completion)?;
-                self.pop_scope(scope)?;
-            } else {
-                // try-finally without catch: drop the thrown value
-                self.emit_instruction(Instruction::Drop)?;
-            }
-            let catch_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
-            let catch_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
-
-            // finally body
-            let finally_target = self.current_ir().ops.len();
-            let finally = statement.finalizer.as_ref().unwrap();
-            self.lower_oxc_statements(&finally.body, completion)?;
-            self.emit_instruction(Instruction::Ret)?;
-
-            // end
-            let end = self.current_ir().ops.len();
-
-            self.patch_jump(normal_gosub, finally_target)?;
-            self.patch_jump(catch_gosub, finally_target)?;
-            self.patch_jump(normal_goto_end, end)?;
-            self.patch_jump(catch_goto_end, end)?;
-
-        } else {
-            // try-catch without finally
+        if !has_finally {
+            // try-catch without finally: simple Catch/DropCatch/Goto pattern
             let catch_jump = self.emit_instruction(Instruction::Catch(u32::MAX))?;
             self.lower_oxc_statements(&statement.block.body, completion)?;
             self.emit_instruction(Instruction::DropCatch)?;
@@ -657,12 +643,10 @@ impl<'source> Parser<'source> {
                 .as_ref()
                 .ok_or_else(|| Error::internal("OXC try has neither catch nor finally"))?;
             let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Catch);
-            self.current_ir_mut().ops.push(
-                crate::engine::compiler::model::ir::SpannedIrOp {
-                    op: IrOp::PrepareCatchScope(scope),
-                    pc_site: None,
-                }
-            );
+            self.current_ir_mut().ops.push(crate::engine::compiler::model::ir::SpannedIrOp {
+                op: IrOp::PrepareCatchScope(scope),
+                pc_site: None,
+            });
             let catch_target = self.current_ir().ops.len() - 1;
             self.patch_jump(catch_jump, catch_target)?;
             if let Some(parameter) = &handler.param {
@@ -683,6 +667,96 @@ impl<'source> Parser<'source> {
             self.pop_scope(scope)?;
             let end = self.current_ir().ops.len();
             self.patch_jump(end_jump, end)?;
+        } else {
+            // try-finally or try-catch-finally
+            // Pattern (QuickJS style):
+            //   Catch(exc_handler)
+            //   <try body>
+            //   DropCatch
+            //   Gosub(finally)
+            //   Goto(end)
+            // [catch handler]:  (entry+1: exception value or catch scope)
+            //   [optional: catch binding and body]
+            //   NipCatch or DropCatch (depends on whether we have catch)
+            //   Gosub(finally)
+            //   Throw (re-throw on exception path)
+            // [finally]:
+            //   <finally body>
+            //   Ret
+            // [end]:
+
+            let catch_jump = self.emit_instruction(Instruction::Catch(u32::MAX))?;
+            self.lower_oxc_statements(&statement.block.body, completion)?;
+            self.emit_instruction(Instruction::DropCatch)?;
+            let normal_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
+            let normal_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+            // Exception handler (entry+1: exception on stack)
+            self.current_ir_mut().context.stack_depth = entry + 1;
+            let exc_target_label = self.current_ir().ops.len();
+            self.patch_jump(catch_jump, exc_target_label)?;
+
+            if let Some(handler) = &statement.handler {
+                // try-catch-finally: catch body, then NipCatch to preserve,
+                // then run finally, then goto end (not rethrow)
+                let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Catch);
+                self.current_ir_mut().ops.push(crate::engine::compiler::model::ir::SpannedIrOp {
+                    op: IrOp::PrepareCatchScope(scope),
+                    pc_site: None,
+                });
+                let catch_target = self.current_ir().ops.len() - 1;
+                self.patch_jump(catch_jump, catch_target)?;
+                if let Some(parameter) = &handler.param {
+                    let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
+                        return self.oxc_unsupported(parameter.pattern.span(), "destructuring catch parameters");
+                    };
+                    let name = self.names.intern(identifier.name.as_str());
+                    let span = self.oxc_span(identifier.span)?;
+                    self.register_lexical_binding(name, span, span, false, false)?;
+                    let binding = self.current_ir().binding_id_in_scope(scope, name)
+                        .ok_or_else(|| Error::internal("catch binding missing"))?;
+                    self.current_ir_mut().bindings[binding.0].is_catch_parameter = true;
+                    self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+                } else {
+                    self.emit_instruction(Instruction::Drop)?;
+                }
+                self.lower_oxc_statements(&handler.body.body, completion)?;
+                self.pop_scope(scope)?;
+                self.emit_instruction(Instruction::DropCatch)?;
+                let catch_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
+                let catch_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+                // finally body
+                let finally_target = self.current_ir().ops.len();
+                let finally = statement.finalizer.as_ref().unwrap();
+                self.lower_oxc_statements(&finally.body, completion)?;
+                self.emit_instruction(Instruction::Ret)?;
+
+                let end = self.current_ir().ops.len();
+                self.patch_jump(normal_gosub, finally_target)?;
+                self.patch_jump(catch_gosub, finally_target)?;
+                self.patch_jump(normal_goto_end, end)?;
+                self.patch_jump(catch_goto_end, end)?;
+            } else {
+                // try-finally without catch: NipCatch preserves exception, run finally, rethrow
+                // depth = entry+1 (exception value)
+                self.emit_instruction(Instruction::NipCatch)?;
+                // depth = entry+1 (exception preserved, marker removed)
+                let exc_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
+                // rethrow after finally
+                self.emit_instruction(Instruction::Throw)?;
+
+                // finally body
+                let finally_target = self.current_ir().ops.len();
+                let finally = statement.finalizer.as_ref().unwrap();
+                self.lower_oxc_statements(&finally.body, completion)?;
+                self.emit_instruction(Instruction::Ret)?;
+
+                let end = self.current_ir().ops.len();
+                self.patch_jump(normal_gosub, finally_target)?;
+                self.patch_jump(exc_gosub, finally_target)?;
+                self.patch_jump(normal_goto_end, end)?;
+            }
         }
         Ok(())
     }
@@ -1617,7 +1691,27 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 
-    pub(in crate::engine::compiler) fn register_plain_identifier_parameter(&mut self, _name: NameId, _span: Span) -> Result<(), Error> {
+    pub(in crate::engine::compiler) fn register_plain_identifier_parameter(&mut self, name: NameId, span: Span) -> Result<(), Error> {
+        use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+        use crate::engine::api::error::ErrorKind;
+        let function = self.current_ir_mut();
+        if function.parameters.len() >= MAX_LOCAL_VARIABLES {
+            return Err(Error::new(ErrorKind::JsInternal, "too many arguments").with_span(span));
+        }
+        let index = u16::try_from(function.parameters.len())
+            .map_err(|_| Error::new(ErrorKind::JsInternal, "too many arguments"))?;
+        function.parameters.push(Some(name));
+        function.parameter_argument_locals.push(None);
+        function.parameter_names.push(name);
+        function.ir.add_binding(
+            function.ir.var_scope,
+            function.ir.var_scope,
+            name,
+            BindingStorage::Argument(index),
+            BindingKind::Normal,
+            None,
+        );
         Ok(())
     }
 
