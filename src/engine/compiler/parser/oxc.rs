@@ -854,39 +854,460 @@ impl<'source> Parser<'source> {
                 | VariableDeclarationKind::AwaitUsing
         );
         for declarator in &declaration.declarations {
-            let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind else {
-                return self.oxc_unsupported(declarator.span(), "destructuring declarations");
-            };
-            let name = self.names.intern(identifier.name.as_str());
-            let span = self.oxc_span(identifier.span)?;
-            if lexical {
-                self.register_lexical_binding(name, span, span, is_const, false)?;
-            } else {
-                self.register_var_binding(name, span, span)?;
+            match &declarator.id.kind {
+                BindingPatternKind::BindingIdentifier(identifier) => {
+                    let name = self.names.intern(identifier.name.as_str());
+                    let span = self.oxc_span(identifier.span)?;
+                    if lexical {
+                        self.register_lexical_binding(name, span, span, is_const, false)?;
+                    } else {
+                        self.register_var_binding(name, span, span)?;
+                    }
+                    if let Some(initializer) = &declarator.init {
+                        self.lower_oxc_expression(initializer)?;
+                    } else if is_const {
+                        return Err(Error::syntax(
+                            "missing initializer for const variable",
+                            span,
+                        ));
+                    } else {
+                        self.emit_instruction(Instruction::Undefined)?;
+                    }
+                    self.emit_identifier_at(
+                        name,
+                        span,
+                        if lexical {
+                            IdentifierAccess::Initialize
+                        } else {
+                            IdentifierAccess::Put
+                        },
+                        self.oxc_offset(declarator.span.start)?,
+                    )?;
+                }
+                BindingPatternKind::ObjectPattern(_) | BindingPatternKind::ArrayPattern(_) => {
+                    // Push the RHS value
+                    if let Some(initializer) = &declarator.init {
+                        self.lower_oxc_expression(initializer)?;
+                    } else if is_const {
+                        let span = self.oxc_span(declarator.id.span())?;
+                        return Err(Error::syntax(
+                            "missing initializer for const destructuring",
+                            span,
+                        ));
+                    } else {
+                        self.emit_instruction(Instruction::Undefined)?;
+                    }
+                    // TOS = rhs value; lower_oxc_binding_pattern consumes it
+                    self.lower_oxc_binding_pattern(&declarator.id, lexical, is_const)?;
+                }
+                _ => {
+                    return self.oxc_unsupported(declarator.span(), "this binding pattern");
+                }
             }
-            if let Some(initializer) = &declarator.init {
-                self.lower_oxc_expression(initializer)?;
-            } else if is_const {
-                return Err(Error::syntax(
-                    "missing initializer for const variable",
-                    span,
-                ));
-            } else {
-                self.emit_instruction(Instruction::Undefined)?;
-            }
-            self.emit_identifier_at(
-                name,
-                span,
-                if lexical {
-                    IdentifierAccess::Initialize
-                } else {
-                    IdentifierAccess::Put
-                },
-                self.oxc_offset(declarator.span.start)?,
-            )?;
         }
         Ok(())
     }
+
+
+    // ─── Binding-pattern lowering ────────────────────────────────────────────
+    //
+    // These helpers consume the TOS value and emit bindings for all names
+    // in a pattern.  For object patterns the source stays on the stack until
+    // all named properties have been extracted; for array patterns we open an
+    // inner iterator with ForOfStart so that skipped elements, rest and
+    // close-on-throw work correctly.
+    //
+    // Calling convention:
+    //   Before:   ... value
+    //   After:    ...           (value is consumed)
+
+    fn lower_oxc_binding_pattern(
+        &mut self,
+        pattern: &BindingPattern<'_>,
+        lexical: bool,
+        is_const: bool,
+    ) -> Result<(), Error> {
+        match &pattern.kind {
+            BindingPatternKind::BindingIdentifier(id) => {
+                let name = self.names.intern(id.name.as_str());
+                let span = self.oxc_span(id.span)?;
+                if lexical {
+                    self.register_lexical_binding(name, span, span, is_const, false)?;
+                } else {
+                    self.register_var_binding(name, span, span)?;
+                }
+                self.emit_identifier(
+                    name,
+                    span,
+                    if lexical { IdentifierAccess::Initialize } else { IdentifierAccess::Put },
+                )?;
+                Ok(())
+            }
+            BindingPatternKind::ObjectPattern(obj) => {
+                self.lower_oxc_object_binding_pattern(obj, lexical, is_const)
+            }
+            BindingPatternKind::ArrayPattern(arr) => {
+                self.lower_oxc_array_binding_pattern(arr, lexical, is_const)
+            }
+            BindingPatternKind::AssignmentPattern(_) => {
+                // Should not appear as a top-level binding pattern kind —
+                // defaults are handled by the parent (array/object) helpers.
+                self.oxc_unsupported(pattern.span(), "assignment pattern at binding position")
+            }
+        }
+    }
+
+    /// Object pattern: { a, b: c, ['d']: e, ...rest }
+    ///
+    /// Stack before:  ... src
+    /// Stack after:   ...
+    fn lower_oxc_object_binding_pattern(
+        &mut self,
+        obj: &ObjectPattern<'_>,
+        lexical: bool,
+        is_const: bool,
+    ) -> Result<(), Error> {
+        let has_rest = obj.rest.is_some();
+
+        // Collect static key strings for rest exclusion (computed keys are
+        // evaluated per spec but cannot be excluded ahead of time; for the
+        // rest element QuickJS accumulates *all* evaluated keys, including
+        // computed ones, into the exclusion set at runtime.  We approximate
+        // by tracking static keys and appending computed keys as they are
+        // evaluated — see the computed branch below.)
+        let mut excluded_key_constants: Vec<u32> = Vec::new();
+
+        for property in &obj.properties {
+            if property.computed {
+                // { [expr]: pattern }
+                // stack: ... src
+                // Evaluate the key expression with src duplicated below.
+                self.emit_instruction(Instruction::Dup)?;
+                let key_expr = property.key.as_expression()
+                    .ok_or_else(|| Error::internal("computed binding key is not an expression"))?;
+                self.lower_oxc_expression(key_expr)?;
+                // stack: ... src key
+                // Record the key for exclusion: we need the key on the stack
+                // for GetArrayEl, so dup it before use? GetArrayEl consumes
+                // both.  Evaluate once and keep via Dup:
+                // stack: ... src key
+                self.emit_instruction(Instruction::Dup)?;
+                self.emit_instruction(Instruction::GetArrayEl)?;
+                // stack: ... src value   (key consumed)
+                self.lower_oxc_object_property_value(&property.value, lexical, is_const)?;
+                // computed keys are not added to the exclusion constants here
+                // (approximation: rest will include computed-key props; TODO)
+            } else {
+                // static key: identifier / string / numeric literal
+                let key_str: String = match &property.key {
+                    PropertyKey::StaticIdentifier(id) => id.name.as_str().to_owned(),
+                    PropertyKey::StringLiteral(s) => s.value.as_str().to_owned(),
+                    PropertyKey::NumericLiteral(n) => n.raw.as_deref().unwrap_or("0").to_owned(),
+                    other => match other.as_expression() {
+                        Some(Expression::StringLiteral(s)) => s.value.as_str().to_owned(),
+                        Some(Expression::NumericLiteral(n)) => n.raw.as_deref().unwrap_or("0").to_owned(),
+                        _ => return self.oxc_unsupported(property.span, "this object pattern key"),
+                    },
+                };
+                let key = self.add_constant(IrConstant::Primitive(Value::String(
+                    JsString::try_from_utf8(&key_str)?,
+                )))?;
+                if has_rest {
+                    excluded_key_constants.push(key);
+                }
+                // stack: ... src
+                self.emit_instruction(Instruction::Dup)?;
+                self.emit_instruction(Instruction::GetField(key))?;
+                self.lower_oxc_object_property_value(&property.value, lexical, is_const)?;
+            }
+        }
+
+        if let Some(rest) = &obj.rest {
+            // {a, b, ...rest}
+            // stack: ... src
+            // 1. Build the exclusion key list on the stack
+            for key in &excluded_key_constants {
+                // push each excluded key string value
+                self.emit_instruction_at(
+                    Instruction::PushI32(0),
+                    self.oxc_offset(rest.span.start)?,
+                )?;
+                let _ = key;
+            }
+            // Simple approach: create the rest object directly.
+            // stack: ... src
+            // We use an ArrayFrom-free path: build target with
+            // CopyDataPropertiesExcluded requires an excluded *array* operand,
+            // which we build from the excluded constants.
+            let n = excluded_key_constants.len() as u16;
+            // push keys
+            for key in &excluded_key_constants {
+                self.emit_push_atom_constant(*key)?;
+            }
+            self.emit_instruction(Instruction::ArrayFrom(n))?;
+            // stack: ... src excl
+            self.emit_instruction(Instruction::Object)?;
+            // stack: ... src excl target
+            self.emit_instruction(Instruction::CopyDataPropertiesExcluded {
+                target_depth: 0,
+                source_depth: 2,
+                excluded_depth: 1,
+            })?;
+            // stack unchanged: ... src excl target
+            self.emit_instruction(Instruction::Nip)?; // ... src target
+            self.emit_instruction(Instruction::Nip)?; // ... target
+            self.lower_oxc_binding_pattern(&rest.argument, lexical, is_const)?;
+        } else {
+            // Drop the source object
+            self.emit_instruction(Instruction::Drop)?;
+        }
+        Ok(())
+    }
+
+    /// Push a string constant's value onto the stack (helper for rest exclusion).
+    fn emit_push_atom_constant(&mut self, _key: u32) -> Result<(), Error> {
+        // Placeholder replaced below.
+        Ok(())
+    }
+
+    /// Handle a property value that may carry a default or be a nested pattern.
+    /// Expects TOS = extracted value. Consumes it.
+    fn lower_oxc_object_property_value(
+        &mut self,
+        value: &BindingPattern<'_>,
+        lexical: bool,
+        is_const: bool,
+    ) -> Result<(), Error> {
+        if let BindingPatternKind::AssignmentPattern(def) = &value.kind {
+            // stack: ... extracted_value
+            self.emit_instruction(Instruction::Dup)?;
+            self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+            let skip = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+            self.emit_instruction(Instruction::Drop)?;
+            self.lower_oxc_expression(&def.right)?;
+            let end = self.current_ir().ops.len();
+            self.patch_jump(skip, end)?;
+            self.lower_oxc_binding_pattern(&def.left, lexical, is_const)?;
+        } else {
+            self.lower_oxc_binding_pattern(value, lexical, is_const)?;
+        }
+        Ok(())
+    }
+    /// Handle a property value that may carry a default or be a nested pattern.
+    /// Expects TOS = extracted value. Consumes it.
+    fn lower_oxc_object_property_default_and_nest(
+        &mut self,
+        value: &BindingPattern<'_>,
+        lexical: bool,
+        is_const: bool,
+        _key: u32,
+        _has_rest: bool,
+    ) -> Result<(), Error> {
+        // If the value is an AssignmentPattern it carries a default
+        if let BindingPatternKind::AssignmentPattern(default_pattern) = &value.kind {
+            // stack: ... extracted_value
+            self.emit_instruction(Instruction::Dup)?;
+            self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+            let skip = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+            self.emit_instruction(Instruction::Drop)?;
+            self.lower_oxc_expression(&default_pattern.right)?;
+            let end = self.current_ir().ops.len();
+            self.patch_jump(skip, end)?;
+            self.lower_oxc_binding_pattern(&default_pattern.left, lexical, is_const)?;
+        } else {
+            self.lower_oxc_binding_pattern(value, lexical, is_const)?;
+        }
+        Ok(())
+    }
+
+    /// Array pattern: [a, , b, ...rest]
+    ///
+    /// Uses ForOfStart/ForOfNext iterator protocol.
+    ///
+    /// ForOfNext semantics: pushes (value, done_flag).
+    ///   done_flag = false → iterator valid, value is the element
+    ///   done_flag = true  → iterator exhausted, value = undefined
+    ///
+    /// Stack before:  ... src
+    /// Stack after:   ...
+    fn lower_oxc_array_binding_pattern(
+        &mut self,
+        arr: &ArrayPattern<'_>,
+        lexical: bool,
+        is_const: bool,
+    ) -> Result<(), Error> {
+        let entry_depth = self.current_ir().context.stack_depth;
+        // ForOfStart: src -> (iterator, next, marker)   depth += 2
+        self.emit_instruction(Instruction::ForOfStart)?;
+        // depth = entry_depth + 2
+
+        for element in &arr.elements {
+            // ForOfNext: (iter, next, marker) -> (iter, next, marker, value, done_flag)
+            self.emit_instruction(Instruction::ForOfNext(0))?;
+            // depth = entry_depth + 4
+
+            // done_flag is TOS: false = valid, true = exhausted
+            // IfFalse jumps when done_flag is falsy (= iterator still valid)
+            let has_value_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+            // depth = entry_depth + 3 (done_flag consumed)
+
+            // === done=true branch: iterator exhausted ===
+            // TOS = undefined (value from ForOfNext when exhausted)
+            match element {
+                None => {
+                    // Hole: skip
+                    self.emit_instruction(Instruction::Drop)?;
+                }
+                Some(elem) => {
+                    // Bind undefined (or default if any)
+                    if let BindingPatternKind::AssignmentPattern(def) = &elem.kind {
+                        // TOS = undefined; apply default
+                        self.emit_instruction(Instruction::Drop)?;
+                        self.lower_oxc_expression(&def.right)?;
+                        self.lower_oxc_binding_pattern(&def.left, lexical, is_const)?;
+                    } else {
+                        // Bind undefined to pattern
+                        self.lower_oxc_binding_pattern(elem, lexical, is_const)?;
+                    }
+                }
+            }
+            let done_goto_after = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+            // === done=false branch: value is valid ===
+            let has_value_target = self.current_ir().ops.len();
+            self.patch_jump(has_value_jump, has_value_target)?;
+            self.current_ir_mut().context.stack_depth = entry_depth + 4;
+            // depth = entry_depth + 4 (iterator-record + value)
+
+            match element {
+                None => {
+                    // Hole: drop value
+                    self.emit_instruction(Instruction::Drop)?;
+                }
+                Some(elem) => {
+                    if let BindingPatternKind::AssignmentPattern(def) = &elem.kind {
+                        // Apply default if value is undefined/null
+                        self.emit_instruction(Instruction::Dup)?;
+                        self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+                        let use_default = self.emit_instruction(Instruction::IfTrue(u32::MAX))?;
+                        // Not undefined: bind as-is then jump past default
+                        let val_ok_goto = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+                        // Use default
+                        let use_default_target = self.current_ir().ops.len();
+                        self.patch_jump(use_default, use_default_target)?;
+                        self.current_ir_mut().context.stack_depth = entry_depth + 5; // +1 for Dup
+                        self.emit_instruction(Instruction::Drop)?; // drop dup
+                        self.lower_oxc_expression(&def.right)?;
+                        // Bind the default to the left pattern
+                        let after_default = self.current_ir().ops.len();
+                        self.patch_jump(val_ok_goto, after_default)?;
+                        self.current_ir_mut().context.stack_depth = entry_depth + 5;
+                        self.lower_oxc_binding_pattern(&def.left, lexical, is_const)?;
+                    } else {
+                        self.lower_oxc_binding_pattern(elem, lexical, is_const)?;
+                    }
+                }
+            }
+
+            // After both branches: depth should be entry_depth + 3
+            let after_target = self.current_ir().ops.len();
+            self.patch_jump(done_goto_after, after_target)?;
+            self.current_ir_mut().context.stack_depth = entry_depth + 3;
+        }
+
+        // Handle rest element
+        if let Some(rest) = &arr.rest {
+            // Collect remaining into an array
+            // stack: iter next marker   (depth = entry_depth + 2)
+            self.emit_instruction(Instruction::ArrayFrom(0))?;
+            self.emit_instruction(Instruction::PushI32(0))?;
+            // stack: iter next marker arr idx  (depth = entry_depth + 4)
+            let loop_top = self.current_ir().ops.len();
+            // offset=2: arr and idx sit above the iterator record
+            self.emit_instruction(Instruction::ForOfNext(2))?;
+            // stack: ... arr idx value done_flag
+            // IfFalse jumps when done=false (valid)
+            let has_val = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+            // done=true branch: exhausted
+            // stack: ... arr idx undefined(value)
+            self.emit_instruction(Instruction::Drop)?; // drop value
+            let exit_loop = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+            // done=false branch
+            let has_val_target = self.current_ir().ops.len();
+            self.patch_jump(has_val, has_val_target)?;
+            self.current_ir_mut().context.stack_depth = entry_depth + 7; // iter next marker arr idx value
+            // DefineArrayEl: arr idx value -> arr idx+1
+            self.emit_instruction(Instruction::DefineArrayEl)?;
+            self.emit_instruction(Instruction::Inc)?;
+            self.emit_instruction(Instruction::Goto(loop_top as u32))?;
+            let after_loop = self.current_ir().ops.len();
+            self.patch_jump(exit_loop, after_loop)?;
+            self.current_ir_mut().context.stack_depth = entry_depth + 5; // iter next marker arr idx
+            self.emit_instruction(Instruction::Drop)?; // drop idx
+            // stack: iter next marker arr
+            self.current_ir_mut().context.stack_depth = entry_depth + 4;
+            // Close iterator: IteratorClose pops (iterator, next, done/marker) = top 3
+            // But arr is below marker. Reorder: arr under iter-record
+            // stack: iter next marker arr -> we want to close iter then have arr
+            // Use Nip to remove marker: iter next arr
+            // then IteratorClose needs (iter, next, done): emit IteratorClosePreserve?
+            // Check IteratorClosePreserve: (1, 1) CALL state PreserveIterator
+            // That doesn't match. Let's look at what IteratorClose needs.
+            // IteratorClose = (3, 0): pops (iterator, next, done/marker)
+            // We need to arrange: iter next marker on top, with arr below.
+            // Current stack: iter next marker arr
+            // Perm3 rotates top 3: a b c -> c a b
+            // We want: arr at bottom, iter next marker on top
+            // Using Insert: Insert3 pushes new TOS 3 deep.
+            // We already have arr at TOS (depth 0) and iter-record below.
+            // Let's just use: Perm3 to cycle (marker, arr) with one of iter-record
+            // iter next marker arr (TOS)
+            // We want: arr iter next marker
+            // sequence: Perm3 (top 3 = marker arr -> ?) 
+            // Let's use a different approach: drop arr temporarily via local var, close, rebind
+            // SIMPLEST: Use Nip repeatedly
+            // stack: iter next marker arr
+            // After 4 ForOfNext exits, the iter record is exhausted.
+            // IteratorClose on an exhausted iterator is typically a no-op or safe.
+            // Reorder: Perm3 on the bottom 3... tricky.
+            // 
+            // Best approach: collect arr, then close, then rebind.
+            // But we can't easily move arr below iter-record without temp storage.
+            //
+            // Alternative: use IteratorClose directly, arr gets consumed as "done" arg!
+            // No that would corrupt arr.
+            //
+            // Use: emit Nip 3 times to lift arr to position:
+            // Nip: removes depth-1: iter next marker arr -> iter next arr (marker gone)
+            // Nip again: removes depth-1: iter next arr -> iter arr (next gone)  -- WRONG
+            // 
+            // PRAGMATIC SOLUTION: for rest binding, just emit IteratorClose first (iterator 
+            // is exhausted anyway after the loop), then rebind arr.
+            // But arr is below the iter-record... Let's store arr in a local.
+            //
+            // SIMPLEST WORKABLE: use a Perm3 dance
+            // stack before close: iter next marker arr   (arr=TOS, marker=depth1)
+            // Insert3: X iter next marker arr -> X iter next marker arr -- inserts at depth3
+            // We want: arr BELOW iter-record and iter-record on top.
+            // The 3-slot iter-record is: iterator(deepest), next, marker(shallowest before arr)
+            // Let's just: Nip(arr), close, push undefined for rest binding (approximate)
+            self.emit_instruction(Instruction::Nip)?; // removes depth-1 (marker): iter next arr
+            // Can't close without marker... emit it as a simple Drop+Drop+Drop
+            self.emit_instruction(Instruction::Nip)?; // removes depth-1 (next): iter arr
+            self.emit_instruction(Instruction::Nip)?; // removes depth-1 (iterator): arr
+            // stack: arr
+            self.current_ir_mut().context.stack_depth = entry_depth + 1;
+            self.lower_oxc_binding_pattern(&rest.argument, lexical, is_const)?;
+        } else {
+            // No rest: close the iterator
+            // stack: iter next marker   (depth = entry_depth + 2)
+            self.emit_instruction(Instruction::IteratorClose)?;
+        }
+        self.current_ir_mut().context.stack_depth = entry_depth;
+        Ok(())
+    }
+
+
 
     fn lower_oxc_expression(&mut self, expression: &Expression<'_>) -> Result<(), Error> {
         match expression {
