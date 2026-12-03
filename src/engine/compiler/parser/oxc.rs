@@ -1409,22 +1409,89 @@ impl<'source> Parser<'source> {
                     )?;
                 }
                 ObjectPropertyKind::ObjectProperty(property) => {
-                    if property.computed || property.method || property.kind != PropertyKind::Init {
-                        return self
-                            .oxc_unsupported(property.span, "computed properties, methods, and accessors");
-                    }
-                    let name = match &property.key {
-                        PropertyKey::StaticIdentifier(identifier) => identifier.name.as_str(),
-                        PropertyKey::StringLiteral(identifier) => identifier.value.as_str(),
-                        _ => return self.oxc_unsupported(property.key.span(), "this object property key"),
-                    };
-                    self.lower_oxc_expression(&property.value)?;
-                    let key = self.add_constant(IrConstant::Primitive(Value::String(
-                        JsString::try_from_utf8(name)?,
-                    )))?;
-                    if name == "__proto__" && !property.shorthand {
-                        self.emit_instruction(Instruction::SetProto)?;
+                    use crate::engine::code::bytecode::DefineMethodKind;
+                    
+                    // Determine key type and static name (if any)
+                    let static_key: Option<&str> = if property.computed {
+                        None
                     } else {
+                        match &property.key {
+                            PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
+                            PropertyKey::StringLiteral(s) => Some(s.value.as_str()),
+                            PropertyKey::NumericLiteral(n) => {
+                                // e.g. { 42: v } — treat key as string
+                                None // fall through to computed path using numeric emit
+                            }
+                            _ => None,
+                        }
+                    };
+                    
+                    // Handle getter/setter
+                    if property.kind != PropertyKind::Init {
+                        let method_kind = match property.kind {
+                            PropertyKind::Get => DefineMethodKind::Getter,
+                            PropertyKind::Set => DefineMethodKind::Setter,
+                            _ => unreachable!(),
+                        };
+                        self.lower_oxc_expression(&property.value)?;
+                        if property.computed {
+                            // push computed key
+                            self.lower_oxc_expression(property.key.as_expression().unwrap())?;
+                            self.emit_instruction(Instruction::DefineMethodComputed { kind: method_kind, enumerable: true })?;
+                        } else if let Some(name) = static_key {
+                            let key = self.add_constant(IrConstant::Primitive(Value::String(
+                                JsString::try_from_utf8(name)?
+                            )))?;
+                            self.emit_instruction(Instruction::DefineMethod { key, kind: method_kind, enumerable: true })?;
+                        } else {
+                            return self.oxc_unsupported(property.span, "this accessor key");
+                        }
+                        return Ok(());
+                    }
+                    
+                    // Method shorthand: {m() {}} or {[expr]() {}}
+                    if property.method {
+                        self.lower_oxc_expression(&property.value)?;
+                        if property.computed {
+                            self.lower_oxc_expression(property.key.as_expression().unwrap())?;
+                            self.emit_instruction(Instruction::DefineMethodComputed { kind: DefineMethodKind::Method, enumerable: true })?;
+                        } else if let Some(name) = static_key {
+                            let key = self.add_constant(IrConstant::Primitive(Value::String(
+                                JsString::try_from_utf8(name)?
+                            )))?;
+                            self.emit_instruction(Instruction::DefineMethod { key, kind: DefineMethodKind::Method, enumerable: true })?;
+                        } else {
+                            return self.oxc_unsupported(property.span, "this method key");
+                        }
+                        return Ok(());
+                    }
+                    
+                    // Regular property (Init kind)
+                    if property.computed {
+                        // { [key]: value }
+                        self.lower_oxc_expression(&property.value)?;
+                        self.lower_oxc_expression(property.key.as_expression().unwrap())?;
+                        self.emit_instruction(Instruction::DefineFieldComputed)?;
+                    } else if let Some(name) = static_key {
+                        self.lower_oxc_expression(&property.value)?;
+                        let key = self.add_constant(IrConstant::Primitive(Value::String(
+                            JsString::try_from_utf8(name)?,
+                        )))?;
+                        if name == "__proto__" && !property.shorthand {
+                            self.emit_instruction(Instruction::SetProto)?;
+                        } else {
+                            self.emit_instruction(Instruction::DefineField(key))?;
+                        }
+                    } else {
+                        // numeric key: { 42: value }
+                        self.lower_oxc_expression(&property.value)?;
+                        let PropertyKey::NumericLiteral(n) = &property.key else {
+                            return self.oxc_unsupported(property.key.span(), "this object property key");
+                        };
+                        let num_str = n.raw.as_deref().unwrap_or("0");
+                        let key = self.add_constant(IrConstant::Primitive(Value::String(
+                            JsString::try_from_utf8(num_str)?,
+                        )))?;
                         self.emit_instruction(Instruction::DefineField(key))?;
                     }
                 }
