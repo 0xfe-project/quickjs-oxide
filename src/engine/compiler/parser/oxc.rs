@@ -1137,47 +1137,132 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_assignment(&mut self, expression: &AssignmentExpression<'_>) -> Result<(), Error> {
-        if expression.operator != AssignmentOperator::Assign {
-            let AssignmentTarget::AssignmentTargetIdentifier(identifier) = &expression.left else {
-                return self.oxc_unsupported(expression.span, "compound member assignment");
-            };
-            let name = self.names.intern(identifier.name.as_str());
-            let span = self.oxc_span(identifier.span)?;
-            self.emit_identifier(name, span, IdentifierAccess::Get)?;
-            self.lower_oxc_expression(&expression.right)?;
-            let instruction = match expression.operator {
-                AssignmentOperator::Addition => Instruction::Add,
-                AssignmentOperator::Subtraction => Instruction::Sub,
-                AssignmentOperator::Multiplication => Instruction::Mul,
-                AssignmentOperator::Division => Instruction::Div,
-                AssignmentOperator::Remainder => Instruction::Mod,
-                AssignmentOperator::Exponential => Instruction::Pow,
-                AssignmentOperator::ShiftLeft => Instruction::Shl,
-                AssignmentOperator::ShiftRight => Instruction::Sar,
-                AssignmentOperator::ShiftRightZeroFill => Instruction::Shr,
-                AssignmentOperator::BitwiseOR => Instruction::BitOr,
-                AssignmentOperator::BitwiseXOR => Instruction::BitXor,
-                AssignmentOperator::BitwiseAnd => Instruction::BitAnd,
-                _ => return self.oxc_unsupported(expression.span, "logical assignment"),
-            };
-            self.emit_instruction(instruction)?;
-            self.emit_identifier(name, span, IdentifierAccess::Set)?;
-            return Ok(());
+        // Simple assignment
+        if expression.operator == AssignmentOperator::Assign {
+            match &expression.left {
+                AssignmentTarget::AssignmentTargetIdentifier(identifier) => {
+                    self.lower_oxc_expression(&expression.right)?;
+                    let name = self.names.intern(identifier.name.as_str());
+                    self.emit_identifier(name, self.oxc_span(identifier.span)?, IdentifierAccess::Set)?;
+                    return Ok(());
+                }
+                AssignmentTarget::StaticMemberExpression(member) => {
+                    self.lower_oxc_expression(&member.object)?;
+                    self.lower_oxc_expression(&expression.right)?;
+                    let key = self.add_constant(IrConstant::Primitive(Value::String(
+                        JsString::try_from_utf8(member.property.name.as_str())?
+                    )))?;
+                    self.emit_instruction(Instruction::Insert2)?;
+                    self.emit_instruction(Instruction::PutField(key))?;
+                    return Ok(());
+                }
+                AssignmentTarget::ComputedMemberExpression(member) => {
+                    self.lower_oxc_expression(&member.object)?;
+                    self.lower_oxc_expression(&member.expression)?;
+                    self.lower_oxc_expression(&expression.right)?;
+                    self.emit_instruction(Instruction::Insert3)?;
+                    self.emit_instruction(Instruction::PutArrayEl)?;
+                    return Ok(());
+                }
+                _ => return self.oxc_unsupported(expression.span(), "this assignment target"),
+            }
         }
+
+        // Logical assignments: &&=, ||=, ??=
+        if matches!(expression.operator, AssignmentOperator::LogicalAnd | AssignmentOperator::LogicalOr | AssignmentOperator::LogicalNullish) {
+            match &expression.left {
+                AssignmentTarget::AssignmentTargetIdentifier(identifier) => {
+                    let name = self.names.intern(identifier.name.as_str());
+                    let span = self.oxc_span(identifier.span)?;
+                    self.emit_identifier(name, span, IdentifierAccess::Get)?;
+                    self.emit_instruction(Instruction::Dup)?;
+                    let jump = match expression.operator {
+                        AssignmentOperator::LogicalAnd => self.emit_instruction(Instruction::IfFalse(u32::MAX))?,
+                        AssignmentOperator::LogicalOr => self.emit_instruction(Instruction::IfTrue(u32::MAX))?,
+                        AssignmentOperator::LogicalNullish => {
+                            self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+                            self.emit_instruction(Instruction::IfFalse(u32::MAX))?
+                        }
+                        _ => unreachable!(),
+                    };
+                    // condition branch: drop dup, eval rhs, store, leave value
+                    self.emit_instruction(Instruction::Drop)?;
+                    self.lower_oxc_expression(&expression.right)?;
+                    self.emit_instruction(Instruction::Dup)?;
+                    self.emit_identifier(name, span, IdentifierAccess::Put)?;
+                    let end = self.current_ir().ops.len();
+                    self.patch_jump(jump, end)?;
+                    return Ok(());
+                }
+                AssignmentTarget::StaticMemberExpression(member) => {
+                    self.lower_oxc_expression(&member.object)?;
+                    let key = self.add_constant(IrConstant::Primitive(Value::String(
+                        JsString::try_from_utf8(member.property.name.as_str())?
+                    )))?;
+                    // GetField2: stack becomes [obj, value]
+                    self.emit_instruction(Instruction::GetField2(key))?;
+                    self.emit_instruction(Instruction::Dup)?;
+                    let jump = match expression.operator {
+                        AssignmentOperator::LogicalAnd => self.emit_instruction(Instruction::IfFalse(u32::MAX))?,
+                        AssignmentOperator::LogicalOr => self.emit_instruction(Instruction::IfTrue(u32::MAX))?,
+                        AssignmentOperator::LogicalNullish => {
+                            self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+                            self.emit_instruction(Instruction::IfFalse(u32::MAX))?
+                        }
+                        _ => unreachable!(),
+                    };
+                    // short circuit: stack [obj, old_val, old_val] -> nip -> [old_val]
+                    self.emit_instruction(Instruction::Nip)?;
+                    let end_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+                    // assign branch: stack [obj, old_val, old_val(cond true)]
+                    let assign_target = self.current_ir().ops.len();
+                    self.patch_jump(jump, assign_target)?;
+                    self.emit_instruction(Instruction::Drop)?; // drop dup'd cond value
+                    self.lower_oxc_expression(&expression.right)?;
+                    self.emit_instruction(Instruction::Insert2)?;
+                    self.emit_instruction(Instruction::PutField(key))?;
+                    let end = self.current_ir().ops.len();
+                    self.patch_jump(end_jump, end)?;
+                    return Ok(());
+                }
+                _ => return self.oxc_unsupported(expression.span, "logical member assignment"),
+            }
+        }
+
+        // Compound arithmetic/bitwise assignment
+        let instruction = match expression.operator {
+            AssignmentOperator::Addition => Instruction::Add,
+            AssignmentOperator::Subtraction => Instruction::Sub,
+            AssignmentOperator::Multiplication => Instruction::Mul,
+            AssignmentOperator::Division => Instruction::Div,
+            AssignmentOperator::Remainder => Instruction::Mod,
+            AssignmentOperator::Exponential => Instruction::Pow,
+            AssignmentOperator::ShiftLeft => Instruction::Shl,
+            AssignmentOperator::ShiftRight => Instruction::Sar,
+            AssignmentOperator::ShiftRightZeroFill => Instruction::Shr,
+            AssignmentOperator::BitwiseOR => Instruction::BitOr,
+            AssignmentOperator::BitwiseXOR => Instruction::BitXor,
+            AssignmentOperator::BitwiseAnd => Instruction::BitAnd,
+            _ => return self.oxc_unsupported(expression.span, "this compound assignment operator"),
+        };
         match &expression.left {
             AssignmentTarget::AssignmentTargetIdentifier(identifier) => {
-                self.lower_oxc_expression(&expression.right)?;
                 let name = self.names.intern(identifier.name.as_str());
-                self.emit_identifier(name, self.oxc_span(identifier.span)?, IdentifierAccess::Set)?;
+                let span = self.oxc_span(identifier.span)?;
+                self.emit_identifier(name, span, IdentifierAccess::Get)?;
+                self.lower_oxc_expression(&expression.right)?;
+                self.emit_instruction(instruction)?;
+                self.emit_identifier(name, span, IdentifierAccess::Set)?;
                 Ok(())
             }
             AssignmentTarget::StaticMemberExpression(member) => {
                 self.lower_oxc_expression(&member.object)?;
+                let key = self.add_constant(IrConstant::Primitive(Value::String(
+                    JsString::try_from_utf8(member.property.name.as_str())?
+                )))?;
+                self.emit_instruction(Instruction::GetField2(key))?;
                 self.lower_oxc_expression(&expression.right)?;
-                let key =
-                    self.add_constant(crate::engine::compiler::model::ir::IrConstant::Primitive(
-                        Value::String(JsString::try_from_utf8(member.property.name.as_str())?),
-                    ))?;
+                self.emit_instruction(instruction)?;
                 self.emit_instruction(Instruction::Insert2)?;
                 self.emit_instruction(Instruction::PutField(key))?;
                 Ok(())
@@ -1185,7 +1270,9 @@ impl<'source> Parser<'source> {
             AssignmentTarget::ComputedMemberExpression(member) => {
                 self.lower_oxc_expression(&member.object)?;
                 self.lower_oxc_expression(&member.expression)?;
+                self.emit_instruction(Instruction::GetArrayEl2)?;
                 self.lower_oxc_expression(&expression.right)?;
+                self.emit_instruction(instruction)?;
                 self.emit_instruction(Instruction::Insert3)?;
                 self.emit_instruction(Instruction::PutArrayEl)?;
                 Ok(())
@@ -1193,7 +1280,6 @@ impl<'source> Parser<'source> {
             _ => self.oxc_unsupported(expression.span(), "this assignment target"),
         }
     }
-
     fn lower_oxc_call(&mut self, expression: &CallExpression<'_>) -> Result<(), Error> {
         use crate::engine::code::bytecode::ApplyKind;
 
