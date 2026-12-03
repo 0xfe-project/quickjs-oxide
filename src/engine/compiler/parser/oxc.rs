@@ -1850,14 +1850,17 @@ impl<'source> Parser<'source> {
                     return Ok(());
                 }
                 AssignmentTarget::StaticMemberExpression(member) => {
+                    let entry_depth = self.current_ir().context.stack_depth;
                     self.lower_oxc_expression(&member.object)?;
                     let key = self.add_constant(IrConstant::Primitive(Value::String(
                         JsString::try_from_utf8(member.property.name.as_str())?
                     )))?;
-                    // GetField2: stack becomes [obj, value]
+                    // GetField2 (1,2): obj → obj, old_val
                     self.emit_instruction(Instruction::GetField2(key))?;
+                    // Dup (1,2): → obj, old_val, old_val(dup)
                     self.emit_instruction(Instruction::Dup)?;
-                    let jump = match expression.operator {
+                    // IfFalse/IfTrue (1,0): consumes dup → obj, old_val
+                    let short_circuit_jump = match expression.operator {
                         AssignmentOperator::LogicalAnd => self.emit_instruction(Instruction::IfFalse(u32::MAX))?,
                         AssignmentOperator::LogicalOr => self.emit_instruction(Instruction::IfTrue(u32::MAX))?,
                         AssignmentOperator::LogicalNullish => {
@@ -1866,18 +1869,56 @@ impl<'source> Parser<'source> {
                         }
                         _ => unreachable!(),
                     };
-                    // short circuit: stack [obj, old_val, old_val] -> nip -> [old_val]
-                    self.emit_instruction(Instruction::Nip)?;
-                    let end_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
-                    // assign branch: stack [obj, old_val, old_val(cond true)]
-                    let assign_target = self.current_ir().ops.len();
-                    self.patch_jump(jump, assign_target)?;
-                    self.emit_instruction(Instruction::Drop)?; // drop dup'd cond value
-                    self.lower_oxc_expression(&expression.right)?;
-                    self.emit_instruction(Instruction::Insert2)?;
-                    self.emit_instruction(Instruction::PutField(key))?;
+                    // After IfFalse: depth = entry+2 (obj, old_val)
+                    // Assign path (fall-through):
+                    self.emit_instruction(Instruction::Drop)?; // drop old_val → entry+1
+                    self.lower_oxc_expression(&expression.right)?;  // → entry+2
+                    self.emit_instruction(Instruction::Insert2)?;    // → entry+3
+                    self.emit_instruction(Instruction::PutField(key))?; // → entry+1
+                    let end_goto = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+                    // Short-circuit path: depth was entry+2 at IfFalse, reset
+                    let nip_target = self.current_ir().ops.len();
+                    self.patch_jump(short_circuit_jump, nip_target)?;
+                    self.current_ir_mut().context.stack_depth = entry_depth + 2;
+                    // stack: obj, old_val
+                    self.emit_instruction(Instruction::Nip)?; // remove obj → entry+1 (old_val)
                     let end = self.current_ir().ops.len();
-                    self.patch_jump(end_jump, end)?;
+                    self.patch_jump(end_goto, end)?;
+                    return Ok(());
+                }
+                AssignmentTarget::ComputedMemberExpression(member) => {
+                    // Logical computed member: a[k] &&= v etc.
+                    let entry_depth = self.current_ir().context.stack_depth;
+                    self.lower_oxc_expression(&member.object)?;
+                    self.lower_oxc_expression(&member.expression)?;
+                    // GetArrayEl3 (2,3): obj key → obj key old_val
+                    self.emit_instruction(Instruction::GetArrayEl3)?;
+                    // Dup (1,2): → obj, key, old_val, old_val(dup)
+                    self.emit_instruction(Instruction::Dup)?;
+                    let short_circuit_jump = match expression.operator {
+                        AssignmentOperator::LogicalAnd => self.emit_instruction(Instruction::IfFalse(u32::MAX))?,
+                        AssignmentOperator::LogicalOr => self.emit_instruction(Instruction::IfTrue(u32::MAX))?,
+                        AssignmentOperator::LogicalNullish => {
+                            self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+                            self.emit_instruction(Instruction::IfFalse(u32::MAX))?
+                        }
+                        _ => unreachable!(),
+                    };
+                    // After branch: depth = entry+3 (obj, key, old_val)
+                    // Assign path:
+                    self.emit_instruction(Instruction::Drop)?; // → entry+2 (obj, key)
+                    self.lower_oxc_expression(&expression.right)?;  // → entry+3
+                    self.emit_instruction(Instruction::Insert3)?;    // → entry+4
+                    self.emit_instruction(Instruction::PutArrayEl)?; // → entry+1 (rhs)
+                    let end_goto = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+                    // Short-circuit path: reset to entry+3
+                    let nip_target = self.current_ir().ops.len();
+                    self.patch_jump(short_circuit_jump, nip_target)?;
+                    self.current_ir_mut().context.stack_depth = entry_depth + 3;
+                    self.emit_instruction(Instruction::Nip)?; // remove key → entry+2 (obj, old_val)
+                    self.emit_instruction(Instruction::Nip)?; // remove obj → entry+1 (old_val)
+                    let end = self.current_ir().ops.len();
+                    self.patch_jump(end_goto, end)?;
                     return Ok(());
                 }
                 _ => return self.oxc_unsupported(expression.span, "logical member assignment"),
@@ -1925,7 +1966,8 @@ impl<'source> Parser<'source> {
             AssignmentTarget::ComputedMemberExpression(member) => {
                 self.lower_oxc_expression(&member.object)?;
                 self.lower_oxc_expression(&member.expression)?;
-                self.emit_instruction(Instruction::GetArrayEl2)?;
+                // GetArrayEl3: base key → base converted-key value  (net +1)
+                self.emit_instruction(Instruction::GetArrayEl3)?;
                 self.lower_oxc_expression(&expression.right)?;
                 self.emit_instruction(instruction)?;
                 self.emit_instruction(Instruction::Insert3)?;
