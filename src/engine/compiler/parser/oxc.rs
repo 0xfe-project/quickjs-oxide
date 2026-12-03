@@ -2431,24 +2431,136 @@ impl<'source> Parser<'source> {
         };
         self.current_function = child;
         let result = (|| {
+            // Phase 1: register all parameter slots (allocates arg indices).
+            // For patterns/defaults, allocate an anonymous placeholder slot.
+            let mut has_pattern_params = false;
             for parameter in &function.params.items {
-                let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind
-                else {
-                    return self
-                        .oxc_unsupported(parameter.pattern.span(), "destructuring parameters");
-                };
-                if parameter.pattern.optional {
-                    return self.oxc_unsupported(parameter.pattern.span(), "optional parameters");
+                match &parameter.pattern.kind {
+                    BindingPatternKind::BindingIdentifier(identifier) => {
+                        let name = self.names.intern(identifier.name.as_str());
+                        self.register_plain_identifier_parameter(name, self.oxc_span(identifier.span)?)?;
+                    }
+                    BindingPatternKind::AssignmentPattern(assignment) => {
+                        // Default param: register the LHS name as the slot.
+                        // The default value is emitted in Phase 2.
+                        match &assignment.left.kind {
+                            BindingPatternKind::BindingIdentifier(identifier) => {
+                                let name = self.names.intern(identifier.name.as_str());
+                                self.register_plain_identifier_parameter(name, self.oxc_span(identifier.span)?)?;
+                            }
+                            _ => {
+                                // Destructuring with default: allocate anonymous slot.
+                                let anon = self.names.intern("*param*");
+                                self.register_plain_identifier_parameter(anon, self.oxc_span(parameter.pattern.span())?)?;
+                                has_pattern_params = true;
+                            }
+                        }
+                        has_pattern_params = true;
+                    }
+                    BindingPatternKind::ObjectPattern(_) | BindingPatternKind::ArrayPattern(_) => {
+                        // Destructuring param: allocate anonymous slot, destructure in phase 2.
+                        let anon = self.names.intern("*param*");
+                        self.register_plain_identifier_parameter(anon, self.oxc_span(parameter.pattern.span())?)?;
+                        has_pattern_params = true;
+                    }
                 }
-                let name = self.names.intern(identifier.name.as_str());
-                self.register_plain_identifier_parameter(name, self.oxc_span(identifier.span)?)?;
             }
             if let Some(rest) = &function.params.rest {
-                let BindingPatternKind::BindingIdentifier(identifier) = &rest.argument.kind else {
-                    return self.oxc_unsupported(rest.span, "destructuring rest parameters");
-                };
-                let name = self.names.intern(identifier.name.as_str());
-                self.register_rest_identifier_parameter(name, self.oxc_span(identifier.span)?)?;
+                match &rest.argument.kind {
+                    BindingPatternKind::BindingIdentifier(identifier) => {
+                        let name = self.names.intern(identifier.name.as_str());
+                        self.register_rest_identifier_parameter(name, self.oxc_span(rest.span)?)?;
+                    }
+                    _ => {
+                        return self.oxc_unsupported(rest.span, "destructuring rest parameters");
+                    }
+                }
+            }
+            // Phase 2: emit default-value checks and destructuring for parameters
+            // that need it. This happens before InitialYield in generators.
+            for (param_idx, parameter) in function.params.items.iter().enumerate() {
+                let arg_idx = u16::try_from(param_idx)
+                    .map_err(|_| Error::internal("param index overflow"))?;
+                match &parameter.pattern.kind {
+                    BindingPatternKind::BindingIdentifier(_) => {
+                        // Simple param: nothing to emit.
+                    }
+                    BindingPatternKind::AssignmentPattern(assignment) => {
+                        match &assignment.left.kind {
+                            BindingPatternKind::BindingIdentifier(_) => {
+                                // Simple default: GetArg(i), dup, check undefined on the dup,
+                                // if the arg was passed keep it, otherwise evaluate the default.
+                                // GetArg(i)
+                                // Simple default param:
+                                // GetArg(i)              → entry+1
+                                // Dup                    → entry+2
+                                // IsUndefinedOrNull       → entry+2
+                                // IfFalse(has_val)        → entry+1  (pops the dup'd bool)
+                                // Drop                   → entry+0
+                                // <default>              → entry+1
+                                // PutArg(i)              → entry+0
+                                // Goto(after)
+                                // has_val: (IfFalse target, entry+1)
+                                // PutArg(i)              → entry+0
+                                // after:
+                                let entry_depth = self.current_ir().context.stack_depth;
+                                self.emit_instruction(Instruction::GetArg(arg_idx))?;
+                                self.emit_instruction(Instruction::Dup)?;
+                                self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+                                let has_val = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+                                // undefined path:
+                                self.emit_instruction(Instruction::Drop)?;
+                                self.lower_oxc_expression(&assignment.right)?;
+                                self.emit_instruction(Instruction::PutArg(arg_idx))?;
+                                let end_goto = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+                                // has-value path: depth = entry+1 at this target.
+                                let has_val_target = self.current_ir().ops.len();
+                                self.patch_jump(has_val, has_val_target)?;
+                                self.current_ir_mut().context.stack_depth = entry_depth + 1;
+                                self.emit_instruction(Instruction::PutArg(arg_idx))?;
+                                let after = self.current_ir().ops.len();
+                                self.patch_jump(end_goto, after)?;
+                            }
+                            _ => {
+                                // Destructuring param with default value:
+                                // GetArg(i)              → entry+1
+                                // Dup                    → entry+2
+                                // IsUndefinedOrNull       → entry+2
+                                // IfFalse(has_val)        → entry+1
+                                // Drop                   → entry+0
+                                // <default>              → entry+1  (fall through to merge)
+                                // Goto(merge)            → (unreachable from undefined path, actually fall through)
+                                // has_val: (IfFalse target, entry+1)
+                                // merge:
+                                // lower_oxc_binding_pattern → entry+0
+                                let entry_depth = self.current_ir().context.stack_depth;
+                                self.emit_instruction(Instruction::GetArg(arg_idx))?;
+                                self.emit_instruction(Instruction::Dup)?;
+                                self.emit_instruction(Instruction::IsUndefinedOrNull)?;
+                                let has_val = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+                                // undefined path: drop slot value, push default.
+                                self.emit_instruction(Instruction::Drop)?;
+                                self.lower_oxc_expression(&assignment.right)?;
+                                // stack: entry+1 (default value) — fall through to merge
+                                let skip_has_val = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+                                // has-value path:
+                                let has_val_target = self.current_ir().ops.len();
+                                self.patch_jump(has_val, has_val_target)?;
+                                self.current_ir_mut().context.stack_depth = entry_depth + 1;
+                                // merge: both paths have entry+1 on stack
+                                let merge_target = self.current_ir().ops.len();
+                                self.patch_jump(skip_has_val, merge_target)?;
+                                self.lower_oxc_binding_pattern(&assignment.left, false, false)?;
+                                // stack: entry+0
+                            }
+                        }
+                    }
+                    BindingPatternKind::ObjectPattern(_) | BindingPatternKind::ArrayPattern(_) => {
+                        // Destructuring param: load from arg slot, then destructure.
+                        self.emit_instruction(Instruction::GetArg(arg_idx))?;
+                        self.lower_oxc_binding_pattern(&parameter.pattern, false, false)?;
+                    }
+                }
             }
             if function.generator {
                 self.insert_generator_initial_yield()?;

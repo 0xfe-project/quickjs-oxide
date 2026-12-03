@@ -1502,9 +1502,30 @@ fn install_function_body_hoists(tree: &mut FunctionTree) -> Result<(), Error> {
                 )
             })
             .ok_or_else(|| Error::internal("function body has no scope entry"))?;
+        // Generators: parameter initialization runs before InitialYield and
+        // the body hoists must land after the initial suspension, so a
+        // generator's hoist insertion point is the instruction following its
+        // InitialYield.
+        let hoist_at = if tree.functions[function_id].execution_kind
+            == crate::engine::code::function::metadata::FunctionKind::Generator
+        {
+            tree.functions[function_id]
+                .ops
+                .iter()
+                .position(|operation| {
+                    matches!(
+                        operation.op,
+                        IrOp::Bytecode(crate::engine::code::bytecode::Instruction::InitialYield)
+                    )
+                })
+                .map(|initial| initial + 1)
+                .unwrap_or(body_entry + 1)
+        } else {
+            body_entry + 1
+        };
         insert_hoist_fragment(
             &mut tree.functions[function_id],
-            body_entry + 1,
+            hoist_at,
             body_hoists,
         )?;
         prepend_hoist_prefix(&mut tree.functions[function_id], prefix)?;
