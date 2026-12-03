@@ -285,6 +285,9 @@ pub(in crate::engine::compiler) struct Parser<'source> {
     /// engine frontier. The parser keeps going so later grammar and early
     /// errors retain QuickJS priority over the implementation diagnostic.
     pub(in crate::engine::compiler) pending_unsupported: Option<Error>,
+    /// Label from a currently-enclosing LabeledStatement waiting for the
+    /// immediately nested loop or switch to claim it.
+    pub(in crate::engine::compiler) pending_label: Option<String>,
     /// Memoized clone-lexer probe scans (`lookahead.rs`). Interior mutability
     /// keeps every probe `&self`; entries are pure `(offset, goal, context)`
     /// memoizations and only need memory-bounding invalidation.

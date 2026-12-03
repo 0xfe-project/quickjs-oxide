@@ -232,12 +232,16 @@ impl<'source> Parser<'source> {
                 self.lower_oxc_switch(statement, completion)
             }
             Statement::TryStatement(statement) => self.lower_oxc_try(statement, completion),
-            Statement::BreakStatement(statement) => self.lower_oxc_loop_jump(statement.span, false),
+            Statement::BreakStatement(statement) => {
+                let label = statement.label.as_ref().map(|l| self.names.intern(l.name.as_str()));
+                self.lower_oxc_loop_jump(statement.span, false, label)
+            }
             Statement::ContinueStatement(statement) => {
-                self.lower_oxc_loop_jump(statement.span, true)
+                let label = statement.label.as_ref().map(|l| self.names.intern(l.name.as_str()));
+                self.lower_oxc_loop_jump(statement.span, true, label)
             }
             Statement::LabeledStatement(statement) => {
-                self.oxc_unsupported(statement.span(), "labelled statements")
+                self.lower_oxc_labelled(statement, completion)
             }
             Statement::WithStatement(statement) => {
                 self.oxc_unsupported(statement.span(), "with statements")
@@ -262,14 +266,28 @@ impl<'source> Parser<'source> {
         &mut self,
         statement: tachyon_frontend::oxc::span::Span,
         is_continue: bool,
+        label: Option<NameId>,
     ) -> Result<(), Error> {
+        use crate::engine::compiler::parser::context::BreakControlKind;
         let jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+        let label_text = label.map(|id| self.names.name(id).to_owned());
         let controls = &mut self.current_ir_mut().context.break_controls;
         let Some(control) = controls.iter_mut().rev().find(|control| {
-            matches!(
-                control.kind,
-                crate::engine::compiler::parser::context::BreakControlKind::Loop
-            )
+            if is_continue {
+                // continue: must target a loop control
+                if !matches!(control.kind, BreakControlKind::Loop | BreakControlKind::ForIn | BreakControlKind::ForOf) {
+                    return false;
+                }
+            } else {
+                // break: can target loop, switch, or regular (labelled block)
+                if matches!(control.kind, BreakControlKind::TryFinally | BreakControlKind::FinallyBody | BreakControlKind::DestructuringIterator | BreakControlKind::ForOfAssignmentFragment) {
+                    return false;
+                }
+            }
+            match &label_text {
+                None => !is_continue || matches!(control.kind, BreakControlKind::Loop | BreakControlKind::ForIn | BreakControlKind::ForOf),
+                Some(text) => control.label_name.as_deref() == Some(text.as_str()),
+            }
         }) else {
             return Err(Error::syntax(
                 if is_continue {
@@ -286,6 +304,53 @@ impl<'source> Parser<'source> {
             control.break_jumps.push(jump);
         }
         Ok(())
+    }
+
+    fn lower_oxc_labelled(
+        &mut self,
+        statement: &tachyon_frontend::oxc::ast::ast::LabeledStatement<'_>,
+        completion: StatementCompletion,
+    ) -> Result<(), Error> {
+        use crate::engine::compiler::parser::context::{BreakControlContext, BreakControlKind};
+        let label_str = statement.label.name.as_str().to_owned();
+        let entry_depth = self.current_ir().context.stack_depth;
+        let scope = self.current_ir().context.current_scope;
+
+        // For loops: set pending_label so push_loop_control picks it up
+        match &statement.body {
+            Statement::WhileStatement(_)
+            | Statement::DoWhileStatement(_)
+            | Statement::ForStatement(_)
+            | Statement::ForInStatement(_)
+            | Statement::ForOfStatement(_) => {
+                self.pending_label = Some(label_str);
+                return self.lower_oxc_statement(&statement.body, completion);
+            }
+            _ => {}
+        }
+
+        // Non-loop labelled block: push a RegularStatement control so "break label" can find it
+        let function = self.current_ir_mut();
+        function.context.break_controls.push(BreakControlContext {
+            kind: BreakControlKind::RegularStatement,
+            label_name: Some(label_str),
+            scope,
+            entry_depth: entry_depth,
+            drop_count: 0,
+            break_jumps: Vec::new(),
+            continue_jumps: Vec::new(),
+            finally_gosubs: Vec::new(),
+        });
+
+        let result = self.lower_oxc_statement(&statement.body, completion);
+
+        let control = self.current_ir_mut().context.break_controls.pop()
+            .expect("labelled block control");
+        let end = self.current_ir().ops.len();
+        for jump in control.break_jumps {
+            self.patch_jump(jump, end)?;
+        }
+        result
     }
 
 
@@ -961,7 +1026,35 @@ impl<'source> Parser<'source> {
                     UnaryOperator::Typeof => Instruction::TypeOf,
                     UnaryOperator::Void => Instruction::Drop,
                     UnaryOperator::Delete => {
-                        return self.oxc_unsupported(expression.span(), "delete expressions");
+                        // Delete semantics depend on the argument type
+                        match &expression.argument {
+                            Expression::StaticMemberExpression(member) => {
+                                self.lower_oxc_expression(&member.object)?;
+                                let key = JsString::try_from_utf8(member.property.name.as_str())?;
+                                self.emit_atom_string_at(key, self.oxc_offset(member.span.start)?)?;
+                                self.emit_instruction(Instruction::Delete)?;
+                                return Ok(());
+                            }
+                            Expression::ComputedMemberExpression(member) => {
+                                self.lower_oxc_expression(&member.object)?;
+                                self.lower_oxc_expression(&member.expression)?;
+                                self.emit_instruction(Instruction::Delete)?;
+                                return Ok(());
+                            }
+                            Expression::Identifier(identifier) => {
+                                let name = self.names.intern(identifier.name.as_str());
+                                let span = self.oxc_span(identifier.span)?;
+                                self.emit_identifier(name, span, IdentifierAccess::Delete)?;
+                                return Ok(());
+                            }
+                            _ => {
+                                // delete <non-reference> evaluates but always returns true
+                                self.lower_oxc_expression(&expression.argument)?;
+                                self.emit_instruction(Instruction::Drop)?;
+                                self.emit_instruction(Instruction::PushTrue)?;
+                                return Ok(());
+                            }
+                        }
                     }
                 };
                 self.emit_instruction_at(instruction, self.oxc_offset(expression.span.start)?)?;
@@ -1213,23 +1306,35 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_update(&mut self, expression: &UpdateExpression<'_>) -> Result<(), Error> {
-        if !expression.prefix {
-            return self.oxc_unsupported(expression.span, "postfix update expressions");
-        }
         let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = &expression.argument
         else {
             return self.oxc_unsupported(expression.span, "member update expressions");
         };
         let name = self.names.intern(identifier.name.as_str());
         let span = self.oxc_span(identifier.span)?;
+        
+        // Get the current value
         self.emit_identifier(name, span, IdentifierAccess::Get)?;
-        self.emit_instruction(Instruction::PushI32(1))?;
-        self.emit_instruction(if expression.operator == UpdateOperator::Increment {
-            Instruction::Add
+        
+        if expression.prefix {
+            // Prefix: ++i or --i - returns new value
+            self.emit_instruction(Instruction::PushI32(1))?;
+            self.emit_instruction(if expression.operator == UpdateOperator::Increment {
+                Instruction::Add
+            } else {
+                Instruction::Sub
+            })?;
+            self.emit_identifier(name, span, IdentifierAccess::Set)?;
         } else {
-            Instruction::Sub
-        })?;
-        self.emit_identifier(name, span, IdentifierAccess::Set)?;
+            // Postfix: i++ or i-- - returns old value
+            self.emit_instruction(if expression.operator == UpdateOperator::Increment {
+                Instruction::PostInc
+            } else {
+                Instruction::PostDec
+            })?;
+            self.emit_identifier(name, span, IdentifierAccess::Put)?;
+        }
+        
         Ok(())
     }
 
@@ -1768,12 +1873,16 @@ impl<'source> Parser<'source> {
     }
     pub(in crate::engine::compiler) fn push_loop_control(&mut self, entry: usize, label: Option<NameId>) -> &mut crate::engine::compiler::parser::context::BreakControlContext {
         use crate::engine::compiler::parser::context::{BreakControlContext, BreakControlKind};
+        // Consume any pending label from an enclosing LabeledStatement
+        let resolved_label = self.pending_label.take().or_else(|| {
+            label.map(|n| self.names.name(n).to_owned())
+        });
         let function = self.current_ir_mut();
         let scope = function.context.current_scope;
         let stack_depth = function.context.stack_depth;
         function.context.break_controls.push(BreakControlContext {
             kind: BreakControlKind::Loop,
-            label_name: label.map(|_n| String::new()),
+            label_name: resolved_label,
             scope,
             entry_depth: stack_depth,
             drop_count: 0,
