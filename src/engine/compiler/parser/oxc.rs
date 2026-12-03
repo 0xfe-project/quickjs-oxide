@@ -669,43 +669,51 @@ impl<'source> Parser<'source> {
             self.patch_jump(end_jump, end)?;
         } else {
             // try-finally or try-catch-finally
-            // Pattern (QuickJS style):
-            //   Catch(exc_handler)
+            //
+            // Normal path:
+            //   Catch(handler)
             //   <try body>
-            //   DropCatch
+            //   DropCatch             ← only on normal path; removes the Catch marker
+            //   Undefined/exception   ← Gosub placeholder
             //   Gosub(finally)
+            //   Drop (or Throw)
             //   Goto(end)
-            // [catch handler]:  (entry+1: exception value or catch scope)
-            //   [optional: catch binding and body]
-            //   NipCatch or DropCatch (depends on whether we have catch)
+            //
+            // Exception handler path: regions=[] (Catch marker NOT in this regions slice)
+            //   depth=entry+1 (exception value at TOS)
+            //   <optional catch binding + body>
+            //   depth=entry
+            //   Undefined
             //   Gosub(finally)
-            //   Throw (re-throw on exception path)
-            // [finally]:
+            //   Drop
+            //   Goto(end)
+            //
+            // Finally subroutine:
+            //   called with depth = call_site_depth + 1
             //   <finally body>
-            //   Ret
-            // [end]:
+            //   Ret  (1,0)
 
             let catch_jump = self.emit_instruction(Instruction::Catch(u32::MAX))?;
             self.lower_oxc_statements(&statement.block.body, completion)?;
             self.emit_instruction(Instruction::DropCatch)?;
+            // Normal path: push undefined as Gosub placeholder, depth=entry+1
+            self.emit_instruction(Instruction::Undefined)?;
             let normal_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
+            self.emit_instruction(Instruction::Drop)?;
             let normal_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
 
-            // Exception handler (entry+1: exception on stack)
+            // Exception handler: depth=entry+1, regions=[] (no DropCatch needed)
             self.current_ir_mut().context.stack_depth = entry + 1;
-            let exc_target_label = self.current_ir().ops.len();
-            self.patch_jump(catch_jump, exc_target_label)?;
+            let exc_handler_target = self.current_ir().ops.len();
+            self.patch_jump(catch_jump, exc_handler_target)?;
 
             if let Some(handler) = &statement.handler {
-                // try-catch-finally: catch body, then NipCatch to preserve,
-                // then run finally, then goto end (not rethrow)
+                // try-catch-finally: bind exception, run catch body, then run finally
                 let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Catch);
                 self.current_ir_mut().ops.push(crate::engine::compiler::model::ir::SpannedIrOp {
                     op: IrOp::PrepareCatchScope(scope),
                     pc_site: None,
                 });
-                let catch_target = self.current_ir().ops.len() - 1;
-                self.patch_jump(catch_jump, catch_target)?;
                 if let Some(parameter) = &handler.param {
                     let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
                         return self.oxc_unsupported(parameter.pattern.span(), "destructuring catch parameters");
@@ -720,17 +728,24 @@ impl<'source> Parser<'source> {
                 } else {
                     self.emit_instruction(Instruction::Drop)?;
                 }
+                // depth=entry after binding exception value
                 self.lower_oxc_statements(&handler.body.body, completion)?;
                 self.pop_scope(scope)?;
-                self.emit_instruction(Instruction::DropCatch)?;
+                // depth=entry; push undefined as Gosub placeholder
+                self.emit_instruction(Instruction::Undefined)?;
                 let catch_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
+                self.emit_instruction(Instruction::Drop)?;
                 let catch_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
 
-                // finally body
+                // Finally subroutine target
+                // depth from normal_gosub call: entry+2 (+1 Undefined, +1 Gosub)
+                // depth from catch_gosub call: entry+2
                 let finally_target = self.current_ir().ops.len();
+                self.current_ir_mut().context.stack_depth = entry + 2;
                 let finally = statement.finalizer.as_ref().unwrap();
                 self.lower_oxc_statements(&finally.body, completion)?;
                 self.emit_instruction(Instruction::Ret)?;
+                self.current_ir_mut().context.stack_depth = entry;
 
                 let end = self.current_ir().ops.len();
                 self.patch_jump(normal_gosub, finally_target)?;
@@ -738,19 +753,20 @@ impl<'source> Parser<'source> {
                 self.patch_jump(normal_goto_end, end)?;
                 self.patch_jump(catch_goto_end, end)?;
             } else {
-                // try-finally without catch: NipCatch preserves exception, run finally, rethrow
-                // depth = entry+1 (exception value)
-                self.emit_instruction(Instruction::NipCatch)?;
-                // depth = entry+1 (exception preserved, marker removed)
+                // try-finally without catch:
+                // On exception path, exception value IS the Gosub placeholder
+                // depth=entry+1 already (exception value at TOS)
                 let exc_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
-                // rethrow after finally
+                // After Ret: depth=entry+1 (exception back at TOS), rethrow
                 self.emit_instruction(Instruction::Throw)?;
 
-                // finally body
+                // Finally subroutine target
                 let finally_target = self.current_ir().ops.len();
+                self.current_ir_mut().context.stack_depth = entry + 2;
                 let finally = statement.finalizer.as_ref().unwrap();
                 self.lower_oxc_statements(&finally.body, completion)?;
                 self.emit_instruction(Instruction::Ret)?;
+                self.current_ir_mut().context.stack_depth = entry;
 
                 let end = self.current_ir().ops.len();
                 self.patch_jump(normal_gosub, finally_target)?;
