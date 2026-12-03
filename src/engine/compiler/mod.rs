@@ -93,7 +93,7 @@ use pseudo_binding::{ACTIVE_FUNCTION_LOCAL_NAME, THIS_LOCAL_NAME};
 /// grammar which has not yet reached the feature-parity implementation path.
 #[cfg(test)]
 pub fn compile_script(source: &str) -> Result<DetachedBytecode<Value>, Error> {
-    let mut tree = Parser::parse(source, JsString::from_static(DEFAULT_EVAL_FILENAME))?;
+    let mut tree = Parser::parse_oxc(source, JsString::from_static(DEFAULT_EVAL_FILENAME), parser::context::RootCompileContext::Script)?;
     resolve_identifiers(&mut tree)?;
     if let Some(error) = tree.pending_unsupported.take() {
         return Err(error);

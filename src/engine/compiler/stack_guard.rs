@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn physical_backstop_stops_recursion_before_host_stack_overflow() {
-        use crate::engine::compiler::parser::context::Parser;
+        use crate::engine::compiler::parser::context::{Parser, RootCompileContext};
         use crate::engine::value::JsString;
 
         // Nested assignment patterns have no logical weight, so this depends
@@ -467,7 +467,7 @@ mod tests {
             .stack_size(2 * 1024 * 1024)
             .spawn(move || {
                 let error =
-                    Parser::parse(&source, JsString::from_static("<parser-physical-backstop>"))
+                    Parser::parse_oxc(&source, JsString::from_static("<parser-physical-backstop>"), RootCompileContext::Script)
                         .expect_err("deep source must reach the parser stack guard");
                 assert_eq!(error.kind(), crate::engine::api::error::ErrorKind::Syntax);
                 assert_eq!(error.message(), "stack overflow");

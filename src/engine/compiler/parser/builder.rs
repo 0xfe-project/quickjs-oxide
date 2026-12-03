@@ -368,11 +368,11 @@ impl<'source> Parser<'source> {
 mod tests {
     use super::{FunctionBuilder, FunctionParseContext, ParseContextStorage};
     use crate::engine::compiler::model::scope::ScopeId;
-    use crate::engine::compiler::parser::context::{BreakControlContext, BreakControlKind, Parser};
+    use crate::engine::compiler::parser::context::{BreakControlContext, BreakControlKind, Parser, RootCompileContext};
     use crate::engine::value::JsString;
 
     fn parsed_builder() -> FunctionBuilder {
-        let mut tree = Parser::parse("0;", JsString::from_static("<finish-contract>")).unwrap();
+        let mut tree = Parser::parse_oxc("0;", JsString::from_static("<finish-contract>"), RootCompileContext::Script).unwrap();
         let ir = tree.functions.remove(0);
         let context = FunctionParseContext::new(ir.body_scope);
         FunctionBuilder {

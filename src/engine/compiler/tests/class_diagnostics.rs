@@ -231,7 +231,7 @@ fn class_field_initializers_reset_async_lexing_to_the_normal_hidden_child() {
             return Fields;
         }
     "#;
-    let tree = Parser::parse(source, JsString::from_static("<class-field-await-test>"))
+    let tree = Parser::parse_oxc(source, JsString::from_static("<class-field-await-test>"), RootCompileContext::Script)
         .expect("class field await IdentifierReferences should compile");
 
     let initializers = tree

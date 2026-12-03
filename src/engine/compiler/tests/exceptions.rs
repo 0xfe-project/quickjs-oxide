@@ -16,7 +16,7 @@ fn try_catch_lowering_keeps_parameter_and_body_scopes_distinct() {
         try { throw 1; }
         catch (e) { let x = e; function f(){ return e + x; } }
     "#;
-    let tree = Parser::parse(source, JsString::from_static("<try-scope-test>")).unwrap();
+    let tree = Parser::parse_oxc(source, JsString::from_static("<try-scope-test>"), RootCompileContext::Script).unwrap();
     let root = &tree.functions[0];
     let catch_scope = root
         .scopes
@@ -112,7 +112,7 @@ fn catch_binding_conflicts_and_var_initializer_follow_quickjs() {
     compile_unlinked_script("try {} catch (e) { { let e = 1; e; } }").unwrap();
 
     let source = "try { throw 1; } catch (e) { var e = e + 1; e; }";
-    let tree = Parser::parse(source, JsString::from_static("<catch-var-test>")).unwrap();
+    let tree = Parser::parse_oxc(source, JsString::from_static("<catch-var-test>"), RootCompileContext::Script).unwrap();
     let catch_local = tree.functions[0]
         .bindings
         .iter()
@@ -163,7 +163,7 @@ fn catch_binding_patterns_compile_with_ordinary_lexical_provenance() {
         "catch ({value, nested: [fallback = 40], ...rest}) { ",
         "value + fallback + rest.extra; }",
     );
-    let tree = Parser::parse(source, JsString::from_static("<catch-pattern-scope-test>"))
+    let tree = Parser::parse_oxc(source, JsString::from_static("<catch-pattern-scope-test>"), RootCompileContext::Script)
         .expect("nested catch binding pattern should parse");
     let root = &tree.functions[0];
     let catch_scope = root
@@ -190,9 +190,9 @@ fn catch_binding_patterns_compile_with_ordinary_lexical_provenance() {
         );
     }
 
-    let simple = Parser::parse(
+    let simple = Parser::parse_oxc(
         "try { throw 1; } catch (value) { value; }",
-        JsString::from_static("<simple-catch-scope-test>"),
+        JsString::from_static("<simple-catch-scope-test>"), RootCompileContext::Script
     )
     .expect("simple catch binding should parse");
     let simple_root = &simple.functions[0];

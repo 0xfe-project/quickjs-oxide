@@ -13,7 +13,7 @@ fn generator_execution_kind_is_orthogonal_to_function_grammar_role() {
             static *#privateStatic() { yield 6; }
         }
     "#;
-    let tree = Parser::parse(source, JsString::from_static("<generator-kind-test>")).unwrap();
+    let tree = Parser::parse_oxc(source, JsString::from_static("<generator-kind-test>"), RootCompileContext::Script).unwrap();
     let generators = tree
         .functions
         .iter()

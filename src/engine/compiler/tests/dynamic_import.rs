@@ -49,7 +49,7 @@ fn dynamic_import_retains_quickjs_specifier_and_options_stack_shape() {
         ("import(20, 22,)", Some(22)),
     ] {
         let mut tree =
-            Parser::parse(source, JsString::from_static("<dynamic-import-frontier>")).unwrap();
+            Parser::parse_oxc(source, JsString::from_static("<dynamic-import-frontier>"), RootCompileContext::Script).unwrap();
         assert!(
             tree.pending_unsupported.is_none(),
             "valid ImportCall retained a stale feature frontier: {source:?}"

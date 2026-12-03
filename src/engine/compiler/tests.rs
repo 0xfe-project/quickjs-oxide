@@ -1,4 +1,3 @@
-use super::destructuring::ParenthesizedParameterScan;
 use super::*;
 use crate::engine::api::core::{Context, Runtime, RuntimeError, Value};
 use crate::engine::api::error::ErrorKind;
@@ -11,7 +10,7 @@ use crate::engine::compiler::names::NameTable;
 use crate::engine::compiler::parser::context::InMode;
 use crate::engine::compiler::parser::context::ModuleDeclarationExport;
 use crate::engine::compiler::parser::context::Parser;
-use crate::engine::compiler::parser::diagnostics::lex_error;
+use crate::engine::compiler::parser::context::RootCompileContext;
 use crate::engine::test_support::test_context;
 
 use crate::engine::code::bytecode::{
@@ -185,3 +184,4 @@ fn transformed_sidecar_does_not_fake_original_instruction_offsets() {
     assert!(metadata.transformed);
     assert!(metadata.instruction_nodes.is_empty());
 }
+
