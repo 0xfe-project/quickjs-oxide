@@ -1506,11 +1506,114 @@ impl<'source> Parser<'source> {
         "" // OXC doesn't use lexer tokens
     }
 
-    pub(in crate::engine::compiler) fn register_var_binding(&mut self, _name: NameId, _decl_span: Span, _site: Span) -> Result<(), Error> {
+    pub(in crate::engine::compiler) fn register_var_binding(&mut self, name: NameId, declaration_span: Span, _conflict_span: Span) -> Result<(), Error> {
+        use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
+        use crate::engine::compiler::model::ir::function::FunctionKind;
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+        use crate::engine::api::error::ErrorKind;
+
+        let function = &mut self.functions[self.current_function];
+
+        // Script global: add as Global storage with global_declaration entry
+        if matches!(function.kind, FunctionKind::Script) {
+            if function.ir.binding_in_scope(function.ir.var_scope, name).is_some() {
+                return Ok(()); // var hoisting: already registered
+            }
+            use crate::engine::compiler::model::bindings::IrGlobalDeclaration;
+            function.ir.push_global_declaration(IrGlobalDeclaration {
+                name,
+                is_lexical: false,
+                is_const: false,
+                function_constant: None,
+                closure_index: None,
+            });
+            function.ir.add_binding(
+                function.ir.var_scope,
+                function.context.current_scope,
+                name,
+                BindingStorage::Global,
+                BindingKind::Normal,
+                Some(declaration_span),
+            );
+            return Ok(());
+        }
+
+        // Function scope: already registered? skip (var hoisting)
+        if function.ir.binding_in_scope(function.ir.var_scope, name).is_some() {
+            return Ok(());
+        }
+
+        if function.locals.len() >= MAX_LOCAL_VARIABLES {
+            return Err(Error::new(ErrorKind::JsInternal, "too many local variables").with_span(declaration_span));
+        }
+        let index = u16::try_from(function.locals.len())
+            .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?;
+        function.locals.push(name);
+        function.ir.add_binding(
+            function.ir.var_scope,
+            function.context.current_scope,
+            name,
+            BindingStorage::Local(index),
+            BindingKind::Normal,
+            Some(declaration_span),
+        );
         Ok(())
     }
 
-    pub(in crate::engine::compiler) fn register_lexical_binding(&mut self, _name: NameId, _span: Span, _decl_site: Span, _is_const: bool, _in_for: bool) -> Result<(), Error> {
+    pub(in crate::engine::compiler) fn register_lexical_binding(&mut self, name: NameId, span: Span, _decl_site: Span, is_const: bool, _in_for: bool) -> Result<(), Error> {
+        use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
+        use crate::engine::compiler::model::scope::ScopeKind;
+        use crate::engine::compiler::model::ir::function::FunctionKind;
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+        use crate::engine::api::error::ErrorKind;
+
+        let function = &mut self.functions[self.current_function];
+        let scope = function.context.current_scope;
+        let scope_kind = function.scopes[scope.index()].kind;
+
+        // Global script-body scope: add as Global storage with global_declaration entry
+        let is_script_global = matches!(scope_kind, ScopeKind::ProgramBody)
+            && matches!(function.kind, FunctionKind::Script)
+            && scope == function.body_scope;
+        if is_script_global {
+            use crate::engine::compiler::model::bindings::IrGlobalDeclaration;
+            function.ir.push_global_declaration(IrGlobalDeclaration {
+                name,
+                is_lexical: true,
+                is_const,
+                function_constant: None,
+                closure_index: None,
+            });
+            function.ir.add_binding(
+                scope, scope, name,
+                BindingStorage::Global,
+                BindingKind::Lexical { is_const },
+                Some(span),
+            );
+            return Ok(());
+        }
+
+        // Check for redefinition in the same scope
+        if function.ir.binding_id_in_scope(scope, name).is_some() {
+            return Err(Error::syntax(
+                "invalid redefinition of lexical identifier",
+                span,
+            ));
+        }
+
+        // Allocate a new local slot
+        if function.locals.len() >= MAX_LOCAL_VARIABLES {
+            return Err(Error::new(ErrorKind::JsInternal, "too many local variables").with_span(span));
+        }
+        let index = u16::try_from(function.locals.len())
+            .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?;
+        function.locals.push(name);
+        function.ir.add_binding(
+            scope, scope, name,
+            BindingStorage::Local(index),
+            BindingKind::Lexical { is_const },
+            Some(span),
+        );
         Ok(())
     }
 
