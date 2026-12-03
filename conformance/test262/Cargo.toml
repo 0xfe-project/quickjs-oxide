@@ -12,8 +12,7 @@ description = "Test262 conformance runner for quickjs-oxide"
 workspace = true
 
 [features]
-# Run the same admission and reporting pipeline with the OXC frontend.
-tachyon-frontend = ["quickjs-oxide/tachyon-frontend"]
+# OXC frontend is now the only frontend
 
 [dependencies]
 quickjs-oxide-host = { workspace = true }

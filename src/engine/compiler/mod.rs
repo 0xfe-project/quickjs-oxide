@@ -53,7 +53,6 @@ mod optimize;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod register;
 mod relocation;
-#[cfg(feature = "tachyon-frontend")]
 mod tachyon;
 use crate::engine::api::error::{Error, ErrorKind};
 
@@ -131,14 +130,11 @@ pub fn compile_unlinked_script_with_filename(
     filename: &str,
     debug_info: DebugInfoMode,
 ) -> Result<UnlinkedFunction, Error> {
-    #[cfg(feature = "tachyon-frontend")]
     let mut tree = Parser::parse_oxc(
         source,
         JsString::try_from_utf8(filename)?,
         parser::context::RootCompileContext::Script,
     )?;
-    #[cfg(not(feature = "tachyon-frontend"))]
-    let mut tree = Parser::parse(source, JsString::try_from_utf8(filename)?)?;
     resolve_identifiers(&mut tree)?;
     if let Some(error) = tree.pending_unsupported.take() {
         return Err(error);
@@ -176,7 +172,6 @@ pub fn compile_unlinked_script_source_with_filename(
     filename: &str,
     debug_info: DebugInfoMode,
 ) -> Result<UnlinkedFunction, Error> {
-    #[cfg(feature = "tachyon-frontend")]
     let mut tree = if source.raw_bytes() == source.carrier().as_bytes() {
         Parser::parse_oxc(
             source.carrier(),
@@ -189,8 +184,6 @@ pub fn compile_unlinked_script_source_with_filename(
             Span::default(),
         ));
     };
-    #[cfg(not(feature = "tachyon-frontend"))]
-    let mut tree = Parser::parse_script_source(source, JsString::try_from_utf8(filename)?)?;
     resolve_identifiers(&mut tree)?;
     if let Some(error) = tree.pending_unsupported.take() {
         return Err(error);
@@ -215,10 +208,7 @@ pub fn compile_unlinked_module_with_name(
     name: JsString,
     debug_info: DebugInfoMode,
 ) -> Result<UnlinkedModule, Error> {
-    #[cfg(feature = "tachyon-frontend")]
     let tree = Parser::parse_oxc(source, name, parser::context::RootCompileContext::Module)?;
-    #[cfg(not(feature = "tachyon-frontend"))]
-    let tree = Parser::parse_module(source, name)?;
     finish_unlinked_module_tree(tree, debug_info)
 }
 
@@ -231,7 +221,6 @@ pub fn compile_unlinked_module_bytes_with_name(
 ) -> Result<UnlinkedModule, Error> {
     validate_source_length(source.len())?;
     let source = SourceText::try_from_raw_bytes(source)?;
-    #[cfg(feature = "tachyon-frontend")]
     let tree = if source.raw_bytes() == source.carrier().as_bytes() {
         Parser::parse_oxc(
             source.carrier(),
@@ -244,8 +233,6 @@ pub fn compile_unlinked_module_bytes_with_name(
             Span::default(),
         ));
     };
-    #[cfg(not(feature = "tachyon-frontend"))]
-    let tree = Parser::parse_module_source(&source, name)?;
     finish_unlinked_module_tree(tree, debug_info)
 }
 
@@ -283,14 +270,11 @@ pub fn compile_unlinked_eval_with_filename(
     debug_info: DebugInfoMode,
     context: EvalCompileContext,
 ) -> Result<UnlinkedFunction, Error> {
-    #[cfg(feature = "tachyon-frontend")]
     let mut tree = Parser::parse_oxc(
         source,
         JsString::try_from_utf8(filename)?,
         parser::context::RootCompileContext::Eval(context),
     )?;
-    #[cfg(not(feature = "tachyon-frontend"))]
-    let mut tree = Parser::parse_eval(source, JsString::try_from_utf8(filename)?, context)?;
     resolve_identifiers(&mut tree)?;
     if let Some(error) = tree.pending_unsupported.take() {
         return Err(error);
@@ -307,7 +291,6 @@ pub fn compile_unlinked_eval_source_with_filename(
     debug_info: DebugInfoMode,
     context: EvalCompileContext,
 ) -> Result<UnlinkedFunction, Error> {
-    #[cfg(feature = "tachyon-frontend")]
     let mut tree = if source.raw_bytes() == source.carrier().as_bytes() {
         Parser::parse_oxc(
             source.carrier(),
@@ -320,8 +303,6 @@ pub fn compile_unlinked_eval_source_with_filename(
             Span::default(),
         ));
     };
-    #[cfg(not(feature = "tachyon-frontend"))]
-    let mut tree = Parser::parse_eval_source(source, JsString::try_from_utf8(filename)?, context)?;
     resolve_identifiers(&mut tree)?;
     if let Some(error) = tree.pending_unsupported.take() {
         return Err(error);

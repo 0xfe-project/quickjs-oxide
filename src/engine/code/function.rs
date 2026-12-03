@@ -194,7 +194,6 @@ pub struct UnlinkedFunction {
     closure_variables: Vec<ClosureVariable>,
     eval_environments: Vec<EvalEnvironment<JsString>>,
     debug: Option<UnlinkedFunctionDebug>,
-    #[cfg(feature = "tachyon-frontend")]
     tachyon_metadata: Option<tachyon_frontend::TachyonMetadata>,
 }
 
@@ -315,13 +314,11 @@ impl UnlinkedFunction {
             closure_variables,
             eval_environments: Vec::new(),
             debug: None,
-            #[cfg(feature = "tachyon-frontend")]
             tachyon_metadata: None,
         }
     }
 
     /// Attach OXC sidecar data. Register lowering and execution ignore it.
-    #[cfg(feature = "tachyon-frontend")]
     #[must_use]
     pub fn with_tachyon_metadata(
         mut self,
@@ -331,7 +328,6 @@ impl UnlinkedFunction {
         self
     }
 
-    #[cfg(feature = "tachyon-frontend")]
     #[cfg_attr(not(test), allow(dead_code))]
     #[must_use]
     pub fn tachyon_metadata(&self) -> Option<&tachyon_frontend::TachyonMetadata> {

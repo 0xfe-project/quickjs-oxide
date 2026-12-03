@@ -11,7 +11,6 @@ mod expressions;
 pub(super) mod literals;
 pub(in crate::engine::compiler) mod lookahead;
 mod loops;
-#[cfg(feature = "tachyon-frontend")]
 mod oxc;
 mod parameters;
 mod scopes;

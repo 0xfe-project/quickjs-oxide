@@ -268,7 +268,6 @@ pub(super) fn lower_unlinked_tree(
         filename,
         module: _,
         pending_unsupported: _,
-        #[cfg(feature = "tachyon-frontend")]
         tachyon_metadata,
         path_scratch: _,
     } = tree;
@@ -330,7 +329,6 @@ pub(super) fn lower_unlinked_tree(
     let mut functions = tree_functions.into_iter().map(Some).collect::<Vec<_>>();
     let mut lowered = (0..function_count).map(|_| None).collect::<Vec<_>>();
 
-    #[cfg(feature = "tachyon-frontend")]
     let mut root_pc_sites = None;
     for function_id in (0..function_count).rev() {
         let mut function = *functions[function_id]
@@ -509,7 +507,6 @@ pub(super) fn lower_unlinked_tree(
                 })
             })
             .transpose()?;
-        #[cfg(feature = "tachyon-frontend")]
         if function_id == 0 {
             root_pc_sites = Some(lowered_ops.pc_sites.clone());
         }
@@ -668,7 +665,6 @@ pub(super) fn lower_unlinked_tree(
     let root = lowered[0]
         .take()
         .ok_or_else(|| Error::internal("root function was not lowered"))?;
-    #[cfg(feature = "tachyon-frontend")]
     let root = {
         let mut metadata = tachyon_metadata;
         if let Some(sidecar) = metadata.as_mut()

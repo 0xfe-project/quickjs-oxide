@@ -156,7 +156,6 @@ mod debug;
 
 mod raw_source;
 
-#[cfg(feature = "tachyon-frontend")]
 #[test]
 fn tachyon_sidecar_maps_stack_instructions_to_oxc_nodes() {
     let function = compile_unlinked_script("const x = 40; x + 2").unwrap();
@@ -174,7 +173,6 @@ fn tachyon_sidecar_maps_stack_instructions_to_oxc_nodes() {
     );
 }
 
-#[cfg(feature = "tachyon-frontend")]
 #[test]
 fn transformed_sidecar_does_not_fake_original_instruction_offsets() {
     let function = compile_unlinked_script_with_filename(

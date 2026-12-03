@@ -23,15 +23,13 @@ workspace = true
 oxide-core = { workspace = true }
 # The regular-expression engine and Unicode tables.
 oxide-regexp = { workspace = true }
-tachyon-frontend = { workspace = true, optional = true }
+tachyon-frontend = { workspace = true }
 num-bigint = { workspace = true }
 num-traits = { workspace = true }
 
 [features]
 default = []
 test262-host = []
-# Parse and lower source through the independent OXC-based Tachyon frontend.
-tachyon-frontend = ["dep:tachyon-frontend"]
 test-support = []
 # The core's stress mode (collect before every allocation), for the register
 # lowering's tests and `qjs --gc-stress`.

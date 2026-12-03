@@ -29,68 +29,7 @@ use crate::engine::value::JsString;
 use crate::source::SourceOffset;
 use crate::source::text::SourceText;
 
-#[cfg_attr(feature = "tachyon-frontend", allow(dead_code))]
 impl<'source> Parser<'source> {
-    pub(in crate::engine::compiler) fn parse(
-        source: &'source str,
-        filename: JsString,
-    ) -> Result<FunctionTree<'source>, Error> {
-        Self::parse_root(source, None, filename, RootCompileContext::Script)
-    }
-
-    pub(in crate::engine::compiler) fn parse_module(
-        source: &'source str,
-        filename: JsString,
-    ) -> Result<FunctionTree<'source>, Error> {
-        Self::parse_root(source, None, filename, RootCompileContext::Module)
-    }
-
-    pub(in crate::engine::compiler) fn parse_module_source(
-        source: &'source SourceText,
-        filename: JsString,
-    ) -> Result<FunctionTree<'source>, Error> {
-        Self::parse_root(
-            source.carrier(),
-            Some(source),
-            filename,
-            RootCompileContext::Module,
-        )
-    }
-
-    pub(in crate::engine::compiler) fn parse_script_source(
-        source: &'source SourceText,
-        filename: JsString,
-    ) -> Result<FunctionTree<'source>, Error> {
-        Self::parse_root(
-            source.carrier(),
-            Some(source),
-            filename,
-            RootCompileContext::Script,
-        )
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(in crate::engine::compiler) fn parse_eval(
-        source: &'source str,
-        filename: JsString,
-        context: EvalCompileContext,
-    ) -> Result<FunctionTree<'source>, Error> {
-        Self::parse_root(source, None, filename, RootCompileContext::Eval(context))
-    }
-
-    pub(in crate::engine::compiler) fn parse_eval_source(
-        source: &'source SourceText,
-        filename: JsString,
-        context: EvalCompileContext,
-    ) -> Result<FunctionTree<'source>, Error> {
-        Self::parse_root(
-            source.carrier(),
-            Some(source),
-            filename,
-            RootCompileContext::Eval(context),
-        )
-    }
-
     pub(in crate::engine::compiler) fn parse_root(
         source: &'source str,
         source_text: Option<&'source SourceText>,
@@ -308,13 +247,11 @@ impl<'source> Parser<'source> {
             filename,
             module: parser.module,
             pending_unsupported: parser.pending_unsupported,
-            #[cfg(feature = "tachyon-frontend")]
             tachyon_metadata: None,
             path_scratch: Vec::new(),
         })
     }
 
-    #[cfg(feature = "tachyon-frontend")]
     pub(in crate::engine::compiler) fn parse_oxc(
         source: &'source str,
         filename: JsString,
