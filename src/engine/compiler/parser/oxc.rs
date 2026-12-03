@@ -653,12 +653,14 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_call(&mut self, expression: &CallExpression<'_>) -> Result<(), Error> {
-        let count = u16::try_from(expression.arguments.len())
-            .map_err(|_| Error::new(ErrorKind::JsInternal, "too many call arguments"))?;
+        use crate::engine::code::bytecode::ApplyKind;
+
         let method = matches!(
             expression.callee,
             Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_)
         );
+        let has_spread = expression.arguments.iter().any(|a| a.as_expression().is_none());
+
         self.lower_oxc_expression(&expression.callee)?;
         if method {
             let last = self
@@ -680,20 +682,64 @@ impl<'source> Parser<'source> {
             }
             self.current_ir_mut().context.stack_depth += 1;
         }
-        for argument in &expression.arguments {
-            let Some(argument) = argument.as_expression() else {
-                return self.oxc_unsupported(expression.span(), "spread call arguments");
-            };
-            self.lower_oxc_expression(argument)?;
-        }
-        self.emit_instruction_at(
+
+        if has_spread {
+            // Count fixed args before first spread for ArrayFrom prefix.
+            let prefix_count = expression.arguments.iter()
+                .take_while(|a| a.as_expression().is_some())
+                .count();
+            // Emit fixed prefix args first.
+            for arg in expression.arguments.iter().take(prefix_count) {
+                self.lower_oxc_expression(arg.as_expression().unwrap())?;
+            }
+            let prefix = u16::try_from(prefix_count)
+                .map_err(|_| Error::internal("too many prefix args before spread"))?;
+            self.emit_instruction(Instruction::ArrayFrom(prefix))?;
+            self.emit_instruction(Instruction::PushI32(prefix as i32))?;
+            // Emit remaining args (spread and non-spread).
+            for arg in expression.arguments.iter().skip(prefix_count) {
+                if let Some(expr) = arg.as_expression() {
+                    // Normal arg.
+                    self.lower_oxc_expression(expr)?;
+                    self.emit_instruction(Instruction::DefineArrayEl)?;
+                    self.emit_instruction(Instruction::Inc)?;
+                } else {
+                    // SpreadElement.
+                    let Argument::SpreadElement(spread) = arg else { unreachable!() };
+                    self.lower_oxc_expression(&spread.argument)?;
+                    self.emit_instruction(Instruction::Append)?;
+                }
+            }
+            self.emit_instruction(Instruction::Drop)?;
+            // Apply protocol: stack is func [obj] array.
             if method {
-                Instruction::CallMethod(count)
+                // obj func array -> func obj array
+                self.emit_instruction(Instruction::Perm3)?;
             } else {
-                Instruction::Call(count)
-            },
-            self.oxc_offset(expression.span.start)?,
-        )?;
+                // func array -> func undefined array
+                self.emit_instruction(Instruction::Undefined)?;
+                self.emit_instruction(Instruction::Insert2)?;
+                self.emit_instruction(Instruction::Drop)?;
+            }
+            self.emit_instruction_at(
+                Instruction::Apply(ApplyKind::Call),
+                self.oxc_offset(expression.span.start)?,
+            )?;
+        } else {
+            let count = u16::try_from(expression.arguments.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many call arguments"))?;
+            for argument in &expression.arguments {
+                self.lower_oxc_expression(argument.as_expression().unwrap())?;
+            }
+            self.emit_instruction_at(
+                if method {
+                    Instruction::CallMethod(count)
+                } else {
+                    Instruction::Call(count)
+                },
+                self.oxc_offset(expression.span.start)?,
+            )?;
+        }
         Ok(())
     }
 
@@ -739,51 +785,95 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_array(&mut self, array: &ArrayExpression<'_>) -> Result<(), Error> {
-        if array.elements.len() > u16::MAX as usize
-            || array
-                .elements
-                .iter()
-                .any(|element| element.as_expression().is_none())
-        {
-            return self.oxc_unsupported(
-                array.span,
-                "sparse arrays, spread elements, or oversized arrays",
-            );
+        if array.elements.len() > u16::MAX as usize {
+            return self.oxc_unsupported(array.span, "oversized arrays");
         }
-        for element in &array.elements {
-            let expression = element.as_expression().expect("checked above");
-            self.lower_oxc_expression(expression)?;
+        // Check if we have any spread elements or holes.
+        let has_spread_or_hole = array.elements.iter().any(|e| e.as_expression().is_none());
+
+        if !has_spread_or_hole {
+            // Simple dense array: all elements are expressions
+            for element in &array.elements {
+                self.lower_oxc_expression(element.as_expression().unwrap())?;
+            }
+            self.emit_instruction_at(
+                Instruction::ArrayFrom(array.elements.len() as u16),
+                self.oxc_offset(array.span.start)?,
+            )?;
+        } else {
+            // Complex array with spread or holes.
+            // Count dense prefix before first spread/hole.
+            let prefix_count = array.elements.iter()
+                .take_while(|e| e.as_expression().is_some())
+                .count();
+            // Emit dense prefix.
+            for element in array.elements.iter().take(prefix_count) {
+                self.lower_oxc_expression(element.as_expression().unwrap())?;
+            }
+            self.emit_instruction_at(
+                Instruction::ArrayFrom(prefix_count as u16),
+                self.oxc_offset(array.span.start)?,
+            )?;
+            // Emit index tracker.
+            self.emit_instruction(Instruction::PushI32(prefix_count as i32))?;
+            // Process remaining elements.
+            for element in array.elements.iter().skip(prefix_count) {
+                match element {
+                    ArrayExpressionElement::Elision(_) => {
+                        // Hole: increment index without defining element.
+                        self.emit_instruction(Instruction::Inc)?;
+                    }
+                    ArrayExpressionElement::SpreadElement(spread) => {
+                        // Spread: append iterable.
+                        self.lower_oxc_expression(&spread.argument)?;
+                        self.emit_instruction(Instruction::Append)?;
+                    }
+                    _ => {
+                        // Normal element.
+                        self.lower_oxc_expression(element.as_expression().unwrap())?;
+                        self.emit_instruction(Instruction::DefineArrayEl)?;
+                        self.emit_instruction(Instruction::Inc)?;
+                    }
+                }
+            }
+            // Drop index.
+            self.emit_instruction(Instruction::Drop)?;
         }
-        self.emit_instruction_at(
-            Instruction::ArrayFrom(array.elements.len() as u16),
-            self.oxc_offset(array.span.start)?,
-        )?;
         Ok(())
     }
 
     fn lower_oxc_object(&mut self, object: &ObjectExpression<'_>) -> Result<(), Error> {
         self.emit_instruction_at(Instruction::Object, self.oxc_offset(object.span.start)?)?;
         for property in &object.properties {
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
-                return self.oxc_unsupported(property.span(), "object spread properties");
-            };
-            if property.computed || property.method || property.kind != PropertyKind::Init {
-                return self
-                    .oxc_unsupported(property.span, "computed properties, methods, and accessors");
-            }
-            let name = match &property.key {
-                PropertyKey::StaticIdentifier(identifier) => identifier.name.as_str(),
-                PropertyKey::StringLiteral(identifier) => identifier.value.as_str(),
-                _ => return self.oxc_unsupported(property.key.span(), "this object property key"),
-            };
-            self.lower_oxc_expression(&property.value)?;
-            let key = self.add_constant(IrConstant::Primitive(Value::String(
-                JsString::try_from_utf8(name)?,
-            )))?;
-            if name == "__proto__" && !property.shorthand {
-                self.emit_instruction(Instruction::SetProto)?;
-            } else {
-                self.emit_instruction(Instruction::DefineField(key))?;
+            match property {
+                ObjectPropertyKind::SpreadProperty(spread) => {
+                    // Object spread: target source -> target
+                    self.lower_oxc_expression(&spread.argument)?;
+                    self.emit_instruction_at(
+                        Instruction::CopyDataProperties,
+                        self.oxc_offset(spread.span.start)?,
+                    )?;
+                }
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    if property.computed || property.method || property.kind != PropertyKind::Init {
+                        return self
+                            .oxc_unsupported(property.span, "computed properties, methods, and accessors");
+                    }
+                    let name = match &property.key {
+                        PropertyKey::StaticIdentifier(identifier) => identifier.name.as_str(),
+                        PropertyKey::StringLiteral(identifier) => identifier.value.as_str(),
+                        _ => return self.oxc_unsupported(property.key.span(), "this object property key"),
+                    };
+                    self.lower_oxc_expression(&property.value)?;
+                    let key = self.add_constant(IrConstant::Primitive(Value::String(
+                        JsString::try_from_utf8(name)?,
+                    )))?;
+                    if name == "__proto__" && !property.shorthand {
+                        self.emit_instruction(Instruction::SetProto)?;
+                    } else {
+                        self.emit_instruction(Instruction::DefineField(key))?;
+                    }
+                }
             }
         }
         Ok(())
