@@ -745,16 +745,24 @@ impl<'source> Parser<'source> {
             let catch_target = self.current_ir().ops.len() - 1;
             self.patch_jump(catch_jump, catch_target)?;
             if let Some(parameter) = &handler.param {
-                let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
-                    return self.oxc_unsupported(parameter.pattern.span(), "destructuring catch parameters");
-                };
-                let name = self.names.intern(identifier.name.as_str());
-                let span = self.oxc_span(identifier.span)?;
-                self.register_lexical_binding(name, span, span, false, false)?;
-                let binding = self.current_ir().binding_id_in_scope(scope, name)
-                    .ok_or_else(|| Error::internal("catch binding missing"))?;
-                self.current_ir_mut().bindings[binding.0].is_catch_parameter = true;
-                self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+                match &parameter.pattern.kind {
+                    BindingPatternKind::BindingIdentifier(identifier) => {
+                        let name = self.names.intern(identifier.name.as_str());
+                        let span = self.oxc_span(identifier.span)?;
+                        self.register_lexical_binding(name, span, span, false, false)?;
+                        let binding = self.current_ir().binding_id_in_scope(scope, name)
+                            .ok_or_else(|| Error::internal("catch binding missing"))?;
+                        self.current_ir_mut().bindings[binding.0].is_catch_parameter = true;
+                        self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+                    }
+                    BindingPatternKind::ObjectPattern(_) | BindingPatternKind::ArrayPattern(_) => {
+                        // Destructuring catch: the exception value is on TOS.
+                        self.lower_oxc_binding_pattern(&parameter.pattern, true, false)?;
+                    }
+                    BindingPatternKind::AssignmentPattern(_) => {
+                        return self.oxc_unsupported(parameter.pattern.span(), "assignment pattern catch parameter");
+                    }
+                }
             } else {
                 self.emit_instruction(Instruction::Drop)?;
             }
