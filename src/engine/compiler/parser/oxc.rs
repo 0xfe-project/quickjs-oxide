@@ -288,6 +288,51 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 
+
+    fn lower_oxc_template_literal(
+        &mut self,
+        template: &TemplateLiteral<'_>,
+    ) -> Result<(), Error> {
+        // Simple approach: "head" + expr0 + "middle0" + expr1 + ... + "tail"
+        // Uses Add instruction for concatenation. Each string pushed with emit_atom_string.
+        // The Add instruction implements String + anything = string concatenation.
+        let quasis = &template.quasis;
+        let expressions = &template.expressions;
+
+        // Push first quasi (the head, before first substitution)
+        let head = &quasis[0];
+        // Use cooked value; if None (invalid escape), use raw
+        let head_cooked = head.value.cooked.as_deref().unwrap_or(head.value.raw.as_str());
+        let head_string = JsString::try_from_utf8(head_cooked)?;
+        self.emit_atom_string(head_string)?;
+
+        if head.tail {
+            // No substitutions — it's just a string
+            return Ok(());
+        }
+
+        // Interleave expressions and middle/tail quasis
+        for (i, expression) in expressions.iter().enumerate() {
+            // Push the expression and add to running string
+            self.lower_oxc_expression(expression)?;
+            self.emit_instruction(Instruction::Add)?;
+
+            // Push the following quasi
+            let quasi = &quasis[i + 1];
+            let quasi_cooked = quasi.value.cooked.as_deref().unwrap_or(quasi.value.raw.as_str());
+            let quasi_string = JsString::try_from_utf8(quasi_cooked)?;
+            if !quasi_cooked.is_empty() || quasi.tail {
+                self.emit_atom_string(quasi_string)?;
+                if !quasi.tail {
+                    self.emit_instruction(Instruction::Add)?;
+                }
+            }
+            // If quasi is tail and empty, skip pushing it (keep Add result)
+        }
+
+        Ok(())
+    }
+
     fn lower_oxc_for(
         &mut self,
         statement: &ForStatement<'_>,
@@ -895,7 +940,7 @@ impl<'source> Parser<'source> {
             Expression::NewExpression(expression) => self.lower_oxc_new(expression),
             Expression::UpdateExpression(expression) => self.lower_oxc_update(expression),
             Expression::TemplateLiteral(template) => {
-                self.oxc_unsupported(template.span(), "template literals")
+                self.lower_oxc_template_literal(template)
             }
             Expression::TaggedTemplateExpression(template) => {
                 self.oxc_unsupported(template.span(), "tagged templates")
