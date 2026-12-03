@@ -712,10 +712,62 @@ impl<'source> Parser<'source> {
                 .emit_instruction_at(Instruction::Null, self.oxc_offset(literal.span.start)?)
                 .map(|_| ()),
             Expression::BigIntLiteral(literal) => {
-                self.oxc_unsupported(literal.span(), "BigInt literals")
+                let value = crate::engine::value::bigint::JsBigInt::parse_js_string(
+                    literal.value.as_str(),
+                )
+                .map_err(|error| {
+                    let span = self.oxc_span(literal.span())
+                        .unwrap_or_default();
+                    Error::syntax(
+                        format!("invalid BigInt literal: {error}"),
+                        span,
+                    )
+                })?;
+                self.emit_value_at(
+                    Value::BigInt(value),
+                    Some(self.oxc_offset(literal.span.start)?),
+                )
             }
             Expression::RegExpLiteral(literal) => {
-                self.oxc_unsupported(literal.span(), "regular expression literals")
+                use std::rc::Rc;
+                let pattern_text = literal.regex.pattern.text.as_str();
+                let pattern = JsString::try_from_utf8(pattern_text)?;
+                let mut flags_string = String::new();
+                let flags = literal.regex.flags;
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::G) { flags_string.push('g'); }
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::I) { flags_string.push('i'); }
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::M) { flags_string.push('m'); }
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::S) { flags_string.push('s'); }
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::U) { flags_string.push('u'); }
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::Y) { flags_string.push('y'); }
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::D) { flags_string.push('d'); }
+                if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::V) { flags_string.push('v'); }
+                let flags = JsString::try_from_utf8(&flags_string)?;
+                let program = oxide_regexp::compile(
+                    &pattern.utf16_units().collect::<Vec<_>>(),
+                    &flags.utf16_units().collect::<Vec<_>>(),
+                )
+                .map_err(|error| {
+                    let kind = match error.kind() {
+                        oxide_regexp::CompileErrorKind::Internal => ErrorKind::JsInternal,
+                        oxide_regexp::CompileErrorKind::Syntax
+                        | oxide_regexp::CompileErrorKind::TooManyCaptures
+                        | oxide_regexp::CompileErrorKind::TooManyRegisters => ErrorKind::Syntax,
+                    };
+                    let message = oxide_regexp::javascript_compile_error_message(&error).to_owned();
+                    let span = self.oxc_span(literal.span())
+                        .unwrap_or_default();
+                    Error::new(kind, message).with_span(span)
+                })?;
+                let constant = self.add_constant(IrConstant::RegExp {
+                    pattern,
+                    program: Rc::new(program),
+                })?;
+                self.emit_instruction_at(
+                    Instruction::RegExp(constant),
+                    self.oxc_offset(literal.span.start)?,
+                )
+                .map(|_| ())
             }
             Expression::Identifier(identifier) => {
                 let name = self.names.intern(identifier.name.as_str());
