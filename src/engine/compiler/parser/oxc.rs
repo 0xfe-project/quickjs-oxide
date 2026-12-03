@@ -880,20 +880,52 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_new(&mut self, expression: &NewExpression<'_>) -> Result<(), Error> {
-        let count = u16::try_from(expression.arguments.len())
-            .map_err(|_| Error::new(ErrorKind::JsInternal, "too many constructor arguments"))?;
+        use crate::engine::code::bytecode::ApplyKind;
+
+        let has_spread = expression.arguments.iter().any(|a| a.as_expression().is_none());
+
         self.lower_oxc_expression(&expression.callee)?;
         self.emit_instruction(Instruction::Dup)?;
-        for argument in &expression.arguments {
-            let Some(argument) = argument.as_expression() else {
-                return self.oxc_unsupported(expression.span, "spread constructor arguments");
-            };
-            self.lower_oxc_expression(argument)?;
+
+        if has_spread {
+            let prefix_count = expression.arguments.iter()
+                .take_while(|a| a.as_expression().is_some())
+                .count();
+            for arg in expression.arguments.iter().take(prefix_count) {
+                self.lower_oxc_expression(arg.as_expression().unwrap())?;
+            }
+            let prefix = u16::try_from(prefix_count)
+                .map_err(|_| Error::internal("too many prefix args before spread"))?;
+            self.emit_instruction(Instruction::ArrayFrom(prefix))?;
+            self.emit_instruction(Instruction::PushI32(prefix as i32))?;
+            for arg in expression.arguments.iter().skip(prefix_count) {
+                if let Some(expr) = arg.as_expression() {
+                    self.lower_oxc_expression(expr)?;
+                    self.emit_instruction(Instruction::DefineArrayEl)?;
+                    self.emit_instruction(Instruction::Inc)?;
+                } else {
+                    let Argument::SpreadElement(spread) = arg else { unreachable!() };
+                    self.lower_oxc_expression(&spread.argument)?;
+                    self.emit_instruction(Instruction::Append)?;
+                }
+            }
+            self.emit_instruction(Instruction::Drop)?;
+            self.emit_instruction(Instruction::Perm3)?;
+            self.emit_instruction_at(
+                Instruction::Apply(ApplyKind::Construct),
+                self.oxc_offset(expression.span.start)?,
+            )?;
+        } else {
+            let count = u16::try_from(expression.arguments.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many constructor arguments"))?;
+            for argument in &expression.arguments {
+                self.lower_oxc_expression(argument.as_expression().unwrap())?;
+            }
+            self.emit_instruction_at(
+                Instruction::Construct(count),
+                self.oxc_offset(expression.span.start)?,
+            )?;
         }
-        self.emit_instruction_at(
-            Instruction::Construct(count),
-            self.oxc_offset(expression.span.start)?,
-        )?;
         Ok(())
     }
 

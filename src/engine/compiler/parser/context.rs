@@ -3,8 +3,6 @@
 use std::cell::RefCell;
 
 use crate::engine::compiler::model::scope::ScopeId;
-use crate::engine::compiler::optional_chain::FinalizedOptionalChain;
-use crate::engine::compiler::parser::lookahead::LookaheadCache;
 
 #[derive(Debug)]
 pub(in crate::engine::compiler) struct FunctionParseContext {
@@ -18,7 +16,7 @@ pub(in crate::engine::compiler) struct FunctionParseContext {
     pub(in crate::engine::compiler) last_identifier_reference: Option<usize>,
     /// A completed optional chain whose value has not yet been composed with
     /// an outer operation. Parentheses deliberately preserve this marker.
-    pub(in crate::engine::compiler) last_optional_chain: Option<FinalizedOptionalChain>,
+    // pub(in crate::engine::compiler) last_optional_chain: Option<FinalizedOptionalChain>,
     pub(in crate::engine::compiler) break_controls: Vec<BreakControlContext>,
     pub(in crate::engine::compiler) stack_depth: usize,
     pub(in crate::engine::compiler) current_scope: ScopeId,
@@ -290,7 +288,7 @@ pub(in crate::engine::compiler) struct Parser<'source> {
     /// Memoized clone-lexer probe scans (`lookahead.rs`). Interior mutability
     /// keeps every probe `&self`; entries are pure `(offset, goal, context)`
     /// memoizations and only need memory-bounding invalidation.
-    pub(in crate::engine::compiler) lookahead: RefCell<LookaheadCache<'source>>,
+    // pub(in crate::engine::compiler) lookahead: RefCell<LookaheadCache<'source>>,
     /// Shared logical and physical recursion guard for this parse.
     pub(in crate::engine::compiler) stack_guard:
         crate::engine::compiler::stack_guard::ParserStackGuard,

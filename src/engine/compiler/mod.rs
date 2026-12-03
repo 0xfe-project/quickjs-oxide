@@ -78,18 +78,9 @@ use crate::source::text::SourceText;
 use lowering::lower_detached_script;
 use lowering::lower_unlinked_tree;
 
-mod arrow;
-mod class;
-mod destructuring;
-mod function;
-mod generator;
 mod module;
-mod object_literal;
-mod optional_chain;
-mod private_reference;
 mod pseudo_binding;
 pub(crate) mod stack_guard;
-mod template;
 
 #[cfg(test)]
 use pseudo_binding::{ACTIVE_FUNCTION_LOCAL_NAME, THIS_LOCAL_NAME};
