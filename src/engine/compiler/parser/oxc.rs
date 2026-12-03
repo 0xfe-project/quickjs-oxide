@@ -15,6 +15,7 @@ use crate::engine::compiler::model::ir::{IdentifierAccess, IrConstant, IrOp};
 use crate::engine::compiler::parser::builder::FunctionBuilder;
 use crate::engine::compiler::parser::context::{Parser, StatementCompletion};
 use crate::engine::value::{JsString, PrimitiveValue as Value};
+use crate::engine::compiler::names::NameId;
 use crate::source::{QuickJsSourceLocator, SourceLocation, SourceOffset, SourceSpan};
 use tachyon_frontend::oxc::ast::ast::*;
 use tachyon_frontend::oxc::span::GetSpan;
@@ -1140,6 +1141,159 @@ impl<'source> Parser<'source> {
         self.emit_with_site(IrOp::PushConstant(index), Some(site))
             .map(|_| ())
     }
+
+    // === OXC-only Parser helpers ===
+    
+    pub(in crate::engine::compiler) fn identifier_text(&self, _identifier: &crate::engine::compiler::lexer::Identifier<'source>) -> &'source str {
+        "" // OXC doesn't use lexer tokens
+    }
+
+    pub(in crate::engine::compiler) fn register_var_binding(&mut self, _name: NameId, _decl_span: Span, _site: Span) -> Result<(), Error> {
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn register_lexical_binding(&mut self, _name: NameId, _span: Span, _decl_site: Span, _is_const: bool, _in_for: bool) -> Result<(), Error> {
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn register_plain_identifier_parameter(&mut self, _name: NameId, _span: Span) -> Result<(), Error> {
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn register_rest_identifier_parameter(&mut self, _name: NameId, _span: Span) -> Result<(), Error> {
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn insert_generator_initial_yield(&mut self) -> Result<(), Error> {
+        use crate::engine::code::bytecode::Instruction;
+        self.emit_instruction(Instruction::Undefined)?;
+        self.emit_instruction(Instruction::InitialYield)?;
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn emit_return_completion(&mut self, _span: Span, _generator: bool) -> Result<(), Error> {
+        use crate::engine::code::bytecode::Instruction;
+        self.emit_instruction(Instruction::Return)?;
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn push_loop_control(&mut self, entry: usize, label: Option<NameId>) -> &mut crate::engine::compiler::parser::context::BreakControlContext {
+        use crate::engine::compiler::parser::context::{BreakControlContext, BreakControlKind};
+        let function = self.current_ir_mut();
+        let scope = function.context.current_scope;
+        let stack_depth = function.context.stack_depth;
+        function.context.break_controls.push(BreakControlContext {
+            kind: BreakControlKind::Loop,
+            label_name: label.map(|_n| String::new()),
+            scope,
+            entry_depth: stack_depth,
+            drop_count: 0,
+            break_jumps: Vec::new(),
+            continue_jumps: Vec::new(),
+            finally_gosubs: Vec::new(),
+        });
+        function.context.break_controls.last_mut().unwrap()
+    }
+
+    pub(in crate::engine::compiler) fn pop_break_control(&mut self) -> Result<crate::engine::compiler::parser::context::BreakControlContext, Error> {
+        let function = self.current_ir_mut();
+        function.context.break_controls.pop()
+            .ok_or_else(|| Error::internal("break control stack underflow"))
+    }
+
+    pub(in crate::engine::compiler) fn directive_prologue_has_use_strict(&mut self, _inherited: bool) -> Result<bool, Error> {
+        Ok(false)
+    }
+
+    pub(in crate::engine::compiler) fn relex_current_with_strict(&mut self, _strict: bool) -> Result<(), Error> {
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn parse_script_body(&mut self) -> Result<(), Error> {
+        Err(Error::internal("parse_script_body called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn parse_module_body(&mut self) -> Result<(), Error> {
+        // Should never be called - OXC uses parse_oxc entry
+        Err(Error::internal("parse_module_body called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn current(&self) -> Result<&crate::engine::compiler::lexer::Token<'source>, Error> {
+        Err(Error::internal("current() called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn advance(&mut self) -> Result<(), Error> {
+        Err(Error::internal("advance() called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn at_eof(&mut self) -> bool {
+        false
+    }
+
+    pub(in crate::engine::compiler) fn consume_punctuator(&mut self, _p: crate::engine::compiler::lexer::Punctuator) -> Result<(), Error> {
+        Err(Error::internal("consume_punctuator called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn expect_punctuator(&mut self, _p: crate::engine::compiler::lexer::Punctuator) -> Result<(), Error> {
+        Err(Error::internal("expect_punctuator called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn is_punctuator(&mut self, _p: crate::engine::compiler::lexer::Punctuator) -> bool {
+        false
+    }
+
+    pub(in crate::engine::compiler) fn consume_statement_terminator(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    pub(in crate::engine::compiler) fn decode_string_literal(&mut self) -> Result<std::borrow::Cow<'source, str>, Error> {
+        Err(Error::internal("decode_string_literal called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn intern_identifier(&mut self) -> Result<NameId, Error> {
+        Err(Error::internal("intern_identifier called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn intern_name(&mut self, text: &str) -> NameId {
+        self.names.intern(text)
+    }
+
+    pub(in crate::engine::compiler) fn is_unescaped_name(&self, _kw: crate::engine::compiler::lexer::Keyword) -> bool {
+        false
+    }
+
+    pub(in crate::engine::compiler) fn parse_assignment_allow_in(&mut self) -> Result<(), Error> {
+        Err(Error::internal("parse_assignment_allow_in called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn parse_function_definition_header(&mut self, _kind: crate::engine::compiler::model::ir::function::FunctionKind, _name: Option<NameId>) -> Result<(), Error> {
+        Err(Error::internal("parse_function_definition_header called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn parse_function_definition_tail(&mut self) -> Result<(), Error> {
+        Err(Error::internal("parse_function_definition_tail called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn parse_statement_or_decl(&mut self) -> Result<(), Error> {
+        Err(Error::internal("parse_statement_or_decl called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn probe_token(&self, _n: usize) -> Result<&crate::engine::compiler::lexer::Token<'source>, Error> {
+        Err(Error::internal("probe_token called with OXC frontend"))
+    }
+
+    pub(in crate::engine::compiler) fn pseudo_name(&mut self, prefix: &str) -> NameId {
+        self.names.intern(&format!("{}#{}", prefix, 0))
+    }
+
+    pub(in crate::engine::compiler) fn syntax_here(&mut self, msg: &str) -> Error {
+        Error::syntax(msg.to_string(), SourceSpan::default())
+    }
+
+    pub(in crate::engine::compiler) fn async_function_ahead(&mut self) -> Result<bool, Error> {
+        Ok(false)
+    }
+
 }
 
 fn oxc_binary_instruction(operator: BinaryOperator) -> Option<Instruction> {

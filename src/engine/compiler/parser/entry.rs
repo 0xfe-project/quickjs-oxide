@@ -191,7 +191,7 @@ impl<'source> Parser<'source> {
             in_mode: InMode::Allow,
             anonymous_function_definition: None,
             pending_unsupported: None,
-            lookahead: Default::default(),
+            // lookahead: Default::default(), // OXC: not needed
             stack_guard: crate::engine::compiler::stack_guard::ParserStackGuard::new(),
             module: is_module.then(module::IrModule::default),
             module_declaration_export: ModuleDeclarationExport::None,

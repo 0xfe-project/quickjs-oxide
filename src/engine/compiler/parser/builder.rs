@@ -309,7 +309,7 @@ impl<'source> Parser<'source> {
         let function = self.current_ir_mut();
         function.context.last_member_reference = None;
         function.context.last_identifier_reference = None;
-        function.context.last_optional_chain = None;
+        // function.context.last_optional_chain = None; // OXC: not needed
         function.context.stack_depth = function
             .context
             .stack_depth

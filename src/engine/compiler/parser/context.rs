@@ -30,7 +30,7 @@ impl FunctionParseContext {
         Self {
             last_member_reference: None,
             last_identifier_reference: None,
-            last_optional_chain: None,
+            // last_optional_chain: None, // OXC: not needed
             break_controls: Vec::new(),
             stack_depth: 0,
             current_scope: body_scope,

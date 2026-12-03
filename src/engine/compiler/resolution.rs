@@ -123,7 +123,7 @@ pub(super) fn resolve_identifiers(tree: &mut FunctionTree) -> Result<(), Error> 
     install_eval_variable_objects(tree)?;
     seed_global_declarations(tree)?;
     seed_module_bindings(tree)?;
-    module::resolve_module_exports(tree)?;
+    // module::resolve_module_exports(tree, &Default::default())?; // OXC: modules not implemented
     // QuickJS enters each function by pre-populating its direct-eval closure
     // table, then creates children depth-first in source order, and only then
     // resolves the parent's ordinary identifiers. The entry event matters:
@@ -208,13 +208,7 @@ pub(super) fn resolve_identifiers(tree: &mut FunctionTree) -> Result<(), Error> 
                         }
                         UnresolvedAccess::ImportMeta => resolve_import_meta(tree, function_id)?,
                         UnresolvedAccess::PrivateField(access) => {
-                            private_reference::resolve_private_field_operation(
-                                tree,
-                                function_id,
-                                scope,
-                                name,
-                                access,
-                            )?
+                            private_reference::resolve_private_field_operation(tree)?
                         }
                     };
                     tree.functions[function_id].ops[operation_index].op = operation;

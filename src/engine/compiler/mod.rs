@@ -12,6 +12,16 @@
 //! diagnostic on the current token. Directive-prologue probes clone and seek
 //! the lexer, then the committed stream is rescanned under its strict context.
 
+pub mod arrow;
+mod class;
+mod destructuring;
+mod function;
+mod generator;
+mod module;
+mod object_literal;
+mod optional_chain;
+mod private_reference;
+mod template;
 pub mod lexer;
 mod options;
 pub use options::{CompileOptions, DEFAULT_EVAL_FILENAME, EvalCompileContext};
@@ -66,7 +76,8 @@ use crate::engine::code::debug::DebugInfoMode;
 use crate::source::SourceOffset;
 
 use crate::engine::code::function::UnlinkedFunction;
-use crate::engine::code::module::UnlinkedModule;
+use crate::engine::code::module as code_module;
+use code_module::UnlinkedModule;
 
 use crate::engine::compiler::lexer::Span;
 use crate::engine::value::JsString;
@@ -78,7 +89,6 @@ use crate::source::text::SourceText;
 use lowering::lower_detached_script;
 use lowering::lower_unlinked_tree;
 
-mod module;
 mod pseudo_binding;
 pub(crate) mod stack_guard;
 
@@ -246,7 +256,7 @@ fn finish_unlinked_module_tree(
             .any(|operation| matches!(operation.op, IrOp::Bytecode(Instruction::Await)))
     });
     let function = lower_unlinked_tree(tree, debug_info)?;
-    module::finish_module(function, has_top_level_await, module)
+    module::finish_module(Box::new(function), has_top_level_await, module)
 }
 
 /// Compile one primitive-String eval as an independent synthetic root.
