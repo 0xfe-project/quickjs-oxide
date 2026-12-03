@@ -229,7 +229,7 @@ impl<'source> Parser<'source> {
                 self.lower_oxc_for_of(statement, completion)
             }
             Statement::SwitchStatement(statement) => {
-                self.oxc_unsupported(statement.span(), "switch statements")
+                self.lower_oxc_switch(statement, completion)
             }
             Statement::TryStatement(statement) => self.lower_oxc_try(statement, completion),
             Statement::BreakStatement(statement) => self.lower_oxc_loop_jump(statement.span, false),
@@ -439,6 +439,80 @@ impl<'source> Parser<'source> {
                 Ok(None)
             }
         }
+    }
+
+
+    // Switch layout:
+    //   <discriminant>                                  ; entry+1
+    //   [tests] for each case with test:
+    //     Dup; <test>; StrictEq; IfFalse(next); Goto(body_i)
+    //   Goto(default_body || end)
+    //   [bodies in case order, fall-through]
+    //   [end] Drop discriminant
+    fn lower_oxc_switch(
+        &mut self,
+        statement: &SwitchStatement<'_>,
+        completion: StatementCompletion,
+    ) -> Result<(), Error> {
+        let entry_depth = self.current_ir().context.stack_depth;
+        self.lower_oxc_expression(&statement.discriminant)?;
+        self.push_switch_control(entry_depth + 1, None)?;
+
+        let n_cases = statement.cases.len();
+        let mut test_positions = Vec::new(); // (case_idx, start_op, if_false_op, goto_op)
+        for (i, case) in statement.cases.iter().enumerate() {
+            let Some(test) = &case.test else { continue };
+            let start = self.current_ir().ops.len();
+            self.emit_instruction(Instruction::Dup)?;
+            self.lower_oxc_expression(test)?;
+            self.emit_instruction(Instruction::StrictEq)?;
+            let if_false = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+            let goto_body = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+            test_positions.push((i, start, if_false, goto_body));
+        }
+        let default_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+        let mut body_starts = Vec::new();
+        for case in statement.cases.iter() {
+            body_starts.push(self.current_ir().ops.len());
+            for stmt in case.consequent.iter() {
+                self.lower_oxc_statement(stmt, completion)?;
+            }
+        }
+
+        let end = self.current_ir().ops.len();
+
+        // Patch IfFalse(i) -> next test start or default_jump
+        for (pos, i) in test_positions.iter().enumerate() {
+            let (_, _, if_false, _) = *i;
+            let target = if pos + 1 < test_positions.len() {
+                test_positions[pos + 1].1
+            } else {
+                default_jump
+            };
+            self.patch_jump(if_false, target)?;
+        }
+        // Patch Goto(body_i) -> body_starts[i]
+        for (_, i, _, goto_body) in test_positions.iter() {
+            self.patch_jump(*goto_body, body_starts[*i])?;
+        }
+        // Patch default_jump -> default body or end
+        let default_target = statement
+            .cases
+            .iter()
+            .position(|c| c.test.is_none())
+            .map(|di| body_starts[di])
+            .unwrap_or(end);
+        self.patch_jump(default_jump, default_target)?;
+
+        let ctrl = self.pop_break_control()?;
+        for jump in ctrl.break_jumps {
+            self.patch_jump(jump, end)?;
+        }
+        // No continue_jumps in a switch
+
+        self.emit_instruction(Instruction::Drop)?;
+        Ok(())
     }
 
     fn lower_oxc_try(
@@ -1287,6 +1361,24 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 
+
+    pub(in crate::engine::compiler) fn push_switch_control(&mut self, entry: usize, label: Option<NameId>) -> Result<(), Error> {
+        use crate::engine::compiler::parser::context::{BreakControlContext, BreakControlKind};
+        let function = self.current_ir_mut();
+        let scope = function.context.current_scope;
+        let stack_depth = function.context.stack_depth;
+        function.context.break_controls.push(BreakControlContext {
+            kind: BreakControlKind::Switch,
+            label_name: label.map(|_n| String::new()),
+            scope,
+            entry_depth: stack_depth,
+            drop_count: 0,
+            break_jumps: Vec::new(),
+            continue_jumps: Vec::new(),
+            finally_gosubs: Vec::new(),
+        });
+        Ok(())
+    }
     pub(in crate::engine::compiler) fn push_loop_control(&mut self, entry: usize, label: Option<NameId>) -> &mut crate::engine::compiler::parser::context::BreakControlContext {
         use crate::engine::compiler::parser::context::{BreakControlContext, BreakControlKind};
         let function = self.current_ir_mut();
