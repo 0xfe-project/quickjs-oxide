@@ -520,49 +520,126 @@ impl<'source> Parser<'source> {
         statement: &TryStatement<'_>,
         completion: StatementCompletion,
     ) -> Result<(), Error> {
-        if statement.finalizer.is_some() {
-            return self.oxc_unsupported(statement.span, "finally clauses");
-        }
+        // try-catch without finally: simple Catch/DropCatch/Goto pattern
+        // try-finally or try-catch-finally: use Gosub/Ret for finally body
         let entry = self.current_ir().context.stack_depth;
-        let catch_jump = self.emit_instruction(Instruction::Catch(u32::MAX))?;
-        self.lower_oxc_statements(&statement.block.body, completion)?;
-        self.emit_instruction(Instruction::DropCatch)?;
-        let end_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
-        self.current_ir_mut().context.stack_depth = entry + 1;
-        let handler = statement
-            .handler
-            .as_ref()
-            .ok_or_else(|| Error::internal("OXC try has neither catch nor finally"))?;
-        let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Catch);
-        self.current_ir_mut()
-            .ops
-            .push(crate::engine::compiler::model::ir::SpannedIrOp {
-                op: IrOp::PrepareCatchScope(scope),
-                pc_site: None,
-            });
-        let catch_target = self.current_ir().ops.len() - 1;
-        self.patch_jump(catch_jump, catch_target)?;
-        if let Some(parameter) = &handler.param {
-            let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
-                return self
-                    .oxc_unsupported(parameter.pattern.span(), "destructuring catch parameters");
-            };
-            let name = self.names.intern(identifier.name.as_str());
-            let span = self.oxc_span(identifier.span)?;
-            self.register_lexical_binding(name, span, span, false, false)?;
-            let binding = self
-                .current_ir()
-                .binding_id_in_scope(scope, name)
-                .ok_or_else(|| Error::internal("catch binding missing"))?;
-            self.current_ir_mut().bindings[binding.0].is_catch_parameter = true;
-            self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+        let has_finally = statement.finalizer.is_some();
+        let has_catch = statement.handler.is_some();
+
+        if has_finally {
+            // Pattern:
+            //   Catch(catch_target)
+            //   <try body>
+            //   DropCatch
+            //   Gosub(finally_target)
+            //   Goto(end)
+            // [catch_target]:
+            //   [catch body, or Drop if no catch clause]
+            //   Gosub(finally_target)
+            //   Goto(end)
+            // [finally_target]:
+            //   <finally body>
+            //   Ret
+            // [end]:
+
+            let catch_jump = self.emit_instruction(Instruction::Catch(u32::MAX))?;
+            self.lower_oxc_statements(&statement.block.body, completion)?;
+            self.emit_instruction(Instruction::DropCatch)?;
+            let normal_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
+            let normal_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+            // catch branch
+            self.current_ir_mut().context.stack_depth = entry + 1;
+            let catch_target = self.current_ir().ops.len();
+            self.patch_jump(catch_jump, catch_target)?;
+
+            if let Some(handler) = &statement.handler {
+                let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Catch);
+                self.current_ir_mut().ops.push(
+                    crate::engine::compiler::model::ir::SpannedIrOp {
+                        op: IrOp::PrepareCatchScope(scope),
+                        pc_site: None,
+                    }
+                );
+                let catch_prepare = self.current_ir().ops.len() - 1;
+                self.patch_jump(catch_jump, catch_prepare)?;
+                if let Some(parameter) = &handler.param {
+                    let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
+                        return self.oxc_unsupported(parameter.pattern.span(), "destructuring catch parameters");
+                    };
+                    let name = self.names.intern(identifier.name.as_str());
+                    let span = self.oxc_span(identifier.span)?;
+                    self.register_lexical_binding(name, span, span, false, false)?;
+                    let binding = self.current_ir().binding_id_in_scope(scope, name)
+                        .ok_or_else(|| Error::internal("catch binding missing"))?;
+                    self.current_ir_mut().bindings[binding.0].is_catch_parameter = true;
+                    self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+                } else {
+                    self.emit_instruction(Instruction::Drop)?;
+                }
+                self.lower_oxc_statements(&handler.body.body, completion)?;
+                self.pop_scope(scope)?;
+            } else {
+                // try-finally without catch: drop the thrown value
+                self.emit_instruction(Instruction::Drop)?;
+            }
+            let catch_gosub = self.emit_instruction(Instruction::Gosub(u32::MAX))?;
+            let catch_goto_end = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+
+            // finally body
+            let finally_target = self.current_ir().ops.len();
+            let finally = statement.finalizer.as_ref().unwrap();
+            self.lower_oxc_statements(&finally.body, completion)?;
+            self.emit_instruction(Instruction::Ret)?;
+
+            // end
+            let end = self.current_ir().ops.len();
+
+            self.patch_jump(normal_gosub, finally_target)?;
+            self.patch_jump(catch_gosub, finally_target)?;
+            self.patch_jump(normal_goto_end, end)?;
+            self.patch_jump(catch_goto_end, end)?;
+
         } else {
-            self.emit_instruction(Instruction::Drop)?;
+            // try-catch without finally
+            let catch_jump = self.emit_instruction(Instruction::Catch(u32::MAX))?;
+            self.lower_oxc_statements(&statement.block.body, completion)?;
+            self.emit_instruction(Instruction::DropCatch)?;
+            let end_jump = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+            self.current_ir_mut().context.stack_depth = entry + 1;
+            let handler = statement
+                .handler
+                .as_ref()
+                .ok_or_else(|| Error::internal("OXC try has neither catch nor finally"))?;
+            let scope = self.push_scope(crate::engine::compiler::model::scope::ScopeKind::Catch);
+            self.current_ir_mut().ops.push(
+                crate::engine::compiler::model::ir::SpannedIrOp {
+                    op: IrOp::PrepareCatchScope(scope),
+                    pc_site: None,
+                }
+            );
+            let catch_target = self.current_ir().ops.len() - 1;
+            self.patch_jump(catch_jump, catch_target)?;
+            if let Some(parameter) = &handler.param {
+                let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
+                    return self.oxc_unsupported(parameter.pattern.span(), "destructuring catch parameters");
+                };
+                let name = self.names.intern(identifier.name.as_str());
+                let span = self.oxc_span(identifier.span)?;
+                self.register_lexical_binding(name, span, span, false, false)?;
+                let binding = self.current_ir().binding_id_in_scope(scope, name)
+                    .ok_or_else(|| Error::internal("catch binding missing"))?;
+                self.current_ir_mut().bindings[binding.0].is_catch_parameter = true;
+                self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+            } else {
+                self.emit_instruction(Instruction::Drop)?;
+            }
+            self.lower_oxc_statements(&handler.body.body, completion)?;
+            self.pop_scope(scope)?;
+            let end = self.current_ir().ops.len();
+            self.patch_jump(end_jump, end)?;
         }
-        self.lower_oxc_statements(&handler.body.body, completion)?;
-        self.pop_scope(scope)?;
-        let end = self.current_ir().ops.len();
-        self.patch_jump(end_jump, end)
+        Ok(())
     }
 
     fn lower_oxc_variable_declaration(
