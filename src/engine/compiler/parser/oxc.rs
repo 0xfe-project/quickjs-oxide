@@ -223,10 +223,10 @@ impl<'source> Parser<'source> {
             }
             Statement::ForStatement(statement) => self.lower_oxc_for(statement, completion),
             Statement::ForInStatement(statement) => {
-                self.oxc_unsupported(statement.span(), "for-in statements")
+                self.lower_oxc_for_in(statement, completion)
             }
             Statement::ForOfStatement(statement) => {
-                self.oxc_unsupported(statement.span(), "for-of statements")
+                self.lower_oxc_for_of(statement, completion)
             }
             Statement::SwitchStatement(statement) => {
                 self.oxc_unsupported(statement.span(), "switch statements")
@@ -329,6 +329,116 @@ impl<'source> Parser<'source> {
             self.patch_jump(jump, update)?;
         }
         Ok(())
+    }
+
+
+    fn lower_oxc_for_in(
+        &mut self,
+        statement: &ForInStatement<'_>,
+        completion: StatementCompletion,
+    ) -> Result<(), Error> {
+        use crate::engine::compiler::model::scope::ScopeKind;
+        let entry_depth = self.current_ir().context.stack_depth;
+        self.lower_oxc_expression(&statement.right)?;
+        self.emit_instruction(Instruction::ForInStart)?;
+        self.push_loop_control(entry_depth + 1, None);
+        let next_target = self.current_ir().ops.len();
+        self.emit_instruction(Instruction::ForInNext)?;
+        let done_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        let scope = self.lower_oxc_for_in_of_lhs_assign(&statement.left, entry_depth)?;
+        self.lower_oxc_statement(&statement.body, completion)?;
+        if let Some(s) = scope { self.pop_scope(s)?; }
+        self.emit_instruction(Instruction::Goto(next_target as u32))?;
+        let ctrl = self.pop_break_control()?;
+        let break_target = self.current_ir().ops.len();
+        self.patch_jump(done_jump, break_target)?;
+        for j in ctrl.break_jumps { self.patch_jump(j, break_target)?; }
+        for j in ctrl.continue_jumps { self.patch_jump(j, next_target)?; }
+        self.emit_instruction(Instruction::Drop)?;
+        self.emit_instruction(Instruction::Drop)?;
+        Ok(())
+    }
+
+    fn lower_oxc_for_of(
+        &mut self,
+        statement: &ForOfStatement<'_>,
+        completion: StatementCompletion,
+    ) -> Result<(), Error> {
+        use crate::engine::compiler::model::scope::ScopeKind;
+        if statement.r#await {
+            return self.oxc_unsupported(statement.span, "for-await-of");
+        }
+        let entry_depth = self.current_ir().context.stack_depth;
+        self.lower_oxc_expression(&statement.right)?;
+        self.emit_instruction(Instruction::ForOfStart)?;
+        self.push_loop_control(entry_depth + 3, None);
+        let next_target = self.current_ir().ops.len();
+        self.emit_instruction(Instruction::ForOfNext(0))?;
+        let done_jump = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        let scope = self.lower_oxc_for_in_of_lhs_assign(&statement.left, entry_depth)?;
+        self.lower_oxc_statement(&statement.body, completion)?;
+        if let Some(s) = scope { self.pop_scope(s)?; }
+        self.emit_instruction(Instruction::Goto(next_target as u32))?;
+        let ctrl = self.pop_break_control()?;
+        let break_target = self.current_ir().ops.len();
+        self.patch_jump(done_jump, break_target)?;
+        for j in ctrl.break_jumps { self.patch_jump(j, break_target)?; }
+        for j in ctrl.continue_jumps { self.patch_jump(j, next_target)?; }
+        self.emit_instruction(Instruction::Drop)?;
+        self.emit_instruction(Instruction::IteratorClose)?;
+        Ok(())
+    }
+
+    fn lower_oxc_for_in_of_lhs_assign(
+        &mut self,
+        left: &ForStatementLeft<'_>,
+        _entry_depth: usize,
+    ) -> Result<Option<crate::engine::compiler::model::scope::ScopeId>, Error> {
+        use crate::engine::compiler::model::scope::ScopeKind;
+        match left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                let declarator = match decl.declarations.first() {
+                    Some(d) => d,
+                    None => return Ok(None),
+                };
+                match &declarator.id.kind {
+                    BindingPatternKind::BindingIdentifier(id) => {
+                        let name = self.names.intern(id.name.as_str());
+                        let span = self.oxc_span(id.span)?;
+                        match decl.kind {
+                            VariableDeclarationKind::Var => {
+                                self.emit_identifier(name, span, IdentifierAccess::Put)?;
+                                Ok(None)
+                            }
+                            VariableDeclarationKind::Let | VariableDeclarationKind::Const => {
+                                let scope = self.push_scope(ScopeKind::Block);
+                                self.register_lexical_binding(name, span, span, false, false)?;
+                                self.emit_identifier(name, span, IdentifierAccess::Initialize)?;
+                                Ok(Some(scope))
+                            }
+                            VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing => {
+                                self.oxc_unsupported(decl.span, "using in for-in/of")?;
+                                Ok(None)
+                            }
+                        }
+                    }
+                    _ => {
+                        self.oxc_unsupported(decl.span, "destructuring in for-in/of")?;
+                        Ok(None)
+                    }
+                }
+            }
+            ForStatementLeft::AssignmentTargetIdentifier(id) => {
+                let name = self.names.intern(id.name.as_str());
+                let span = self.oxc_span(id.span)?;
+                self.emit_identifier(name, span, IdentifierAccess::Put)?;
+                Ok(None)
+            }
+            _ => {
+                self.oxc_unsupported(left.span(), "complex lhs in for-in/of")?;
+                Ok(None)
+            }
+        }
     }
 
     fn lower_oxc_try(
