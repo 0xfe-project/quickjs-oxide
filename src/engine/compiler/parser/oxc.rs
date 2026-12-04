@@ -21,7 +21,10 @@ use crate::engine::code::module::{
     MODULE_DEFAULT_BINDING_NAME, ModuleExportTarget, ModuleImportAttribute,
     ModuleImportAttributes, ModuleImportName, ModuleRequest, ModuleRequestIndex, ModuleStarExport,
 };
-use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
+use crate::engine::compiler::model::bindings::{
+    BindingKind, BindingStorage, BindingId, IrAnnexBinding,
+};
+use crate::engine::compiler::model::scope::ScopeKind;
 use crate::engine::value::{JsString, PrimitiveValue as Value};
 use crate::engine::compiler::names::NameId;
 use crate::source::{QuickJsSourceLocator, SourceLocation, SourceOffset, SourceSpan};
@@ -142,6 +145,7 @@ impl<'source> Parser<'source> {
         statement: &Statement<'_>,
         completion: StatementCompletion,
     ) -> Result<(), Error> {
+        self.oxc_check_lowering_stack(statement.span())?;
         match statement {
             Statement::EmptyStatement(_) | Statement::DebuggerStatement(_) => Ok(()),
             Statement::ExpressionStatement(statement) => {
@@ -2398,7 +2402,25 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 
+
+    /// OXC parses iteratively, so an AST can nest far deeper than the
+    /// recursive descent QuickJS (and the old parser) would ever produce.
+    /// The lowering walk is recursive; charge the parser stack guard so
+    /// pathological nesting reports QuickJS's stack-overflow diagnostic
+    /// instead of exhausting the native stack.
+    fn oxc_check_lowering_stack(&self, span: tachyon_frontend::oxc::span::Span) -> Result<(), Error> {
+        if self.stack_guard.check_physical().is_err() {
+            let span = self.oxc_span(span).unwrap_or_default();
+            return Err(Error::syntax(
+                "stack overflow".to_string(),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
     fn lower_oxc_expression(&mut self, expression: &Expression<'_>) -> Result<(), Error> {
+        self.oxc_check_lowering_stack(expression.span())?;
         match expression {
             Expression::NumericLiteral(literal) => self.emit_value_at(
                 Value::number(literal.value),
@@ -2539,6 +2561,19 @@ impl<'source> Parser<'source> {
                         // Delete semantics depend on the argument type
                         match &expression.argument {
                             Expression::StaticMemberExpression(member) => {
+                                if self.oxc_is_super_expression(&member.object) {
+                                    let span = self.oxc_span(member.span)?;
+                                    self.lower_oxc_super_base(span)?;
+                                    let key = JsString::try_from_utf8(
+                                        member.property.name.as_str(),
+                                    )?;
+                                    self.emit_atom_string_at(
+                                        key,
+                                        self.oxc_offset(member.span.start)?,
+                                    )?;
+                                    self.emit_instruction(Instruction::ThrowDeleteSuper)?;
+                                    return Ok(());
+                                }
                                 self.lower_oxc_expression(&member.object)?;
                                 let key = JsString::try_from_utf8(member.property.name.as_str())?;
                                 self.emit_atom_string_at(key, self.oxc_offset(member.span.start)?)?;
@@ -2546,6 +2581,13 @@ impl<'source> Parser<'source> {
                                 return Ok(());
                             }
                             Expression::ComputedMemberExpression(member) => {
+                                if self.oxc_is_super_expression(&member.object) {
+                                    let span = self.oxc_span(member.span)?;
+                                    self.lower_oxc_super_base(span)?;
+                                    self.lower_oxc_expression(&member.expression)?;
+                                    self.emit_instruction(Instruction::ThrowDeleteSuper)?;
+                                    return Ok(());
+                                }
                                 self.lower_oxc_expression(&member.object)?;
                                 self.lower_oxc_expression(&member.expression)?;
                                 self.emit_instruction(Instruction::Delete)?;
@@ -2598,6 +2640,9 @@ impl<'source> Parser<'source> {
             }
             Expression::AssignmentExpression(expression) => self.lower_oxc_assignment(expression),
             Expression::StaticMemberExpression(expression) => {
+                if self.oxc_is_super_expression(&expression.object) {
+                    return self.lower_oxc_super_property_static(expression);
+                }
                 self.lower_oxc_expression(&expression.object)?;
                 let key =
                     self.add_constant(crate::engine::compiler::model::ir::IrConstant::Primitive(
@@ -2610,6 +2655,9 @@ impl<'source> Parser<'source> {
                 Ok(())
             }
             Expression::ComputedMemberExpression(expression) => {
+                if self.oxc_is_super_expression(&expression.object) {
+                    return self.lower_oxc_super_property_computed(expression);
+                }
                 self.lower_oxc_expression(&expression.object)?;
                 self.lower_oxc_expression(&expression.expression)?;
                 self.emit_instruction_at(
@@ -2643,6 +2691,14 @@ impl<'source> Parser<'source> {
             }
             Expression::YieldExpression(expression) => self.lower_oxc_yield(expression),
             Expression::MetaProperty(meta) => self.lower_oxc_import_meta(meta),
+            Expression::Super(expression) => {
+                // A Super node outside member/call positions is a syntax
+                // error; QuickJS reports it at the token following 'super'.
+                Err(Error::syntax(
+                    "invalid use of 'super'".to_string(),
+                    self.oxc_span(expression.span)?,
+                ))
+            }
             _ => self.oxc_unsupported(expression.span(), "this expression"),
         }
     }
@@ -2885,9 +2941,147 @@ impl<'source> Parser<'source> {
             _ => self.oxc_unsupported(expression.span(), "this assignment target"),
         }
     }
+    /// Whether an expression is a Super node, looking through preserved
+    /// parentheses on the way (OXC keeps ParenthesizedExpression nodes).
+    fn oxc_is_super_expression(&mut self, mut expression: &Expression<'_>) -> bool {
+        while let Expression::ParenthesizedExpression(paren) = expression {
+            expression = &paren.expression;
+        }
+        matches!(expression, Expression::Super(_))
+    }
+
+    fn oxc_pseudo_name(&mut self, prefix: &'static str) -> NameId {
+        self.names.intern(prefix)
+    }
+
+    /// Emit the `this` + HomeObject operand prefix and `GetSuper`, the
+    /// reference QuickJS authenticates before a SuperProperty key runs.
+    /// Both pseudo locals resolve in the owning method, or relay through an
+    /// arrow's / direct eval's closure chain.
+    fn lower_oxc_super_base(&mut self, span: Span) -> Result<(), Error> {
+        if !self.current_ir().super_allowed {
+            return Err(Error::syntax(
+                "'super' is only valid in a method".to_string(),
+                span,
+            ));
+        }
+        let name = self.oxc_pseudo_name(crate::engine::compiler::pseudo_binding::THIS_LOCAL_NAME);
+        self.emit_identifier(name, span, IdentifierAccess::Get)?;
+        let name = self.oxc_pseudo_name(
+            crate::engine::compiler::pseudo_binding::HOME_OBJECT_LOCAL_NAME,
+        );
+        self.emit_identifier(name, span, IdentifierAccess::Get)?;
+        self.emit_instruction(Instruction::GetSuper)?;
+        Ok(())
+    }
+
+    fn lower_oxc_super_property_static(
+        &mut self,
+        member: &StaticMemberExpression<'_>,
+    ) -> Result<(), Error> {
+        let span = self.oxc_span(member.span)?;
+        self.lower_oxc_super_base(span)?;
+        let key = JsString::try_from_utf8(member.property.name.as_str())?;
+        self.emit_atom_string_at(key, self.oxc_offset(member.span.start)?)?;
+        self.emit_instruction_at(
+            Instruction::GetSuperValue,
+            self.oxc_offset(member.span.start)?,
+        )?;
+        Ok(())
+    }
+
+    fn lower_oxc_super_property_computed(
+        &mut self,
+        member: &ComputedMemberExpression<'_>,
+    ) -> Result<(), Error> {
+        let span = self.oxc_span(member.span)?;
+        self.lower_oxc_super_base(span)?;
+        self.lower_oxc_expression(&member.expression)?;
+        self.emit_instruction_at(
+            Instruction::GetSuperValue,
+            self.oxc_offset(member.span.start)?,
+        )?;
+        Ok(())
+    }
+
+    /// QuickJS super() in a derived constructor: authenticate the active
+    /// function, super prototype and new.target before the arguments, then
+    /// run the instance-initializer fixup.
+    fn lower_oxc_super_call(&mut self, expression: &CallExpression<'_>) -> Result<(), Error> {
+        let span = self.oxc_span(expression.span)?;
+        if !self.current_ir().super_call_allowed {
+            return Err(Error::syntax(
+                "super() is only valid in a derived class constructor".to_string(),
+                span,
+            ));
+        }
+        let name = self.oxc_pseudo_name(
+            crate::engine::compiler::pseudo_binding::ACTIVE_FUNCTION_LOCAL_NAME,
+        );
+        self.emit_identifier(name, span, IdentifierAccess::Get)?;
+        self.emit_instruction(Instruction::GetSuper)?;
+        let name = self.oxc_pseudo_name(crate::engine::compiler::pseudo_binding::NEW_TARGET_LOCAL_NAME);
+        self.emit_identifier(name, span, IdentifierAccess::Get)?;
+        self.emit_instruction(Instruction::MarkSuperCall)?;
+        if expression.arguments.iter().any(|a| a.as_expression().is_none()) {
+            let prefix_count = expression
+                .arguments
+                .iter()
+                .take_while(|a| a.as_expression().is_some())
+                .count();
+            for argument in expression.arguments.iter().take(prefix_count) {
+                self.lower_oxc_expression(argument.as_expression().unwrap())?;
+            }
+            let prefix = u16::try_from(prefix_count)
+                .map_err(|_| Error::internal("too many prefix args before spread"))?;
+            self.emit_instruction(Instruction::ArrayFrom(prefix))?;
+            self.emit_instruction(Instruction::PushI32(prefix as i32))?;
+            for argument in expression.arguments.iter().skip(prefix_count) {
+                if let Some(value) = argument.as_expression() {
+                    self.lower_oxc_expression(value)?;
+                    self.emit_instruction(Instruction::DefineArrayEl)?;
+                    self.emit_instruction(Instruction::Inc)?;
+                } else {
+                    let Argument::SpreadElement(spread) = argument else {
+                        unreachable!()
+                    };
+                    self.lower_oxc_expression(&spread.argument)?;
+                    self.emit_instruction(Instruction::Append)?;
+                }
+            }
+            self.emit_instruction(Instruction::Drop)?;
+            self.emit_instruction_at(
+                Instruction::ApplySuper,
+                self.oxc_offset(expression.span.start)?,
+            )?;
+        } else {
+            for argument in &expression.arguments {
+                self.lower_oxc_expression(argument.as_expression().unwrap())?;
+            }
+            let count = u16::try_from(expression.arguments.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many call arguments"))?;
+            self.emit_instruction_at(
+                Instruction::ConstructSuper(count),
+                self.oxc_offset(expression.span.start)?,
+            )?;
+        }
+        self.emit_instruction(Instruction::Dup)?;
+        let name = self.oxc_pseudo_name(crate::engine::compiler::pseudo_binding::THIS_LOCAL_NAME);
+        self.emit_identifier(name, span, IdentifierAccess::InitializeDerivedThis)?;
+        let name = self.oxc_pseudo_name(
+            crate::engine::compiler::pseudo_binding::ACTIVE_FUNCTION_LOCAL_NAME,
+        );
+        self.emit_identifier(name, span, IdentifierAccess::Get)?;
+        self.emit_instruction(Instruction::CallClassInstanceInitializer)?;
+        Ok(())
+    }
+
     fn lower_oxc_call(&mut self, expression: &CallExpression<'_>) -> Result<(), Error> {
         use crate::engine::code::bytecode::ApplyKind;
 
+        if matches!(expression.callee, Expression::Super(_)) {
+            return self.lower_oxc_super_call(expression);
+        }
         let method = matches!(
             expression.callee,
             Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_)
@@ -2896,22 +3090,33 @@ impl<'source> Parser<'source> {
 
         self.lower_oxc_expression(&expression.callee)?;
         // QuickJS selects OP_eval from the syntactic callee before binding
-        // resolution: a bare (parentheses-preserved) eval identifier call is
-        // the direct-eval form, while eval?.() and member calls stay
-        // ordinary. The identifier getter stays on the stack as the callee.
+        // resolution: a bare eval identifier call (parentheses are not AST
+        // nodes in OXC) is the direct-eval form, while sequences like
+        // (0, eval), conditionals, assignments, member calls and eval?.()
+        // stay ordinary. The identifier getter stays on the stack as the
+        // callee. Deciding from the AST callee keeps a SequenceExpression
+        // that ends in an eval identifier out of the direct-eval form.
         let direct_eval_scope = if method || expression.optional {
             None
         } else {
-            let function = self.current_ir();
-            let last = function.ops.len().checked_sub(1);
-            match last.and_then(|last| function.ops.get(last)).map(|op| &op.op) {
-                Some(IrOp::Identifier {
-                    name,
-                    scope,
-                    access: IdentifierAccess::Get,
-                    ..
-                }) if self.names.name(*name) == "eval" => Some(*scope),
-                _ => None,
+            // OXC preserves ParenthesizedExpression nodes, and the
+            // identifier operand has not been emitted yet at this point, so
+            // decide directness from the callee's syntax: exactly a bare
+            // `eval` identifier reference, looking through parentheses.
+            let mut callee = &expression.callee;
+            let syntactic_eval = loop {
+                match callee {
+                    Expression::ParenthesizedExpression(paren) => callee = &paren.expression,
+                    Expression::Identifier(identifier) => {
+                        break identifier.name.as_str() == "eval"
+                    }
+                    _ => break false,
+                }
+            };
+            if syntactic_eval {
+                Some(self.current_ir().context.current_scope)
+            } else {
+                None
             }
         };
         if method {
@@ -2929,6 +3134,10 @@ impl<'source> Parser<'source> {
                 }
                 IrOp::Bytecode(Instruction::GetArrayEl) => {
                     self.current_ir_mut().ops[last].op = IrOp::Bytecode(Instruction::GetArrayEl2);
+                }
+                IrOp::Bytecode(Instruction::GetSuperValue) => {
+                    self.current_ir_mut().ops[last].op =
+                        IrOp::Bytecode(Instruction::GetSuperValueForCall);
                 }
                 _ => return Err(Error::internal("member call did not end in a member read")),
             }
@@ -4177,6 +4386,24 @@ impl<'source> Parser<'source> {
         {
             return Err(Error::syntax("function name expected", span));
         }
+        // Eval-root function declarations follow the eval declaration
+        // model (legacy parse_eval_program_function_declaration): the
+        // child function lowers first, then Global/Local/Dynamic modes
+        // publish through their own environments.
+        if matches!(self.current_ir().kind, FunctionKind::Eval(_))
+            && self.current_ir().context.current_scope == self.current_ir().body_scope
+        {
+            return self.lower_oxc_eval_function_declaration(function, name, span);
+        }
+        // Block-scoped function declarations inside an eval root follow
+        // the legacy scoped-function model (parse_scoped_function_declaration):
+        // a lexical binding in the block plus an Annex B publish through
+        // the eval's global/dynamic variable environment.
+        if matches!(self.current_ir().kind, FunctionKind::Eval(_))
+            && self.current_ir().context.current_scope != self.current_ir().body_scope
+        {
+            return self.lower_oxc_eval_scoped_function_declaration(function, name, span);
+        }
         // Annex B.3.2 duplicate rule: a function declaration in a
         // non-var scope is lexical for redeclaration purposes. QuickJS
         // rejects a second same-name declaration in the same block or
@@ -4230,6 +4457,407 @@ impl<'source> Parser<'source> {
             self.current_ir_mut().hoisted_functions.push(
                 crate::engine::compiler::model::bindings::IrHoistedFunction { binding, constant },
             );
+        }
+        Ok(())
+    }
+
+    /// Lower a block-scoped function declaration inside an eval root
+    /// (legacy parse_scoped_function_declaration). The binding is
+    /// lexical in the block; the Annex B publish writes through the
+    /// eval's global/dynamic environment.
+    fn lower_oxc_eval_scoped_function_declaration(
+        &mut self,
+        function: &Function<'_>,
+        name: NameId,
+        span: Span,
+    ) -> Result<(), Error> {
+        use crate::engine::compiler::model::bindings::{IrAnnexBinding, IrScopedFunction};
+
+        let lexical_only = function.r#async || function.generator;
+        // The eligibility scan runs before the block binding exists, so
+        // it walks caller scopes only (legacy prepare_scoped_function).
+        let create_annex_binding = !lexical_only && self.scoped_function_is_annex_b_eligible(name);
+        let binding = self.register_scoped_function_binding(name, span, lexical_only)?;
+        let constant = self.lower_oxc_function(function, FunctionKind::Ordinary)?;
+        let annex_binding = if create_annex_binding {
+            Some(self.ensure_annex_b_binding(name, span)?)
+        } else {
+            None
+        };
+        let authored_closure = self.emit(IrOp::MakeClosure(constant))?;
+        if annex_binding.is_some() {
+            self.emit_instruction(Instruction::Dup)?;
+            let root_scope = self.current_ir().var_scope;
+            let access = if annex_binding == Some(IrAnnexBinding::Dynamic) {
+                IdentifierAccess::Put
+            } else {
+                IdentifierAccess::AnnexBPut
+            };
+            self.emit_identifier_inherited(name, span, root_scope, access)?;
+        }
+        self.emit_instruction(Instruction::Drop)?;
+        self.current_ir_mut().scoped_functions.push(IrScopedFunction {
+            binding,
+            constant,
+            authored_closure,
+        });
+        Ok(())
+    }
+
+    /// Register the block-local lexical binding for a scoped function
+    /// declaration (legacy register_scoped_function_binding). A second
+    /// synchronous ordinary function in sloppy mode allocates a fresh
+    /// binding; anything else conflicts.
+    fn register_scoped_function_binding(
+        &mut self,
+        name: NameId,
+        declaration_span: Span,
+        lexical_only: bool,
+    ) -> Result<BindingId, Error> {
+        use crate::engine::compiler::model::bindings::BindingId;
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+
+        let scope = self.current_ir().context.current_scope;
+        if let Some(existing) = self.current_ir().binding_id_in_scope(scope, name) {
+            let existing = &self.current_ir().bindings[existing.0];
+            let duplicate_ordinary_function =
+                existing.is_scoped_function && !existing.is_scoped_generator && !lexical_only;
+            if self.current_ir().strict || !duplicate_ordinary_function {
+                return Err(Error::syntax(
+                    "invalid redefinition of lexical identifier",
+                    declaration_span,
+                ));
+            }
+
+            let function = self.current_ir_mut();
+            if function.locals.len() >= MAX_LOCAL_VARIABLES {
+                return Err(
+                    Error::new(ErrorKind::JsInternal, "too many local variables")
+                        .with_span(declaration_span),
+                );
+            }
+            let index = u16::try_from(function.locals.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?;
+            function.locals.push(name);
+            let binding = function.ir.add_binding(
+                scope,
+                scope,
+                name,
+                BindingStorage::Local(index),
+                BindingKind::Lexical { is_const: false },
+                Some(declaration_span),
+            );
+            function.bindings[binding.0].is_scoped_function = true;
+            function.bindings[binding.0].is_scoped_generator = lexical_only;
+            return Ok(binding);
+        }
+
+        self.register_lexical_binding(name, declaration_span, declaration_span, false, false)?;
+        let binding = self
+            .current_ir()
+            .binding_id_in_scope(scope, name)
+            .ok_or_else(|| Error::internal("scoped function binding was not registered"))?;
+        self.current_ir_mut().bindings[binding.0].is_scoped_function = true;
+        self.current_ir_mut().bindings[binding.0].is_scoped_generator = lexical_only;
+        Ok(binding)
+    }
+
+    /// Annex B.3.2 eligibility scan (legacy
+    /// scoped_function_is_annex_b_eligible): strict mode, parameter
+    /// names and intervening lexicals block the synthetic var publish.
+    fn scoped_function_is_annex_b_eligible(&self, name: NameId) -> bool {
+        use crate::engine::compiler::model::bindings::BindingKind;
+
+        let function = self.current_ir();
+        if function.strict {
+            return false;
+        }
+        if (matches!(function.kind, FunctionKind::Ordinary | FunctionKind::Method)
+            && self.names.lookup("arguments") == Some(name))
+            || (matches!(
+                function.kind,
+                FunctionKind::Ordinary | FunctionKind::Method | FunctionKind::Arrow
+            ) && function.parameter_names.contains(&name))
+        {
+            return false;
+        }
+
+        let mut scope = function.context.current_scope;
+        loop {
+            if let Some(binding) = function.binding_in_scope(scope, name)
+                && matches!(binding.kind, BindingKind::Lexical { .. })
+            {
+                // Annex B.3.5 treats a simple catch parameter as
+                // compatible with the synthetic outer var: the scan
+                // skips it while looking for a blocking lexical.
+                if binding.is_catch_parameter {
+                    let Some(parent) = function.scopes[scope.index()].parent else {
+                        break;
+                    };
+                    scope = parent;
+                    continue;
+                }
+                if matches!(function.kind, FunctionKind::Eval(_))
+                    && matches!(binding.storage, BindingStorage::External(_))
+                {
+                    let Some(parent) = function.scopes[scope.index()].parent else {
+                        break;
+                    };
+                    scope = parent;
+                    continue;
+                }
+                let masked_program_lexical = matches!(function.kind, FunctionKind::Script)
+                    && scope == function.body_scope
+                    && matches!(function.scopes[scope.index()].kind, ScopeKind::ProgramBody)
+                    && function.first_global_declaration_is_normal(name);
+                if !masked_program_lexical {
+                    return false;
+                }
+            }
+            let Some(parent) = function.scopes[scope.index()].parent else {
+                break;
+            };
+            scope = parent;
+        }
+        true
+    }
+
+    /// Resolve or create the var-environment binding an Annex B publish
+    /// writes through (legacy ensure_annex_b_binding). Eval roots with a
+    /// dynamic environment record an eval declaration instead.
+    fn ensure_annex_b_binding(
+        &mut self,
+        name: NameId,
+        declaration_span: Span,
+    ) -> Result<IrAnnexBinding, Error> {
+        use crate::engine::compiler::model::bindings::{
+            BindingKind, BindingStorage, EvalDeclarationMode, EvalDeclarationTarget,
+            EvalDeclarationValue, IrAnnexBinding, IrBinding, IrEvalDeclaration,
+            IrGlobalDeclaration,
+        };
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+
+        let eval_mode = if matches!(self.current_ir().kind, FunctionKind::Eval(_)) {
+            Some(self.current_eval_declaration_mode()?)
+        } else {
+            None
+        };
+
+        if let Some(EvalDeclarationMode::Dynamic(object)) = eval_mode {
+            let target = self.eval_dynamic_declaration_target(name, object)?;
+            self.current_ir_mut()
+                .eval_declarations
+                .push(IrEvalDeclaration {
+                    name,
+                    target,
+                    value: EvalDeclarationValue::Undefined,
+                });
+            return match target {
+                EvalDeclarationTarget::Dynamic(_) => Ok(IrAnnexBinding::Dynamic),
+                EvalDeclarationTarget::External { index, .. } => {
+                    let function = self.current_ir();
+                    let binding = function.scopes[function.var_scope.index()]
+                        .bindings
+                        .iter()
+                        .copied()
+                        .find(|binding| {
+                            function.bindings[binding.0].storage == BindingStorage::External(index)
+                        })
+                        .ok_or_else(|| {
+                            Error::internal("Annex B external target has no binding identity")
+                        })?;
+                    Ok(IrAnnexBinding::Static(binding))
+                }
+            };
+        }
+
+        let function = &mut self.functions[self.current_function];
+        let root = function.var_scope;
+        let global =
+            matches!(function.kind, FunctionKind::Script) || eval_mode == Some(EvalDeclarationMode::Global);
+        if eval_mode == Some(EvalDeclarationMode::Global)
+            && function
+                .external_bindings
+                .iter()
+                .find(|binding| binding.name.to_utf8_lossy() == self.names.name(name))
+                .is_some_and(|binding| binding.is_lexical && !binding.is_catch_parameter)
+            && function.eval_redeclaration.is_none()
+        {
+            function.eval_redeclaration = Some(name);
+        }
+        if global {
+            function.push_global_declaration(IrGlobalDeclaration {
+                name,
+                is_lexical: false,
+                is_const: false,
+                function_constant: None,
+                closure_index: None,
+            });
+        }
+        let fits = |binding: &IrBinding| match (function.kind, eval_mode) {
+            (FunctionKind::Script, _) => binding.storage == BindingStorage::Global,
+            (FunctionKind::Module, _) => false,
+            (FunctionKind::Ordinary | FunctionKind::Method | FunctionKind::Arrow, _) => {
+                matches!(binding.storage, BindingStorage::Local(_))
+            }
+            (FunctionKind::Eval(_), Some(EvalDeclarationMode::Global)) => {
+                binding.storage == BindingStorage::Global
+            }
+            (FunctionKind::Eval(_), Some(EvalDeclarationMode::Local)) => {
+                matches!(binding.storage, BindingStorage::Local(_))
+            }
+            (FunctionKind::Eval(_), Some(EvalDeclarationMode::Dynamic(_)))
+            | (FunctionKind::Eval(_), None) => false,
+        };
+        let scope = &function.scopes[root.index()];
+        let existing = scope
+            .binding_named(name, &function.bindings)
+            .and_then(|last| {
+                if fits(&function.bindings[last.0]) {
+                    return Some(last);
+                }
+                scope.bindings.iter().rev().copied().find(|binding| {
+                    let binding = &function.bindings[binding.0];
+                    binding.name == name && fits(binding)
+                })
+            });
+        if let Some(binding) = existing {
+            if function.bindings[binding.0].kind != BindingKind::Normal {
+                return Err(Error::internal(
+                    "Annex B declaration found a malformed function-root binding",
+                ));
+            }
+            return Ok(IrAnnexBinding::Static(binding));
+        }
+
+        let storage = if global {
+            BindingStorage::Global
+        } else {
+            if function.locals.len() >= MAX_LOCAL_VARIABLES {
+                return Err(
+                    Error::new(ErrorKind::JsInternal, "too many local variables")
+                        .with_span(declaration_span),
+                );
+            }
+            let index = u16::try_from(function.locals.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?;
+            function.locals.push(name);
+            BindingStorage::Local(index)
+        };
+        let binding = function.ir.add_binding(
+            root,
+            root,
+            name,
+            storage,
+            BindingKind::Normal,
+            Some(declaration_span),
+        );
+        Ok(IrAnnexBinding::Static(binding))
+    }
+
+    /// Lower a function declaration at an eval root body scope (legacy
+    /// parse_eval_program_function_declaration). The child function is
+    /// lowered first; Global mode appends a global declaration, Local
+    /// mode registers the binding and hoists the constant, Dynamic mode
+    /// records a function-valued eval declaration.
+    fn lower_oxc_eval_function_declaration(
+        &mut self,
+        function: &Function<'_>,
+        name: NameId,
+        span: Span,
+    ) -> Result<(), Error> {
+        use crate::engine::compiler::model::bindings::{
+            BindingKind, BindingStorage, EvalDeclarationMode, EvalDeclarationValue,
+            IrEvalDeclaration, IrGlobalDeclaration, IrHoistedFunction,
+        };
+
+        let conflict_span = span;
+        let current = self.current_ir();
+        if current
+            .binding_id_in_scope(current.body_scope, name)
+            .is_some_and(|binding| {
+                matches!(current.bindings[binding.0].kind, BindingKind::Lexical { .. })
+            })
+        {
+            return Err(Error::syntax(
+                "invalid redefinition of lexical identifier",
+                conflict_span,
+            ));
+        }
+        let constant = self.lower_oxc_function(function, FunctionKind::Ordinary)?;
+        match self.current_eval_declaration_mode()? {
+            EvalDeclarationMode::Global => {
+                let function = &mut self.functions[self.current_function];
+                function.push_global_declaration(IrGlobalDeclaration {
+                    name,
+                    is_lexical: false,
+                    is_const: false,
+                    function_constant: Some(constant),
+                    closure_index: None,
+                });
+                let caller_lexical_conflict = function
+                    .external_bindings
+                    .iter()
+                    .find(|binding| binding.name.to_utf8_lossy() == self.names.name(name))
+                    .is_some_and(|binding| binding.is_lexical && !binding.is_catch_parameter);
+                if caller_lexical_conflict && function.eval_redeclaration.is_none() {
+                    function.eval_redeclaration = Some(name);
+                }
+                let has_global = function.scopes[function.var_scope.index()]
+                    .bindings
+                    .iter()
+                    .copied()
+                    .any(|binding| {
+                        let binding = &function.bindings[binding.0];
+                        binding.name == name && binding.storage == BindingStorage::Global
+                    });
+                if !has_global {
+                    function.ir.add_binding(
+                        function.ir.var_scope,
+                        function.context.current_scope,
+                        name,
+                        BindingStorage::Global,
+                        BindingKind::Normal,
+                        Some(span),
+                    );
+                }
+            }
+            EvalDeclarationMode::Local => {
+                self.register_eval_var_binding(name, span, conflict_span)?;
+                let function = self.current_ir_mut();
+                let binding = function.scopes[function.var_scope.index()]
+                    .bindings
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|binding| {
+                        let binding = &function.bindings[binding.0];
+                        binding.name == name
+                            && !matches!(binding.storage, BindingStorage::External(_))
+                    })
+                    .ok_or_else(|| {
+                        Error::internal("eval-local function binding was not registered")
+                    })?;
+                if let Some(existing) = function
+                    .hoisted_functions
+                    .iter_mut()
+                    .find(|hoist| hoist.binding == binding)
+                {
+                    existing.constant = constant;
+                } else {
+                    function.hoisted_functions.push(IrHoistedFunction { binding, constant });
+                }
+            }
+            EvalDeclarationMode::Dynamic(object) => {
+                let target = self.eval_dynamic_declaration_target(name, object)?;
+                self.current_ir_mut()
+                    .eval_declarations
+                    .push(IrEvalDeclaration {
+                        name,
+                        target,
+                        value: EvalDeclarationValue::Function(constant),
+                    });
+            }
         }
         Ok(())
     }
@@ -4308,57 +4936,135 @@ impl<'source> Parser<'source> {
             (true, true) => BytecodeFunctionKind::AsyncGenerator,
         };
         self.current_function = child;
-        // A derived constructor resolves this/super through its own
-        // pseudo-bindings (old frontend allocated them right after the
-        // builder existed, before the body was parsed).
-        if derived_class_constructor {
-            self.functions[child].allocate_derived_constructor_pseudo_bindings(&mut self.names)?;
-        }
-        // Class-constructor guard, QuickJS-ordered: after parameter
-        // registration, before every initializer. The old frontend hoisted
-        // this fragment to op 0 of the function; emitting it here, before
-        // Phase 2 emits any initializer, produces the same op stream.
-        if class_constructor {
-            self.emit_instruction(Instruction::CheckCtor)?;
-            if !derived_class_constructor {
-                self.emit_instruction(Instruction::PushThis)?;
-                self.emit_instruction(Instruction::PushActiveFunction)?;
-                self.emit_instruction(Instruction::CallClassInstanceInitializer)?;
-                self.emit_instruction(Instruction::Drop)?;
-            }
-        }
+        let function_span = self.oxc_span(function.span)?;
         let result = (|| {
-            // Phase 1: register all parameter slots (allocates arg indices).
-            // For patterns/defaults, allocate an anonymous placeholder slot.
-            let mut has_pattern_params = false;
+            // Legacy pre-scan (parenthesized_parameter_scan): one top-level
+            // default in the formal list activates QuickJS's parentless
+            // parameter environment before any formal is registered. The
+            // activation replaces the provisional body-scope entry op with
+            // the parameter-scope entry op, so the class-constructor guard
+            // below lands right after it (legacy guard_at position).
+            let has_top_level_default = function
+                .params
+                .items
+                .iter()
+                .any(|item| matches!(item.pattern.kind, BindingPatternKind::AssignmentPattern(_)));
+            if has_top_level_default {
+                let bound_name_count = count_parameter_bound_names(&function.params);
+                self.activate_parameter_environment_from_scan(
+                    Some(bound_name_count),
+                    function_span,
+                )?;
+            }
+            // Class-constructor guard, QuickJS-ordered: after the parameter
+            // scope entry, before every initializer.
+            if class_constructor {
+                self.emit_instruction(Instruction::CheckCtor)?;
+                if !derived_class_constructor {
+                    self.emit_instruction(Instruction::PushThis)?;
+                    self.emit_instruction(Instruction::PushActiveFunction)?;
+                    self.emit_instruction(Instruction::CallClassInstanceInitializer)?;
+                    self.emit_instruction(Instruction::Drop)?;
+                }
+            }
+            // Interleaved per formal (legacy parse_function_decl2):
+            // registration and initializer bytecode in source order, so a
+            // default initializer observes the parameter bindings of every
+            // earlier formal.
             for parameter in &function.params.items {
                 match &parameter.pattern.kind {
                     BindingPatternKind::BindingIdentifier(identifier) => {
                         let name = self.names.intern(identifier.name.as_str());
-                        self.register_plain_identifier_parameter(name, self.oxc_span(identifier.span)?)?;
+                        self.register_plain_identifier_parameter(
+                            name,
+                            self.oxc_span(identifier.span)?,
+                        )?;
                     }
                     BindingPatternKind::AssignmentPattern(assignment) => {
-                        // Default param: register the LHS name as the slot.
-                        // The default value is emitted in Phase 2.
                         match &assignment.left.kind {
                             BindingPatternKind::BindingIdentifier(identifier) => {
+                                // Legacy parse_default_identifier_parameter:
+                                // the formal registers its argument slot and
+                                // parameter local, then the default check
+                                // emits both paths into one InitializeLocal.
                                 let name = self.names.intern(identifier.name.as_str());
-                                self.register_plain_identifier_parameter(name, self.oxc_span(identifier.span)?)?;
+                                let span = self.oxc_span(identifier.span)?;
+                                self.lower_oxc_default_identifier_parameter(
+                                    name,
+                                    span,
+                                    &assignment.right,
+                                )?;
                             }
                             _ => {
-                                // Destructuring with default: allocate anonymous slot.
-                                let anon = self.names.intern("*param*");
-                                self.register_plain_identifier_parameter(anon, self.oxc_span(parameter.pattern.span())?)?;
-                                has_pattern_params = true;
+                                // Pattern formal with a top-level default
+                                // (legacy parse_parameter_binding_pattern +
+                                // parse_parameter_binding_pattern_value).
+                                self.activate_pattern_parameter_initialization()?;
+                                let argument = self.append_pattern_parameter(
+                                    self.oxc_span(parameter.pattern.span())?,
+                                )?;
+                                self.emit_instruction(Instruction::GetArg(argument))?;
+                                let value_depth = self.current_ir().context.stack_depth;
+                                self.emit_instruction(Instruction::Dup)?;
+                                self.emit_instruction(Instruction::Undefined)?;
+                                self.emit_instruction(Instruction::StrictEq)?;
+                                let use_initializer =
+                                    self.emit_instruction(Instruction::IfTrue(u32::MAX))?;
+                                let assignment_target = self.current_ir().ops.len();
+                                let pattern_lexical =
+                                    self.current_ir().parameter_scope.is_some();
+                                self.lower_oxc_binding_pattern(
+                                    &assignment.left,
+                                    pattern_lexical,
+                                    false,
+                                )?;
+                                // The pattern assignment consumed the value.
+                                self.current_ir_mut().context.stack_depth = value_depth - 1;
+                                let done = self.emit_instruction(Instruction::Goto(u32::MAX))?;
+                                let initializer_target = self.current_ir().ops.len();
+                                self.patch_jump(use_initializer, initializer_target)?;
+                                self.current_ir_mut().context.stack_depth = value_depth;
+                                self.emit_instruction(Instruction::Drop)?;
+                                self.lower_oxc_expression(&assignment.right)?;
+                                self.emit_instruction(Instruction::Goto(
+                                    u32::try_from(assignment_target)
+                                        .map_err(|_| Error::internal("out of memory"))?,
+                                ))?;
+                                let done_target = self.current_ir().ops.len();
+                                self.patch_jump(done, done_target)?;
+                                self.current_ir_mut().context.stack_depth = value_depth - 1;
+                                self.finish_pattern_parameter_length(argument, true)?;
                             }
                         }
-                        has_pattern_params = true;
                     }
                     BindingPatternKind::ObjectPattern(_) | BindingPatternKind::ArrayPattern(_) => {
-                        // Destructuring param: allocate anonymous slot, destructure in phase 2.
-                        let anon = self.names.intern("*param*");
-                        self.register_plain_identifier_parameter(anon, self.oxc_span(parameter.pattern.span())?)?;
-                        has_pattern_params = true;
+                        if self.current_ir().parameter_scope.is_some() {
+                            // Pattern formal inside a defaulted parameter
+                            // list: destructuring runs in the parameter
+                            // scope; the finish pass migrates every leaf
+                            // into a body local.
+                            self.activate_pattern_parameter_initialization()?;
+                            let argument = self.append_pattern_parameter(
+                                self.oxc_span(parameter.pattern.span())?,
+                            )?;
+                            self.emit_instruction(Instruction::GetArg(argument))?;
+                            self.lower_oxc_binding_pattern(&parameter.pattern, true, false)?;
+                            self.finish_pattern_parameter_length(argument, false)?;
+                        } else {
+                            // No top-level default anywhere in the list:
+                            // keep the simplified oxc path (destructuring in
+                            // the authored body scope).
+                            let anon_index = self.current_ir().parameters.len();
+                            let anon = self.names.intern(&format!("*param{}*", anon_index));
+                            self.register_plain_identifier_parameter(
+                                anon,
+                                self.oxc_span(parameter.pattern.span())?,
+                            )?;
+                            let argument = u16::try_from(anon_index)
+                                .map_err(|_| Error::internal("param index overflow"))?;
+                            self.emit_instruction(Instruction::GetArg(argument))?;
+                            self.lower_oxc_binding_pattern(&parameter.pattern, false, false)?;
+                        }
                     }
                 }
             }
@@ -4366,105 +5072,45 @@ impl<'source> Parser<'source> {
                 match &rest.argument.kind {
                     BindingPatternKind::BindingIdentifier(identifier) => {
                         let name = self.names.intern(identifier.name.as_str());
-                        self.register_rest_identifier_parameter(name, self.oxc_span(rest.span)?)?;
+                        self.register_rest_identifier_parameter(
+                            name,
+                            self.oxc_span(rest.span)?,
+                        )?;
                     }
                     _ => {
                         return self.oxc_unsupported(rest.span, "destructuring rest parameters");
                     }
                 }
             }
-            // Phase 2: emit default-value checks and destructuring for parameters
-            // that need it. This happens before InitialYield in generators.
-            for (param_idx, parameter) in function.params.items.iter().enumerate() {
-                let arg_idx = u16::try_from(param_idx)
-                    .map_err(|_| Error::internal("param index overflow"))?;
-                match &parameter.pattern.kind {
-                    BindingPatternKind::BindingIdentifier(_) => {
-                        // Simple param: nothing to emit.
-                    }
-                    BindingPatternKind::AssignmentPattern(assignment) => {
-                        match &assignment.left.kind {
-                            BindingPatternKind::BindingIdentifier(_) => {
-                                // Simple default: GetArg(i), dup, check undefined on the dup,
-                                // if the arg was passed keep it, otherwise evaluate the default.
-                                // GetArg(i)
-                                // Simple default param:
-                                // GetArg(i)              → entry+1
-                                // Dup                    → entry+2
-                                // IsUndefinedOrNull       → entry+2
-                                // IfFalse(has_val)        → entry+1  (pops the dup'd bool)
-                                // Drop                   → entry+0
-                                // <default>              → entry+1
-                                // PutArg(i)              → entry+0
-                                // Goto(after)
-                                // has_val: (IfFalse target, entry+1)
-                                // PutArg(i)              → entry+0
-                                // after:
-                                let entry_depth = self.current_ir().context.stack_depth;
-                                self.emit_instruction(Instruction::GetArg(arg_idx))?;
-                                self.emit_instruction(Instruction::Dup)?;
-                                self.emit_instruction(Instruction::Undefined)?;
-                        self.emit_instruction(Instruction::StrictEq)?;
-                                let has_val = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
-                                // undefined path:
-                                self.emit_instruction(Instruction::Drop)?;
-                                self.lower_oxc_expression(&assignment.right)?;
-                                self.emit_instruction(Instruction::PutArg(arg_idx))?;
-                                let end_goto = self.emit_instruction(Instruction::Goto(u32::MAX))?;
-                                // has-value path: depth = entry+1 at this target.
-                                let has_val_target = self.current_ir().ops.len();
-                                self.patch_jump(has_val, has_val_target)?;
-                                self.current_ir_mut().context.stack_depth = entry_depth + 1;
-                                self.emit_instruction(Instruction::PutArg(arg_idx))?;
-                                let after = self.current_ir().ops.len();
-                                self.patch_jump(end_goto, after)?;
-                            }
-                            _ => {
-                                // Destructuring param with default value:
-                                // GetArg(i)              → entry+1
-                                // Dup                    → entry+2
-                                // IsUndefinedOrNull       → entry+2
-                                // IfFalse(has_val)        → entry+1
-                                // Drop                   → entry+0
-                                // <default>              → entry+1  (fall through to merge)
-                                // Goto(merge)            → (unreachable from undefined path, actually fall through)
-                                // has_val: (IfFalse target, entry+1)
-                                // merge:
-                                // lower_oxc_binding_pattern → entry+0
-                                let entry_depth = self.current_ir().context.stack_depth;
-                                self.emit_instruction(Instruction::GetArg(arg_idx))?;
-                                self.emit_instruction(Instruction::Dup)?;
-                                self.emit_instruction(Instruction::Undefined)?;
-                        self.emit_instruction(Instruction::StrictEq)?;
-                                let has_val = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
-                                // undefined path: drop slot value, push default.
-                                self.emit_instruction(Instruction::Drop)?;
-                                self.lower_oxc_expression(&assignment.right)?;
-                                // stack: entry+1 (default value) — fall through to merge
-                                let skip_has_val = self.emit_instruction(Instruction::Goto(u32::MAX))?;
-                                // has-value path:
-                                let has_val_target = self.current_ir().ops.len();
-                                self.patch_jump(has_val, has_val_target)?;
-                                self.current_ir_mut().context.stack_depth = entry_depth + 1;
-                                // merge: both paths have entry+1 on stack
-                                let merge_target = self.current_ir().ops.len();
-                                self.patch_jump(skip_has_val, merge_target)?;
-                                self.lower_oxc_binding_pattern(&assignment.left, false, false)?;
-                                // stack: entry+0
-                            }
+            // Legacy duplicate-parameter validation: strict or non-simple
+            // lists reject repeated names across every binding kind.
+            {
+                let current = self.current_ir();
+                if strict || !current.has_simple_parameter_list {
+                    for (index, parameter) in current.parameter_names.iter().enumerate() {
+                        if current.parameter_names[..index].contains(parameter) {
+                            return Err(Error::syntax(
+                                "duplicate argument names not allowed in this context",
+                                function_span,
+                            ));
                         }
-                    }
-                    BindingPatternKind::ObjectPattern(_) | BindingPatternKind::ArrayPattern(_) => {
-                        // Destructuring param: load from arg slot, then destructure.
-                        self.emit_instruction(Instruction::GetArg(arg_idx))?;
-                        self.lower_oxc_binding_pattern(&parameter.pattern, false, false)?;
                     }
                 }
             }
+            // A derived constructor resolves this/super through its own
+            // pseudo-bindings (old frontend allocated them after the whole
+            // parameter list was parsed, keeping the pre-scan's local
+            // reservation intact).
+            if derived_class_constructor {
+                self.functions[child].allocate_derived_constructor_pseudo_bindings(&mut self.names)?;
+            }
+            // Legacy finish_identifier_parameter_environment: pattern-local
+            // copies into body locals, the ParameterInitializationEnd
+            // marker, then the body scope entry.
+            self.finish_identifier_parameter_environment()?;
             if function.generator {
                 self.insert_generator_initial_yield()?;
-            }
-            self.current_ir_mut().context.in_function_body = true;
+            }            self.current_ir_mut().context.in_function_body = true;
             let body = function
                 .body
                 .as_ref()
@@ -4516,7 +5162,13 @@ impl<'source> Parser<'source> {
                 has_simple_parameter_list: true,
                 rest_parameter: None,
                 strict,
-                super_capabilities: SuperCapabilities::NONE,
+                // Arrows authenticate super through the enclosing function:
+                // they own no pseudo bindings, so both capabilities relay
+                // from the parent (QuickJS's parse_arrow_function_with_kind).
+                super_capabilities: SuperCapabilities {
+                    super_call_allowed: self.functions[parent].super_call_allowed,
+                    super_allowed: self.functions[parent].super_allowed,
+                },
             },
             &mut self.names,
         )?);
@@ -4539,9 +5191,27 @@ impl<'source> Parser<'source> {
                 self.register_rest_identifier_parameter(name, self.oxc_span(identifier.span)?)?;
             }
             self.current_ir_mut().context.in_function_body = true;
-            self.lower_oxc_statements(&arrow.body.statements, StatementCompletion::Discard)?;
-            self.emit_instruction(Instruction::Undefined)?;
-            self.emit_instruction(Instruction::Return)?;
+            if arrow.expression {
+                // Concise body: the arrow returns the expression's value.
+                // OXC wraps the authored expression in a single
+                // ExpressionStatement inside body.statements.
+                let statement = arrow
+                    .body
+                    .statements
+                    .first()
+                    .ok_or_else(|| Error::internal("expression arrow body is empty"))?;
+                let Statement::ExpressionStatement(expression) = statement else {
+                    return Err(Error::internal(
+                        "expression arrow body is not an expression statement",
+                    ));
+                };
+                self.lower_oxc_expression(&expression.expression)?;
+                self.emit_instruction(Instruction::Return)?;
+            } else {
+                self.lower_oxc_statements(&arrow.body.statements, StatementCompletion::Discard)?;
+                self.emit_instruction(Instruction::Undefined)?;
+                self.emit_instruction(Instruction::Return)?;
+            }
             self.functions[child].finish_parsing()?;
             Ok(())
         })();
@@ -4570,11 +5240,254 @@ impl<'source> Parser<'source> {
         "" // OXC doesn't use lexer tokens
     }
 
+    /// The declaration mode of the current eval root (legacy
+    /// current_eval_declaration_mode). Strict eval keeps declarations
+    /// local; indirect eval and a global-targeted caller write global
+    /// declarations; a sloppy direct eval with an external variable
+    /// object writes dynamic declarations through it.
+    pub(in crate::engine::compiler) fn current_eval_declaration_mode(
+        &self,
+    ) -> Result<crate::engine::compiler::model::bindings::EvalDeclarationMode, Error> {
+        use crate::engine::compiler::model::bindings::EvalDeclarationMode;
+        use crate::engine::code::function::metadata::EvalCallerVariableTarget;
+        use crate::engine::code::bytecode::EvalVariableSource;
+        use crate::engine::code::function::metadata::ClosureVariableKind;
+
+        let function = self.current_ir();
+        let FunctionKind::Eval(kind) = function.kind else {
+            return Err(Error::internal(
+                "eval declaration mode requested outside an eval root",
+            ));
+        };
+        if function.strict {
+            return Ok(EvalDeclarationMode::Local);
+        }
+        match kind {
+            crate::engine::code::function::metadata::EvalKind::Indirect => {
+                Ok(EvalDeclarationMode::Global)
+            }
+            crate::engine::code::function::metadata::EvalKind::Direct => {
+                match function.eval_caller_profile.variable_target {
+                    EvalCallerVariableTarget::Global => Ok(EvalDeclarationMode::Global),
+                    EvalCallerVariableTarget::ExternalBinding(index) => function
+                        .external_bindings
+                        .get(usize::from(index))
+                        .filter(|binding| {
+                            matches!(
+                                binding.kind,
+                                ClosureVariableKind::EvalVariableObject
+                                    | ClosureVariableKind::ArgEvalVariableObject
+                            ) && !binding.is_lexical
+                                && !binding.is_const
+                                && !binding.is_catch_parameter
+                        })
+                        .map(|_| {
+                            EvalDeclarationMode::Dynamic(EvalVariableSource::Closure(index))
+                        })
+                        .ok_or_else(|| {
+                            Error::internal("eval caller variable target is not authenticated")
+                        }),
+                    EvalCallerVariableTarget::StrictLocal => Err(Error::internal(
+                        "sloppy eval root retained a strict-local variable target",
+                    )),
+                }
+            }
+            crate::engine::code::function::metadata::EvalKind::None => Err(Error::internal(
+                "eval root has no eval kind",
+            )),
+        }
+    }
+
+    /// Resolve which environment a dynamic eval declaration writes
+    /// (legacy eval_dynamic_declaration_target): the first external
+    /// binding with the name before the variable object wins; the
+    /// variable object itself is the fallback target.
+    fn eval_dynamic_declaration_target(
+        &mut self,
+        name: NameId,
+        object: crate::engine::code::bytecode::EvalVariableSource,
+    ) -> Result<crate::engine::compiler::model::bindings::EvalDeclarationTarget, Error> {
+        use crate::engine::compiler::model::bindings::{
+            binding_kind_from_closure_flags, EvalDeclarationTarget,
+        };
+        use crate::engine::code::bytecode::EvalVariableSource;
+        use crate::engine::code::function::metadata::ClosureVariableKind;
+
+        let EvalVariableSource::Closure(object_index) = object else {
+            return Err(Error::internal(
+                "eval root declaration targeted a non-external variable object",
+            ));
+        };
+        let external_bindings = self.current_ir().external_bindings.clone();
+        for (index, binding) in external_bindings.iter().enumerate() {
+            let index = u16::try_from(index)
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many closure variables"))?;
+            if index == object_index {
+                if !matches!(
+                    binding.kind,
+                    ClosureVariableKind::EvalVariableObject
+                        | ClosureVariableKind::ArgEvalVariableObject
+                ) {
+                    return Err(Error::internal(
+                        "eval variable object external index changed",
+                    ));
+                }
+                return Ok(EvalDeclarationTarget::Dynamic(object));
+            }
+            if binding.name.to_utf8_lossy() != self.names.name(name) {
+                continue;
+            }
+            if binding.is_lexical
+                && !binding.is_catch_parameter
+                && self.current_ir().eval_redeclaration.is_none()
+            {
+                self.current_ir_mut().eval_redeclaration = Some(name);
+            }
+            let kind = binding_kind_from_closure_flags(
+                binding.kind,
+                binding.is_lexical,
+                binding.is_const,
+            )
+            .ok_or_else(|| Error::internal("eval caller binding flags are inconsistent"))?;
+            return Ok(EvalDeclarationTarget::External { index, kind });
+        }
+        Err(Error::internal(
+            "sloppy direct eval has no variable object external",
+        ))
+    }
+
+    /// Register an eval-root var declaration (legacy
+    /// register_eval_var_binding). Dynamic mode records the declaration;
+    /// local mode allocates a frame binding; global mode publishes a
+    /// global declaration and tracks caller lexical conflicts.
+    pub(in crate::engine::compiler) fn register_eval_var_binding(
+        &mut self,
+        name: NameId,
+        declaration_span: Span,
+        conflict_span: Span,
+    ) -> Result<(), Error> {
+        use crate::engine::compiler::model::bindings::{
+            BindingKind, BindingStorage, EvalDeclarationMode, EvalDeclarationValue,
+            IrEvalDeclaration, IrGlobalDeclaration,
+        };
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+
+        let mode = self.current_eval_declaration_mode()?;
+        let function = self.current_ir();
+        if let Some((_, binding)) =
+            function.binding_id_from_scope(function.context.current_scope, name)
+        {
+            let binding = &function.bindings[binding.0];
+            if matches!(binding.kind, BindingKind::Lexical { .. })
+                && !matches!(binding.storage, BindingStorage::External(_))
+                && !binding.is_catch_parameter
+            {
+                return Err(Error::syntax(
+                    "invalid redefinition of lexical identifier",
+                    conflict_span,
+                ));
+            }
+        }
+
+        match mode {
+            EvalDeclarationMode::Dynamic(object) => {
+                let target = self.eval_dynamic_declaration_target(name, object)?;
+                self.current_ir_mut()
+                    .eval_declarations
+                    .push(IrEvalDeclaration {
+                        name,
+                        target,
+                        value: EvalDeclarationValue::Undefined,
+                    });
+                Ok(())
+            }
+            EvalDeclarationMode::Local => {
+                let function = self.current_ir_mut();
+                let existing = function.scopes[function.var_scope.index()]
+                    .bindings
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|binding| {
+                        let binding = &function.bindings[binding.0];
+                        binding.name == name
+                            && !matches!(binding.storage, BindingStorage::External(_))
+                    });
+                if existing.is_some() {
+                    return Ok(());
+                }
+                if function.locals.len() >= MAX_LOCAL_VARIABLES {
+                    return Err(
+                        Error::new(ErrorKind::JsInternal, "too many local variables")
+                            .with_span(declaration_span),
+                    );
+                }
+                let index = u16::try_from(function.locals.len())
+                    .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?;
+                function.locals.push(name);
+                function.ir.add_binding(
+                    function.ir.var_scope,
+                    function.context.current_scope,
+                    name,
+                    BindingStorage::Local(index),
+                    BindingKind::Normal,
+                    Some(declaration_span),
+                );
+                Ok(())
+            }
+            EvalDeclarationMode::Global => {
+                let function = &mut self.functions[self.current_function];
+                function.push_global_declaration(IrGlobalDeclaration {
+                    name,
+                    is_lexical: false,
+                    is_const: false,
+                    function_constant: None,
+                    closure_index: None,
+                });
+                let caller_lexical_conflict = function
+                    .external_bindings
+                    .iter()
+                    .find(|binding| binding.name.to_utf8_lossy() == self.names.name(name))
+                    .is_some_and(|binding| binding.is_lexical && !binding.is_catch_parameter);
+                if caller_lexical_conflict && function.eval_redeclaration.is_none() {
+                    function.eval_redeclaration = Some(name);
+                }
+                let existing = function.scopes[function.var_scope.index()]
+                    .bindings
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|binding| {
+                        let binding = &function.bindings[binding.0];
+                        binding.name == name && binding.storage == BindingStorage::Global
+                    });
+                if existing.is_none() {
+                    function.ir.add_binding(
+                        function.ir.var_scope,
+                        function.context.current_scope,
+                        name,
+                        BindingStorage::Global,
+                        BindingKind::Normal,
+                        Some(declaration_span),
+                    );
+                }
+                Ok(())
+            }
+        }
+    }
+
     pub(in crate::engine::compiler) fn register_var_binding(&mut self, name: NameId, declaration_span: Span, _conflict_span: Span) -> Result<(), Error> {
         use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
         use crate::engine::compiler::model::ir::function::FunctionKind;
         use crate::engine::compiler::MAX_LOCAL_VARIABLES;
         use crate::engine::api::error::ErrorKind;
+
+        // Eval root: follow the eval declaration model (legacy
+        // register_var_binding dispatched Eval before every other kind).
+        // A sloppy direct eval never allocates an ordinary frame var.
+        if matches!(self.current_ir().kind, FunctionKind::Eval(_)) {
+            return self.register_eval_var_binding(name, declaration_span, _conflict_span);
+        }
 
         // Module root: register into the IrModule record as a module-global
         // binding (Var origin), including import collisions. Ported from the
@@ -4739,6 +5652,34 @@ impl<'source> Parser<'source> {
         let scope = function.context.current_scope;
         let scope_kind = function.scopes[scope.index()].kind;
 
+        // Parameter-environment pattern leaves route through the legacy
+        // pattern binding model (register_pattern_parameter_binding) so the
+        // finish pass can copy them into body locals.
+        if function.pattern_parameter_initialization
+            && function.parameter_scope.is_some_and(|scope| function.context.current_scope == scope)
+        {
+            return self.register_pattern_parameter_binding(name, span, span);
+        }
+
+        // Eval-body scope: a lexical conflicts with every var/function
+        // declaration the eval root has already recorded (legacy
+        // register_lexical_binding_in_scope's is_eval_body check).
+        let is_eval_body = matches!(scope_kind, ScopeKind::ProgramBody)
+            && matches!(function.kind, FunctionKind::Eval(_))
+            && scope == function.body_scope;
+        if is_eval_body
+            && (function
+                .eval_declarations
+                .iter()
+                .any(|declaration| declaration.name == name)
+                || function.first_global_declaration_of(name, false).is_some())
+        {
+            return Err(Error::syntax(
+                "invalid redefinition of lexical identifier",
+                span,
+            ));
+        }
+
         // Global script-body scope: add as Global storage with global_declaration entry
         let is_script_global = matches!(scope_kind, ScopeKind::ProgramBody)
             && matches!(function.kind, FunctionKind::Script)
@@ -4800,10 +5741,38 @@ impl<'source> Parser<'source> {
     }
 
     pub(in crate::engine::compiler) fn register_plain_identifier_parameter(&mut self, name: NameId, span: Span) -> Result<(), Error> {
+        let argument = self.append_identifier_parameter(name, span)?;
+        if self.current_ir().defined_argument_count == usize::from(argument) {
+            self.current_ir_mut().defined_argument_count += 1;
+        }
+        if self.current_ir().parameter_scope.is_some() {
+            let local = self.allocate_parameter_local(argument, span)?;
+            self.emit_instruction(Instruction::GetArg(argument))?;
+            self.emit_instruction(Instruction::InitializeLocal(local))?;
+        }
+        Ok(())
+    }
+
+    /// Add one physical argument input without deciding where authored reads
+    /// resolve. A later default may promote every source binding to the
+    /// independent parameter environment while retaining these slots as the
+    /// call-frame input ABI. (Legacy parser/parameters.rs port.)
+    pub(in crate::engine::compiler) fn append_identifier_parameter(&mut self, name: NameId, span: Span) -> Result<u16, Error> {
         use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
         use crate::engine::compiler::MAX_LOCAL_VARIABLES;
         use crate::engine::api::error::ErrorKind;
         let function = self.current_ir_mut();
+        if function.parameter_scope.is_some()
+            && function
+                .parameter_names
+                .iter()
+                .any(|parameter| parameter == &name)
+        {
+            return Err(Error::syntax(
+                "duplicate parameter names not allowed in this context",
+                span,
+            ));
+        }
         if function.parameters.len() >= MAX_LOCAL_VARIABLES {
             return Err(Error::new(ErrorKind::JsInternal, "too many arguments").with_span(span));
         }
@@ -4820,6 +5789,352 @@ impl<'source> Parser<'source> {
             BindingKind::Normal,
             None,
         );
+        Ok(index)
+    }
+
+    /// Reserve QuickJS's unnamed physical argument slot for one authored
+    /// BindingPattern. (Legacy parser/parameters.rs port.)
+    pub(in crate::engine::compiler) fn append_pattern_parameter(&mut self, span: Span) -> Result<u16, Error> {
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+        use crate::engine::api::error::ErrorKind;
+        let function = self.current_ir_mut();
+        if function.parameters.len() >= MAX_LOCAL_VARIABLES {
+            return Err(Error::new(ErrorKind::JsInternal, "too many arguments").with_span(span));
+        }
+        let index = u16::try_from(function.parameters.len())
+            .map_err(|_| Error::new(ErrorKind::JsInternal, "too many arguments"))?;
+        function.parameters.push(None);
+        function.parameter_argument_locals.push(None);
+        function.has_simple_parameter_list = false;
+        Ok(index)
+    }
+
+    /// Mark the pattern-parameter initialization phase. With a parameter
+    /// environment this only flips the flag; the var-scope branch of the
+    /// legacy parser (FunctionRoot destructuring without any top-level
+    /// default) is kept on the simplified oxc path and never reaches this.
+    pub(in crate::engine::compiler) fn activate_pattern_parameter_initialization(&mut self) -> Result<(), Error> {
+        let function = self.current_ir_mut();
+        if function.pattern_parameter_initialization {
+            return Ok(());
+        }
+        if let Some(parameter_scope) = function.parameter_scope {
+            if function.context.current_scope != parameter_scope {
+                return Err(Error::internal(
+                    "pattern parameter escaped its parameter environment",
+                ));
+            }
+            function.pattern_parameter_initialization = true;
+            return Ok(());
+        }
+        // Unreachable on the oxc path: no-default pattern lists keep the
+        // simplified body-scope destructuring.
+        Err(Error::internal(
+            "pattern parameter initialization without a parameter environment",
+        ))
+    }
+
+    /// Register one BindingPattern leaf inside the parameter environment:
+    /// a parameter-scope Lexical local plus a pattern-copy record for the
+    /// body migration at finish time. (Legacy port.)
+    pub(in crate::engine::compiler) fn register_pattern_parameter_binding(&mut self, name: NameId, declaration_span: Span, conflict_span: Span) -> Result<(), Error> {
+        use crate::engine::compiler::model::ir::function::IrParameterPatternBinding;
+        let expected_scope = self
+            .current_ir()
+            .parameter_scope
+            .unwrap_or(self.current_ir().ir.var_scope);
+        if !self.current_ir().pattern_parameter_initialization
+            || self.current_ir().context.current_scope != expected_scope
+        {
+            return Err(Error::internal(
+                "pattern parameter binding escaped its initialization phase",
+            ));
+        }
+        if self.current_ir().parameter_names.contains(&name) {
+            return Err(Error::syntax(
+                "duplicate parameter names not allowed in this context",
+                conflict_span,
+            ));
+        }
+        self.current_ir_mut().parameter_names.push(name);
+        if self.current_ir().parameter_scope.is_none() {
+            return self.register_var_binding(name, declaration_span, conflict_span);
+        }
+
+        let parameter_local = self.allocate_parameter_binding_local(name, declaration_span)?;
+        self.current_ir_mut()
+            .parameter_pattern_bindings
+            .push(IrParameterPatternBinding {
+                name,
+                parameter_local,
+                body_local: None,
+                declaration_span,
+            });
+        Ok(())
+    }
+
+    /// Allocate a parameter-scope Lexical local, honoring the pre-scan
+    /// reservation. (Legacy port.)
+    pub(in crate::engine::compiler) fn allocate_parameter_binding_local(&mut self, name: NameId, span: Span) -> Result<u16, Error> {
+        use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+        use crate::engine::api::error::ErrorKind;
+        let function = self.current_ir_mut();
+        let parameter_scope = function
+            .parameter_scope
+            .ok_or_else(|| Error::internal("parameter local has no parameter scope"))?;
+        let local = if let Some(reserved) = function.parameter_local_reservation_count {
+            let cell = function.parameter_locals.len();
+            if cell >= reserved || function.locals.get(cell).is_none() {
+                return Err(Error::internal(
+                    "parameter binding exceeded its pre-scan reservation",
+                ));
+            }
+            function.locals[cell] = name;
+            u16::try_from(cell)
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?
+        } else {
+            if function.locals.len() >= MAX_LOCAL_VARIABLES {
+                return Err(
+                    Error::new(ErrorKind::JsInternal, "too many local variables").with_span(span),
+                );
+            }
+            let local = u16::try_from(function.locals.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?;
+            function.locals.push(name);
+            local
+        };
+        function.parameter_locals.push(local);
+        function.ir.add_binding(
+            parameter_scope,
+            parameter_scope,
+            name,
+            BindingStorage::Local(local),
+            BindingKind::Lexical { is_const: false },
+            Some(span),
+        );
+        Ok(local)
+    }
+
+    /// Allocate the parameter-scope local backing one argument input.
+    /// (Legacy port.)
+    pub(in crate::engine::compiler) fn allocate_parameter_local(&mut self, argument: u16, span: Span) -> Result<u16, Error> {
+        let argument_index = usize::from(argument);
+        let name = self
+            .current_ir()
+            .parameters
+            .get(argument_index)
+            .and_then(Clone::clone)
+            .ok_or_else(|| Error::internal("parameter local referenced an unnamed argument"))?;
+        if self
+            .current_ir()
+            .parameter_argument_locals
+            .get(argument_index)
+            .is_none_or(Option::is_some)
+        {
+            return Err(Error::internal(
+                "parameter argument cell was allocated more than once",
+            ));
+        }
+        let local = self.allocate_parameter_binding_local(name, span)?;
+        self.current_ir_mut().parameter_argument_locals[argument_index] = Some(local);
+        Ok(local)
+    }
+
+    /// Create QuickJS's parentless argument scope. On the oxc path this is
+    /// reached from the whole-list pre-scan before the first formal is
+    /// lowered. (Legacy activate_parameter_environment_from_scan port.)
+    pub(in crate::engine::compiler) fn activate_parameter_environment_from_scan(&mut self, bound_name_count: Option<usize>, span: Span) -> Result<(), Error> {
+        use crate::engine::compiler::model::scope::{IrScope, ScopeId, ScopeKind};
+        use crate::engine::compiler::model::ir::{IrOp, SpannedIrOp};
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+        use crate::engine::api::error::ErrorKind;
+        if self.current_ir().parameter_scope.is_some() {
+            return Ok(());
+        }
+        let function = &mut self.functions[self.current_function];
+        if !matches!(
+            function.kind,
+            FunctionKind::Ordinary | FunctionKind::Method | FunctionKind::Arrow
+        ) || !function.parameters.is_empty()
+            || !function.parameter_names.is_empty()
+            || function.pattern_parameter_initialization
+            || function.ops.len() != 1
+            || !matches!(
+                function.ops.first(),
+                Some(SpannedIrOp {
+                    op: IrOp::EnterScope(scope),
+                    pc_site: None,
+                }) if *scope == function.body_scope
+            )
+        {
+            return Err(Error::internal(
+                "parameter environment pre-scan ran after formal parsing",
+            ));
+        }
+        if let Some(bound_name_count) = bound_name_count {
+            if !function.locals.is_empty()
+                || bound_name_count > MAX_LOCAL_VARIABLES
+                || function.parameter_local_reservation_count.is_some()
+            {
+                return Err(
+                    Error::new(ErrorKind::JsInternal, "too many local variables").with_span(span),
+                );
+            }
+            let reserved = self.names.intern("<parameter-reserved>");
+            function.locals.resize(bound_name_count, reserved);
+            function.parameter_local_reservation_count = Some(bound_name_count);
+        }
+        function.ops.clear();
+        let parameter_scope = ScopeId::new(function.scopes.len());
+        function.scopes.push(IrScope {
+            parent: None,
+            kind: ScopeKind::Parameter,
+            is_parameter_initializer: true,
+            bindings: Vec::new(),
+            bindings_by_name: Default::default(),
+        });
+        function.parameter_scope = Some(parameter_scope);
+        function.context.current_scope = parameter_scope;
+        function.ops.push(SpannedIrOp {
+            op: IrOp::EnterScope(parameter_scope),
+            pc_site: None,
+        });
+        Ok(())
+    }
+
+    /// Record the authored initializer cut of `Function.length` for one
+    /// pattern formal. (Legacy finish_pattern_parameter_length port.)
+    pub(in crate::engine::compiler) fn finish_pattern_parameter_length(&mut self, argument: u16, has_initializer: bool) -> Result<(), Error> {
+        use crate::engine::code::function::metadata::ParameterDefaultSource;
+        let function = self.current_ir_mut();
+        if has_initializer {
+            let source = if function.rest_pattern_start == Some(argument)
+                && usize::from(argument) == function.parameters.len()
+            {
+                ParameterDefaultSource::RestPattern(argument)
+            } else {
+                ParameterDefaultSource::Argument(argument)
+            };
+            function.parameter_default_sources.push(source);
+        }
+        if !has_initializer && function.defined_argument_count == usize::from(argument) {
+            function.defined_argument_count = function
+                .defined_argument_count
+                .checked_add(1)
+                .ok_or_else(|| Error::new(crate::engine::api::error::ErrorKind::JsInternal, "too many arguments"))?;
+        }
+        Ok(())
+    }
+
+    /// Create the var-scope body local each pattern parameter copies into.
+    /// (Legacy allocate_parameter_pattern_body_bindings port.)
+    pub(in crate::engine::compiler) fn allocate_parameter_pattern_body_bindings(&mut self) -> Result<Vec<(u16, u16)>, Error> {
+        use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
+        use crate::engine::compiler::MAX_LOCAL_VARIABLES;
+        use crate::engine::api::error::ErrorKind;
+        let function = self.current_ir_mut();
+        let mut copies = Vec::with_capacity(function.parameter_pattern_bindings.len());
+        for binding_index in 0..function.parameter_pattern_bindings.len() {
+            let (name, parameter_local, declaration_span) = {
+                let binding = &function.parameter_pattern_bindings[binding_index];
+                (
+                    binding.name,
+                    binding.parameter_local,
+                    binding.declaration_span,
+                )
+            };
+            if function
+                .binding_in_scope(function.ir.var_scope, name)
+                .is_some()
+            {
+                return Err(Error::internal(
+                    "parameter pattern body binding already exists",
+                ));
+            }
+            if function.locals.len() >= MAX_LOCAL_VARIABLES {
+                return Err(
+                    Error::new(ErrorKind::JsInternal, "too many local variables")
+                        .with_span(declaration_span),
+                );
+            }
+            let body_local = u16::try_from(function.locals.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many local variables"))?;
+            function.locals.push(name);
+            function.ir.add_binding(
+                function.ir.var_scope,
+                function.ir.var_scope,
+                name,
+                BindingStorage::Local(body_local),
+                BindingKind::Normal,
+                Some(declaration_span),
+            );
+            function.parameter_pattern_bindings[binding_index].body_local = Some(body_local);
+            copies.push((parameter_local, body_local));
+        }
+        Ok(copies)
+    }
+
+    /// Finish the parameter environment: pattern-local copies into body
+    /// locals, the ParameterInitializationEnd marker, then the body scope
+    /// entry. (Legacy finish_identifier_parameter_environment port; the
+    /// no-scope pattern branch stays unreachable on the oxc path.)
+    pub(in crate::engine::compiler) fn finish_identifier_parameter_environment(&mut self) -> Result<(), Error> {
+        use crate::engine::compiler::model::ir::{IrOp, SpannedIrOp};
+        if let Some(parameter_scope) = self.current_ir().parameter_scope {
+            if self.current_ir().context.current_scope != parameter_scope
+                || self.current_ir().context.stack_depth != 0
+            {
+                return Err(Error::internal(
+                    "parameter environment finished with unbalanced parser state",
+                ));
+            }
+            let copies = self.allocate_parameter_pattern_body_bindings()?;
+            for (parameter_local, body_local) in copies.into_iter().rev() {
+                self.emit_instruction(Instruction::GetLocalCheck(parameter_local))?;
+                self.emit_instruction(Instruction::PutLocal(body_local))?;
+            }
+            self.emit(IrOp::ParameterInitializationEnd)?;
+            let body_scope = self.current_ir().body_scope;
+            let function = self.current_ir_mut();
+            function.ops.push(SpannedIrOp {
+                op: IrOp::LeaveScope(parameter_scope),
+                pc_site: None,
+            });
+            function.context.current_scope = body_scope;
+            function.ops.push(SpannedIrOp {
+                op: IrOp::EnterScope(body_scope),
+                pc_site: None,
+            });
+            return Ok(());
+        }
+        Ok(())
+    }
+
+    /// Legacy parse_default_identifier_parameter: an identifier formal with
+    /// a default lives in the parameter environment; both paths share one
+    /// InitializeLocal of the chosen value into the parameter local.
+    fn lower_oxc_default_identifier_parameter(&mut self, name: NameId, span: Span, default: &Expression<'_>) -> Result<(), Error> {
+        use crate::engine::code::function::metadata::ParameterDefaultSource;
+        let argument = self.append_identifier_parameter(name, span)?;
+        self.current_ir_mut().has_simple_parameter_list = false;
+        self.current_ir_mut()
+            .parameter_default_sources
+            .push(ParameterDefaultSource::Argument(argument));
+        let local = self.allocate_parameter_local(argument, span)?;
+
+        self.emit_instruction(Instruction::GetArg(argument))?;
+        self.emit_instruction(Instruction::Dup)?;
+        self.emit_instruction(Instruction::Undefined)?;
+        self.emit_instruction(Instruction::StrictEq)?;
+        let has_value = self.emit_instruction(Instruction::IfFalse(u32::MAX))?;
+        self.emit_instruction(Instruction::Drop)?;
+        self.lower_oxc_expression(default)?;
+        self.emit_instruction(Instruction::Dup)?;
+        self.emit_instruction(Instruction::PutArg(argument))?;
+        let has_value_target = self.current_ir().ops.len();
+        self.patch_jump(has_value, has_value_target)?;
+        self.emit_instruction(Instruction::InitializeLocal(local))?;
         Ok(())
     }
 
@@ -5336,4 +6651,45 @@ fn oxc_binary_instruction(operator: BinaryOperator) -> Option<Instruction> {
         BinaryOperator::Instanceof => Instruction::InstanceOf,
         BinaryOperator::In => Instruction::In,
     })
+}
+
+
+/// BoundNames of a formal parameter list: every BindingIdentifier leaf,
+/// recursively through object/array patterns, defaults, and the rest
+/// element. The count backs the pre-scan's parameter-local reservation
+/// (legacy parenthesized_parameter_scan bound_name_count).
+fn count_parameter_bound_names(params: &FormalParameters<'_>) -> usize {
+    let mut count = 0usize;
+    for item in &params.items {
+        count_binding_pattern_names(&item.pattern, &mut count);
+    }
+    if let Some(rest) = &params.rest {
+        count_binding_pattern_names(&rest.argument, &mut count);
+    }
+    count
+}
+
+fn count_binding_pattern_names(pattern: &BindingPattern<'_>, count: &mut usize) {
+    match &pattern.kind {
+        BindingPatternKind::BindingIdentifier(_) => *count += 1,
+        BindingPatternKind::ObjectPattern(obj) => {
+            for property in &obj.properties {
+                count_binding_pattern_names(&property.value, count);
+            }
+            if let Some(rest) = &obj.rest {
+                count_binding_pattern_names(&rest.argument, count);
+            }
+        }
+        BindingPatternKind::ArrayPattern(arr) => {
+            for element in arr.elements.iter().flatten() {
+                count_binding_pattern_names(element, count);
+            }
+            if let Some(rest) = &arr.rest {
+                count_binding_pattern_names(&rest.argument, count);
+            }
+        }
+        BindingPatternKind::AssignmentPattern(assignment) => {
+            count_binding_pattern_names(&assignment.left, count);
+        }
+    }
 }

@@ -16,6 +16,8 @@ use crate::engine::compiler::model::ir::function::FunctionKind;
 use crate::engine::compiler::model::ir::function::FunctionSourceInfo;
 use crate::engine::compiler::model::ir::function::FunctionTree;
 use crate::engine::compiler::model::ir::function::SuperCapabilities;
+use crate::engine::compiler::model::ir::IrOp;
+use crate::engine::compiler::model::ir::SpannedIrOp;
 use crate::engine::compiler::module;
 use crate::engine::compiler::names::NameTable;
 use crate::engine::compiler::parser::builder::FunctionBuilder;
@@ -224,6 +226,16 @@ impl<'source> Parser<'source> {
         if let Some(lower) = direct_body {
             parser.functions[0].ops.clear();
             parser.functions[0].context.stack_depth = 0;
+            // FunctionIr::new opens the eval root body scope with its first
+            // op; the reset above must not discard it, because eval hoist
+            // installation locates that EnterScope after identifier linking.
+            if matches!(root_kind, FunctionKind::Eval(_)) {
+                let body_scope = parser.functions[0].body_scope;
+                parser.functions[0].ops.push(SpannedIrOp {
+                    op: IrOp::EnterScope(body_scope),
+                    pc_site: None,
+                });
+            }
             lower(&mut parser)?;
         } else {
             let strict =
