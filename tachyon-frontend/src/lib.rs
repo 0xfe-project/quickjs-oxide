@@ -113,6 +113,33 @@ pub fn with_ast<T>(
     })
     .parse();
     if parsed.panicked {
+        let panic_offset = parsed
+            .errors
+            .first()
+            .and_then(|error| error.labels.as_ref())
+            .and_then(|labels| labels.first())
+            .map_or(usize::MAX, |label| label.offset());
+        // QuickJS's token parser reports a module-level function
+        // redefinition at the second declaration's parameter list, before
+        // any later syntax error can hide it.
+        if goal == ParseGoal::Module {
+            if let Some(diagnostic) =
+                module_function_redefinition(filename, source, panic_offset)
+            {
+                return Err(diagnostic);
+            }
+        }
+        // A with-clause "Unexpected token" loses the whole program to the
+        // panic; the attribute position is recovered from the source text.
+        if parsed
+            .errors
+            .first()
+            .is_some_and(|error| error.message.as_ref() == "Unexpected token")
+        {
+            if let Some(diagnostic) = remap_panic_with_clause(filename, source, panic_offset) {
+                return Err(diagnostic);
+            }
+        }
         return Err(parsed.errors.first().map_or(
             Diagnostic {
                 filename: filename.to_owned(),
@@ -318,6 +345,44 @@ fn classify_oxc_error(
     if message == "Expected `(` but found `Identifier`" {
         return Some(remap_expected_paren(filename, source, error));
     }
+    // Module early errors OXC recovers from, reworded to QuickJS's
+    // diagnostics so the compiler's pinned messages survive the frontend
+    // switch.
+    if let Some(message) = message.strip_prefix("Duplicated export ") {
+        let mut diagnostic = diagnostic(filename, source, error);
+        diagnostic.message = format!("duplicate exported name {message}");
+        return Some(diagnostic);
+    }
+    if message == "Duplicated default export" {
+        let mut diagnostic = diagnostic(filename, source, error);
+        diagnostic.message = "duplicate exported name 'default'".to_owned();
+        return Some(diagnostic);
+    }
+    if message == "An export name cannot include a unicode lone surrogate" {
+        let mut diagnostic = diagnostic(filename, source, error);
+        diagnostic.message = "contains unpaired surrogate".to_owned();
+        return Some(diagnostic);
+    }
+    if message == "Keywords cannot contain escape characters" {
+        let mut diagnostic = diagnostic(filename, source, error);
+        diagnostic.message = "'await' is a reserved identifier".to_owned();
+        return Some(diagnostic);
+    }
+    if message.ends_with("has already been declared") {
+        if let Some(diagnostic) = remap_duplicate_attribute_key(filename, source, nodes, error) {
+            return Some(diagnostic);
+        }
+    }
+    if message == "Unexpected token" {
+        if let Some(diagnostic) = remap_attribute_token(filename, source, nodes, error) {
+            return Some(diagnostic);
+        }
+        let mut diagnostic = diagnostic(filename, source, error);
+        if let Some(token) = unexpected_token_text(source, &diagnostic) {
+            diagnostic.message = format!("unexpected token in expression: '{token}'");
+        }
+        return Some(diagnostic);
+    }
     Some(diagnostic(filename, source, error))
 }
 
@@ -451,6 +516,562 @@ fn function_strict(function: &oxc::ast::ast::Function<'_>) -> bool {
     })
 }
 
+
+/// The source token at a diagnostic's span start: an identifier-shaped word
+/// or one punctuation/character. Used to reword OXC's generic "Unexpected
+/// token" into QuickJS's token-specific expression diagnostic.
+fn unexpected_token_text(source: &str, diagnostic: &Diagnostic) -> Option<String> {
+    let span = diagnostic.span?;
+    let rest = source.get(span.start as usize..)?;
+    let mut token = String::new();
+    for character in rest.chars() {
+        if character.is_ascii_alphanumeric() || character == '_' || character == '$' {
+            token.push(character);
+        } else {
+            break;
+        }
+    }
+    if token.is_empty() {
+        rest.chars().next().map(|character| character.to_string())
+    } else {
+        Some(token)
+    }
+}
+
+/// Reword a recovered duplicate-binding error whose span sits inside an
+/// import/export attribute list: QuickJS reports the duplicate key against
+/// the attribute's value literal.
+fn remap_duplicate_attribute_key(
+    filename: &str,
+    source: &str,
+    nodes: &oxc::semantic::AstNodes<'_>,
+    error: &oxc::diagnostics::OxcDiagnostic,
+) -> Option<Diagnostic> {
+    use oxc::ast::ast_kind::AstKind;
+    fn decoded_key(key: &oxc::ast::ast::ImportAttributeKey<'_>) -> String {
+        match key {
+            oxc::ast::ast::ImportAttributeKey::Identifier(identifier) => {
+                identifier.name.as_str().to_owned()
+            }
+            oxc::ast::ast::ImportAttributeKey::StringLiteral(literal) => {
+                literal.value.to_string()
+            }
+        }
+    }
+    let offset = error
+        .labels
+        .as_ref()?
+        .first()?
+        .offset() as u32;
+    let attributes: Vec<&oxc::ast::ast::ImportAttribute<'_>> = nodes
+        .iter()
+        .filter_map(|node| {
+            if let AstKind::ImportAttribute(attribute) = node.kind() {
+                Some(attribute)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let original = attributes
+        .iter()
+        .find(|attribute| attribute.span.start <= offset && offset < attribute.span.end)?;
+    let value_span = attributes
+        .iter()
+        .filter(|attribute| attribute.span.start > original.span.start)
+        .find(|attribute| decoded_key(&attribute.key) == decoded_key(&original.key))
+        .map_or(original.value.span, |attribute| attribute.value.span);
+    let mut diagnostic = diagnostic(filename, source, error);
+    diagnostic.message = "duplicate with key".to_owned();
+    diagnostic.span = Some(SourceSpan {
+        start: value_span.start,
+        end: value_span.end,
+    });
+    let (line, column) = position(source, value_span.start as usize);
+    diagnostic.line = line;
+    diagnostic.column = column;
+    Some(diagnostic)
+}
+/// Reword a recovered "Unexpected token" whose span sits inside an import
+/// attribute: a bad key reports "identifier expected" at the token, a bad
+/// value reports "string expected" at the attribute's key.
+fn remap_attribute_token(
+    filename: &str,
+    source: &str,
+    nodes: &oxc::semantic::AstNodes<'_>,
+    error: &oxc::diagnostics::OxcDiagnostic,
+) -> Option<Diagnostic> {
+    use oxc::ast::ast_kind::AstKind;
+    let offset = error
+        .labels
+        .as_ref()?
+        .first()?
+        .offset() as u32;
+    let (attribute_span, key_span) = nodes.iter().find_map(|node| {
+        if let AstKind::ImportAttribute(attribute) = node.kind() {
+            let span = attribute.span;
+            (span.start <= offset && offset < span.end)
+                .then_some((attribute.span, attribute.key.span()))
+        } else {
+            None
+        }
+    })?;
+    let mut diagnostic = diagnostic(filename, source, error);
+    if offset < key_span.end {
+        diagnostic.message = "identifier expected".to_owned();
+    } else {
+        diagnostic.message = "string expected".to_owned();
+        diagnostic.span = Some(SourceSpan {
+            start: attribute_span.start,
+            end: attribute_span.end,
+        });
+        let (line, column) = position(source, attribute_span.start as usize);
+        diagnostic.line = line;
+        diagnostic.column = column;
+    }
+    Some(diagnostic)
+}
+
+
+
+/// Source-level fallback for a panicked "Unexpected token" inside a
+/// `with { ... }` import attribute clause: OXC abandons the program there, so
+/// the attribute position is recovered by scanning the clause text. A bad
+/// key reports "identifier expected" at the token; a bad value reports
+/// "string expected" at the entry's key.
+fn remap_panic_with_clause(
+    filename: &str,
+    source: &str,
+    offset: usize,
+) -> Option<Diagnostic> {
+    let bytes = source.as_bytes();
+    fn skip_terminated(
+        bytes: &[u8],
+        mut index: usize,
+        quote: u8,
+    ) -> usize {
+        index += 1;
+        while index < bytes.len() && bytes[index] != quote {
+            if bytes[index] == b'\\' {
+                index += 1;
+            }
+            index += 1;
+        }
+        (index + 1).min(bytes.len())
+    }
+    // Collect with-clause brace ranges: `with` as a standalone word, then
+    // the first `{`, then its balanced match.
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match byte {
+            b'"' | b'\'' => {
+                index = skip_terminated(bytes, index, byte);
+                continue;
+            }
+            b'`' => {
+                index = skip_terminated(bytes, index, b'`');
+                continue;
+            }
+            b'/' if index + 1 < bytes.len() && bytes[index + 1] == b'/' => {
+                index += 2;
+                while index < bytes.len() && bytes[index] != b'\n' {
+                    index += 1;
+                }
+                continue;
+            }
+            b'/' if index + 1 < bytes.len() && bytes[index + 1] == b'*' => {
+                index += 2;
+                while index + 1 < bytes.len()
+                    && !(bytes[index] == b'*' && bytes[index + 1] == b'/')
+                {
+                    index += 1;
+                }
+                index = (index + 2).min(bytes.len());
+                continue;
+            }
+            _ => {}
+        }
+        if byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$' {
+            let start = index;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_' || bytes[index] == b'$')
+            {
+                index += 1;
+            }
+            if &source[start..index] == "with" {
+                let mut cursor = index;
+                while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                    cursor += 1;
+                }
+                if cursor < bytes.len() && bytes[cursor] == b'{' {
+                    let clause_start = cursor;
+                    let mut depth = 1usize;
+                    cursor += 1;
+                    while cursor < bytes.len() && depth > 0 {
+                        match bytes[cursor] {
+                            b'"' | b'\'' => {
+                                cursor = skip_terminated(bytes, cursor, bytes[cursor]);
+                                continue;
+                            }
+                            b'`' => {
+                                cursor = skip_terminated(bytes, cursor, b'`');
+                                continue;
+                            }
+                            b'{' => depth += 1,
+                            b'}' => depth -= 1,
+                            _ => {}
+                        }
+                        cursor += 1;
+                    }
+                    if clause_start <= offset && offset < cursor {
+                        return remap_with_clause_entry(
+                            filename,
+                            source,
+                            clause_start,
+                            cursor.min(bytes.len()),
+                            offset,
+                        );
+                    }
+                }
+            }
+            continue;
+        }
+        index += 1;
+    }
+    None
+}
+
+/// One entry of a with-clause: `key: value`. The offset's position relative
+/// to the entry's top-level colon decides which QuickJS diagnostic applies.
+fn remap_with_clause_entry(
+    filename: &str,
+    source: &str,
+    clause_start: usize,
+    clause_end: usize,
+    offset: usize,
+) -> Option<Diagnostic> {
+    let bytes = source.as_bytes();
+    let mut entry_start = clause_start + 1;
+    while entry_start < clause_end && bytes[entry_start].is_ascii_whitespace() {
+        entry_start += 1;
+    }
+    let mut entry_end = clause_end.saturating_sub(1);
+    while entry_end > entry_start && bytes[entry_end - 1].is_ascii_whitespace() {
+        entry_end -= 1;
+    }
+    // Walk the entries, tracking the current one and its top-level colon.
+    let mut index = entry_start;
+    let mut current_start = entry_start;
+    let mut current_colon: Option<usize> = None;
+    let mut depth = 0usize;
+    while index <= entry_end {
+        if index == entry_end {
+            return classify_with_clause_entry(
+                filename,
+                source,
+                current_start,
+                current_colon,
+                offset,
+            );
+        }
+        match bytes[index] {
+            b'"' | b'\'' => {
+                let mut cursor = index + 1;
+                while cursor < bytes.len() && bytes[cursor] != bytes[index] {
+                    if bytes[cursor] == b'\\' {
+                        cursor += 1;
+                    }
+                    cursor += 1;
+                }
+                index = (cursor + 1).min(bytes.len());
+                continue;
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 => {
+                if current_colon.is_none() {
+                    current_colon = Some(index);
+                }
+            }
+            b',' if depth == 0 => {
+                let mut next_start = index + 1;
+                while next_start < bytes.len() && bytes[next_start].is_ascii_whitespace() {
+                    next_start += 1;
+                }
+                if offset <= index {
+                    return classify_with_clause_entry(
+                        filename,
+                        source,
+                        current_start,
+                        current_colon,
+                        offset,
+                    );
+                }
+                current_start = next_start;
+                current_colon = None;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    classify_with_clause_entry(
+        filename,
+        source,
+        current_start,
+        current_colon,
+        offset,
+    )
+}
+
+fn classify_with_clause_entry(
+    filename: &str,
+    source: &str,
+    entry_start: usize,
+    colon: Option<usize>,
+    offset: usize,
+) -> Option<Diagnostic> {
+    let (line, column) = position(source, offset);
+    let mut diagnostic = Diagnostic {
+        filename: filename.to_owned(),
+        message: String::new(),
+        span: Some(SourceSpan {
+            start: offset as u32,
+            end: (offset + 1) as u32,
+        }),
+        line,
+        column,
+    };
+    match colon {
+        Some(colon) if offset > colon => {
+            diagnostic.message = "string expected".to_owned();
+            diagnostic.span = Some(SourceSpan {
+                start: entry_start as u32,
+                end: (entry_start + 1) as u32,
+            });
+            let (line, column) = position(source, entry_start);
+            diagnostic.line = line;
+            diagnostic.column = column;
+        }
+        _ => {
+            diagnostic.message = "identifier expected".to_owned();
+        }
+    }
+    Some(diagnostic)
+}
+
+/// Scan module source for a repeated top-level function declaration whose
+/// second parameter list begins at or before `stop_offset`. QuickJS reports
+/// this redefinition while reading the second declaration's header, so it
+/// precedes any later syntax error. The span points at the `(`, matching the
+/// token parser's diagnostic position.
+fn module_function_redefinition(
+    filename: &str,
+    source: &str,
+    stop_offset: usize,
+) -> Option<Diagnostic> {
+    fn is_word(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
+    }
+    fn skip_word(bytes: &[u8], mut index: usize) -> usize {
+        while index < bytes.len() && is_word(bytes[index]) {
+            index += 1;
+        }
+        index
+    }
+    let bytes = source.as_bytes();
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    let mut index = 0usize;
+    let mut depth = 0usize;
+    let mut statement_start = true;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match byte {
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                index += 1;
+                continue;
+            }
+            b'/' if index + 1 < bytes.len() && bytes[index + 1] == b'/' => {
+                index += 2;
+                while index < bytes.len() && bytes[index] != b'\n' {
+                    index += 1;
+                }
+                continue;
+            }
+            b'/' if index + 1 < bytes.len() && bytes[index + 1] == b'*' => {
+                index += 2;
+                while index + 1 < bytes.len()
+                    && !(bytes[index] == b'*' && bytes[index + 1] == b'/')
+                {
+                    index += 1;
+                }
+                index = (index + 2).min(bytes.len());
+                continue;
+            }
+            b'"' | b'\'' => {
+                let quote = byte;
+                index += 1;
+                while index < bytes.len() && bytes[index] != quote {
+                    if bytes[index] == b'\\' {
+                        index += 1;
+                    }
+                    index += 1;
+                }
+                index += 1;
+                statement_start = false;
+                continue;
+            }
+            b'`' => {
+                index += 1;
+                while index < bytes.len() && bytes[index] != b'`' {
+                    if bytes[index] == b'\\' {
+                        index += 1;
+                    }
+                    index += 1;
+                }
+                index += 1;
+                statement_start = false;
+                continue;
+            }
+            b'(' | b'[' => {
+                depth += 1;
+            }
+            b')' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            b'{' => {
+                if depth == 0 {
+                    statement_start = true;
+                    index += 1;
+                    continue;
+                }
+                depth += 1;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    statement_start = true;
+                    index += 1;
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        if depth > 0 || !statement_start || !is_word(byte) {
+            if byte == b';' && depth == 0 {
+                statement_start = true;
+            } else {
+                statement_start = false;
+            }
+            index = if is_word(byte) {
+                skip_word(bytes, index)
+            } else {
+                index + 1
+            };
+            continue;
+        }
+        // At a statement start: `function` or `async` possibly beginning a
+        // top-level function declaration.
+        let word_end = skip_word(bytes, index);
+        let word = &source[index..word_end];
+        let mut next = word_end;
+        if word == "async" {
+            let mut peek = next;
+            while peek < bytes.len() && bytes[peek].is_ascii_whitespace() {
+                peek += 1;
+            }
+            let peek_end = skip_word(bytes, peek);
+            if peek >= bytes.len() || &source[peek..peek_end] != "function" {
+                statement_start = false;
+                index = next;
+                continue;
+            }
+            next = peek_end;
+            skip_star(&mut next, bytes);
+        } else if word != "function" {
+            statement_start = false;
+            index = next;
+            continue;
+        } else {
+            skip_star(&mut next, bytes);
+        }
+        // Read the declared name after optional whitespace and comments.
+        let mut cursor = next;
+        while cursor < bytes.len() {
+            match bytes[cursor] {
+                b' ' | b'\t' | b'\r' | b'\n' => cursor += 1,
+                b'/' if cursor + 1 < bytes.len() && bytes[cursor + 1] == b'/' => {
+                    cursor += 2;
+                    while cursor < bytes.len() && bytes[cursor] != b'\n' {
+                        cursor += 1;
+                    }
+                }
+                b'/' if cursor + 1 < bytes.len() && bytes[cursor + 1] == b'*' => {
+                    cursor += 2;
+                    while cursor + 1 < bytes.len()
+                        && !(bytes[cursor] == b'*' && bytes[cursor + 1] == b'/')
+                    {
+                        cursor += 1;
+                    }
+                    cursor = (cursor + 2).min(bytes.len());
+                }
+                _ => break,
+            }
+        }
+        let name_end = skip_word(bytes, cursor);
+        if name_end == cursor {
+            // Anonymous function expression used as a statement.
+            index = cursor;
+            statement_start = false;
+            continue;
+        }
+        let name = source[cursor..name_end].to_owned();
+        let mut paren = name_end;
+        while paren < bytes.len() && bytes[paren].is_ascii_whitespace() {
+            paren += 1;
+        }
+        // Without a parameter list (truncated source) QuickJS still reported
+        // the redefinition while reading the declaration header, so the
+        // report position falls back to the end of the name.
+        let has_paren = paren < bytes.len() && bytes[paren] == b'(';
+        if !has_paren {
+            paren = name_end;
+        }
+        if seen.iter().any(|(seen_name, _)| *seen_name == name) {
+            if paren <= stop_offset {
+                let span = SourceSpan {
+                    start: paren as u32,
+                    end: (paren + 1) as u32,
+                };
+                let (line, column) = position(source, paren);
+                return Some(Diagnostic {
+                    filename: filename.to_owned(),
+                    message: "invalid redefinition of global identifier in module code"
+                        .to_owned(),
+                    span: Some(span),
+                    line,
+                    column,
+                });
+            }
+        } else {
+            seen.push((name, paren));
+        }
+        statement_start = false;
+        index = paren;
+    }
+    None
+}
+
+fn skip_star(index: &mut usize, bytes: &[u8]) {
+    let mut cursor = *index;
+    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    if cursor < bytes.len() && bytes[cursor] == b'*' {
+        *index = cursor + 1;
+    }
+}
+
 /// `*async` followed by another identifier names a generator method `async`
 /// and then a property name QuickJS rejects as its own early error.
 fn remap_expected_paren(
@@ -471,6 +1092,12 @@ fn remap_expected_paren(
     let mut diagnostic = diagnostic(filename, source, error);
     if generator_async_name {
         diagnostic.message = "invalid property name".to_owned();
+    } else if error.message.as_ref() == "Unexpected token" {
+        if let Some(token) = unexpected_token_text(source, &diagnostic) {
+            diagnostic.message = format!("unexpected token in expression: '{token}'");
+        }
+    } else if error.message.as_ref() == "Keywords cannot contain escape characters" {
+        diagnostic.message = "'await' is a reserved identifier".to_owned();
     }
     diagnostic
 }

@@ -11,9 +11,17 @@ use crate::engine::compiler::lexer::Span;
 use crate::engine::compiler::model::ir::function::{
     FunctionIrOptions, FunctionKind, FunctionSourceInfo, ParentLink, SuperCapabilities,
 };
-use crate::engine::compiler::model::ir::{IdentifierAccess, IrConstant, IrOp};
+use crate::engine::compiler::model::ir::{CallArguments, IdentifierAccess, IrConstant, IrOp};
 use crate::engine::compiler::parser::builder::FunctionBuilder;
-use crate::engine::compiler::parser::context::{BreakControlKind, Parser, StatementCompletion};
+use crate::engine::compiler::parser::context::{
+    BreakControlKind, ModuleDeclarationExport, Parser, StatementCompletion,
+};
+use crate::engine::compiler::module;
+use crate::engine::code::module::{
+    MODULE_DEFAULT_BINDING_NAME, ModuleExportTarget, ModuleImportAttribute,
+    ModuleImportAttributes, ModuleImportName, ModuleRequest, ModuleRequestIndex, ModuleStarExport,
+};
+use crate::engine::compiler::model::bindings::{BindingKind, BindingStorage};
 use crate::engine::value::{JsString, PrimitiveValue as Value};
 use crate::engine::compiler::names::NameId;
 use crate::source::{QuickJsSourceLocator, SourceLocation, SourceOffset, SourceSpan};
@@ -45,6 +53,8 @@ impl Default for OxcClassFunctionRole {
 struct OxcClassElementState {
     instance_initializer: Option<usize>,
     static_initializer: Option<usize>,
+    instance_computed_count: usize,
+    static_computed_count: usize,
 }
 
 impl<'source> Parser<'source> {
@@ -59,8 +69,16 @@ impl<'source> Parser<'source> {
                 .any(|directive| directive.directive.as_str() == "use strict");
         self.functions[0].strict = strict;
         self.current_ir_mut().context.in_function_body = true;
+        // Script and eval roots track the completion value through the
+        // reserved cell; module roots (and any root without that cell) drop
+        // expression values, matching QuickJS's module evaluation.
+        let completion = if self.current_ir().eval_ret_local.is_some() {
+            StatementCompletion::Eval
+        } else {
+            StatementCompletion::Discard
+        };
         for statement in &program.body {
-            self.lower_oxc_statement(statement, StatementCompletion::Eval)?;
+            self.lower_oxc_statement(statement, completion)?;
         }
         if self.current_ir().eval_ret_local.is_some() {
             self.emit_instruction(Instruction::GetLocal(
@@ -268,22 +286,692 @@ impl<'source> Parser<'source> {
                 self.lower_oxc_labelled(statement, completion)
             }
             Statement::WithStatement(statement) => {
+                if self.current_ir().strict {
+                    return Err(Error::syntax(
+                        "strict mode code cannot include a with statement",
+                        self.oxc_span(statement.span)?,
+                    ));
+                }
                 self.oxc_unsupported(statement.span(), "with statements")
             }
             Statement::ImportDeclaration(declaration) => {
-                self.oxc_unsupported(declaration.span(), "imports")
+                self.lower_oxc_import_declaration(declaration)
             }
             Statement::ExportNamedDeclaration(declaration) => {
-                self.oxc_unsupported(declaration.span(), "named exports")
+                self.lower_oxc_export_named_declaration(declaration)
             }
             Statement::ExportDefaultDeclaration(declaration) => {
-                self.oxc_unsupported(declaration.span(), "default exports")
+                self.lower_oxc_export_default_declaration(declaration)
             }
             Statement::ExportAllDeclaration(declaration) => {
-                self.oxc_unsupported(declaration.span(), "export-all declarations")
+                self.lower_oxc_export_all_declaration(declaration)
             }
             _ => self.oxc_unsupported(statement.span(), "this statement"),
         }
+    }
+
+    /// `import.meta`: the hidden module cell read. OXC produces
+    /// MetaProperty nodes only for `import.meta`.
+    fn lower_oxc_import_meta(&mut self, meta: &MetaProperty<'_>) -> Result<(), Error> {
+        let span = self.oxc_span(meta.span)?;
+        // import.meta resolves the module cell from any nesting depth, so the
+        // guard tracks the compiled module, not the current function kind.
+        if self.module.is_none() {
+            return Err(Error::syntax(
+                "import.meta is only valid in module code",
+                span,
+            ));
+        }
+        self.ensure_module_import_meta_binding()?;
+        let scope = self.current_ir().context.current_scope;
+        let span = self.current_ir_mut().operands.add_span(span)?;
+        self.emit(IrOp::ImportMeta { span, scope })?;
+        Ok(())
+    }
+
+    /// Module-body lexical registration, ported from the legacy
+    /// `register_lexical_binding_in_scope` module branch: a declaration
+    /// merges into an existing module binding only when that binding is a
+    /// pure import cell (a module import followed by a declaration of the
+    /// same name is a recorded collision, initialized by the link prelude).
+    fn register_module_lexical_binding(
+        &mut self,
+        name: NameId,
+        span: Span,
+        is_const: bool,
+    ) -> Result<(), Error> {
+        if let Some(module_binding) = self
+            .module
+            .as_ref()
+            .and_then(|module| module.binding_id(name))
+        {
+            let record = self
+                .module
+                .as_ref()
+                .and_then(|module| module.binding(module_binding).ok())
+                .ok_or_else(|| Error::internal("module lexical binding record is missing"))?;
+            if record.declaration.is_some() || record.import.is_none() {
+                return Err(Error::syntax(
+                    "invalid redefinition of lexical identifier",
+                    span,
+                ));
+            }
+            let scope = self.current_ir().context.current_scope;
+            let existing = self
+                .current_ir()
+                .binding_id_in_scope(scope, name)
+                .ok_or_else(|| {
+                    Error::internal("module import has no body-scope binding record")
+                })?;
+            if self.current_ir().bindings[existing.0].storage
+                != BindingStorage::Module(module_binding)
+            {
+                return Err(Error::internal(
+                    "module lexical collision resolved to different storage",
+                ));
+            }
+            let binding = self
+                .current_ir_mut()
+                .bindings
+                .get_mut(existing.0)
+                .ok_or_else(|| Error::internal("module lexical binding moved"))?;
+            binding.declaration_scope = scope;
+            binding.declaration_span = Some(span);
+            self.add_module_binding(
+                name,
+                module::ModuleDeclarationOrigin::Lexical { is_const },
+            )?;
+            self.export_module_declaration(name, module_binding, span)?;
+            return Ok(());
+        }
+        let module_binding =
+            self.add_module_binding(name, module::ModuleDeclarationOrigin::Lexical { is_const })?;
+        let function = self.current_ir_mut();
+        let scope = function.context.current_scope;
+        function.ir.add_binding(
+            scope,
+            scope,
+            name,
+            BindingStorage::Module(module_binding),
+            BindingKind::Lexical { is_const },
+            Some(span),
+        );
+        self.export_module_declaration(name, module_binding, span)?;
+        Ok(())
+    }
+
+    // === OXC module declaration lowering ===
+    //
+    // These functions drive the IrModule record restored in
+    // `compiler::module`. The token parser's parse_module_* paths are their
+    // semantic reference; spans come from OXC nodes instead of the lexer's
+    // current-token positions.
+
+    /// `import ...` / `import {...} from ...` declarations.
+    fn lower_oxc_import_declaration(
+        &mut self,
+        declaration: &ImportDeclaration<'_>,
+    ) -> Result<(), Error> {
+        if declaration.phase.is_some() {
+            return self.oxc_unsupported(declaration.span, "import phase specifiers");
+        }
+        if declaration.import_kind == ImportOrExportKind::Type {
+            return self.oxc_unsupported(declaration.span, "type-only imports");
+        }
+        let request = self.add_oxc_module_request(
+            &declaration.source,
+            declaration.with_clause.as_deref(),
+        )?;
+        let mut imports: Vec<(module::ModuleBindingId, ModuleImportName)> = Vec::new();
+        if let Some(specifiers) = &declaration.specifiers {
+            for specifier in specifiers {
+                match specifier {
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => {
+                        let (name, span, diagnostic_span) =
+                            self.oxc_module_local_binding_parts(&specifier.local)?;
+                        let binding =
+                            self.register_module_import_binding(name, span, diagnostic_span, false)?;
+                        imports.push((binding, ModuleImportName::Name(JsString::from_static("default"))));
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => {
+                        let (name, span, diagnostic_span) =
+                            self.oxc_module_local_binding_parts(&specifier.local)?;
+                        let binding =
+                            self.register_module_import_binding(name, span, diagnostic_span, true)?;
+                        imports.push((binding, ModuleImportName::Namespace));
+                    }
+                    ImportDeclarationSpecifier::ImportSpecifier(specifier) => {
+                        let import_name = self.oxc_module_exported_name(&specifier.imported)?;
+                        let (name, span, diagnostic_span) =
+                            self.oxc_module_local_binding_parts(&specifier.local)?;
+                        let binding =
+                            self.register_module_import_binding(name, span, diagnostic_span, false)?;
+                        imports.push((binding, ModuleImportName::Name(import_name)));
+                    }
+                }
+            }
+        }
+        let module = self.module_ir_mut()?;
+        module.imports.extend(
+            imports
+                .into_iter()
+                .map(|(binding, import_name)| module::IrModuleImport {
+                    request,
+                    import_name,
+                    binding,
+                }),
+        );
+        Ok(())
+    }
+
+    /// `export` with a declaration, a clause, or a re-export clause.
+    fn lower_oxc_export_named_declaration(
+        &mut self,
+        declaration: &ExportNamedDeclaration<'_>,
+    ) -> Result<(), Error> {
+        if declaration.export_kind == ImportOrExportKind::Type {
+            return self.oxc_unsupported(declaration.span, "type-only exports");
+        }
+        if let Some(exported) = &declaration.declaration {
+            return match exported {
+                Declaration::VariableDeclaration(variable) => {
+                    self.with_oxc_module_declaration_export(
+                        ModuleDeclarationExport::Named,
+                        |parser| parser.lower_oxc_variable_declaration(variable),
+                    )
+                }
+                Declaration::FunctionDeclaration(function) => self
+                    .lower_oxc_module_function_declaration(
+                        function,
+                        ModuleDeclarationExport::Named,
+                    ),
+                Declaration::ClassDeclaration(class) => self
+                    .with_oxc_module_declaration_export(
+                        ModuleDeclarationExport::Named,
+                        |parser| parser.lower_oxc_class(class, false),
+                    ),
+                _ => self.oxc_unsupported(exported.span(), "this exported declaration"),
+            };
+        }
+        match &declaration.source {
+            Some(source) => {
+                let request = self.add_oxc_module_request(source, declaration.with_clause.as_deref())?;
+                for specifier in &declaration.specifiers {
+                    // With a `from` clause the local position names the
+                    // imported binding: an IdentifierName (including
+                    // keywords such as `default`) or a string literal.
+                    let import_name = self.oxc_module_exported_name(&specifier.local)?;
+                    let export_name = self.oxc_module_exported_name(&specifier.exported)?;
+                    let span = self.oxc_span(specifier.span)?;
+                    self.module_ir_mut()?.add_indirect_export(
+                        export_name,
+                        ModuleExportTarget::Indirect {
+                            request,
+                            import_name: ModuleImportName::Name(import_name),
+                        },
+                        span,
+                    )?;
+                }
+            }
+            None => {
+                for specifier in &declaration.specifiers {
+                    // Without a `from` clause the local position is a real
+                    // identifier reference in the current module.
+                    let local_name = match &specifier.local {
+                        ModuleExportName::IdentifierName(identifier) => {
+                            self.names.intern(identifier.name.as_str())
+                        }
+                        ModuleExportName::IdentifierReference(identifier) => {
+                            self.names.intern(identifier.name.as_str())
+                        }
+                        ModuleExportName::StringLiteral(_) => {
+                            return Err(Error::syntax(
+                                "identifier expected",
+                                self.oxc_span(specifier.local.span())?,
+                            ));
+                        }
+                    };
+                    let export_name = self.oxc_module_exported_name(&specifier.exported)?;
+                    let span = self.oxc_span(specifier.span)?;
+                    self.module_ir_mut()?
+                        .add_local_export(local_name, export_name, span)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `export default ...`: function/class declaration or expression form.
+    fn lower_oxc_export_default_declaration(
+        &mut self,
+        declaration: &ExportDefaultDeclaration<'_>,
+    ) -> Result<(), Error> {
+        let export_span = self.oxc_span(declaration.span)?;
+        let declaration_span = self.oxc_span(declaration.declaration.span())?;
+        match &declaration.declaration {
+            ExportDefaultDeclarationKind::FunctionDeclaration(function) => self
+                .lower_oxc_module_function_declaration(function, ModuleDeclarationExport::Default),
+            ExportDefaultDeclarationKind::ClassDeclaration(class) => {
+                self.lower_oxc_default_class_declaration(class, export_span, declaration_span)
+            }
+            _ => {
+                let Some(expression) = declaration.declaration.as_expression() else {
+                    return self.oxc_unsupported(
+                        declaration.declaration.span(),
+                        "this default export",
+                    );
+                };
+                self.lower_oxc_expression(expression)?;
+                if oxc_is_anonymous_function_definition(expression) {
+                    let name = self.add_constant(IrConstant::Primitive(Value::String(
+                        JsString::from_static("default"),
+                    )))?;
+                    self.emit_instruction_at(
+                        Instruction::SetName(name),
+                        self.oxc_offset(expression.span().start)?,
+                    )?;
+                }
+                let default_name = self.pseudo_name(MODULE_DEFAULT_BINDING_NAME);
+                let binding = if let Some(binding) = self.module_ir_mut()?.binding_id(default_name)
+                {
+                    binding
+                } else {
+                    self.register_lexical_binding(
+                        default_name,
+                        declaration_span,
+                        declaration_span,
+                        false,
+                        false,
+                    )?;
+                    self.module_ir_mut()?.binding_id(default_name).ok_or_else(|| {
+                        Error::internal("default module binding was not registered")
+                    })?
+                };
+                self.emit_identifier(default_name, declaration_span, IdentifierAccess::Initialize)?;
+                let actual_name = self.module_ir_mut()?.binding(binding)?.name;
+                self.module_ir_mut()?.add_local_export(
+                    actual_name,
+                    JsString::from_static("default"),
+                    export_span,
+                )
+            }
+        }
+    }
+
+    /// `export * from ...` / `export * as name from ...`.
+    fn lower_oxc_export_all_declaration(
+        &mut self,
+        declaration: &ExportAllDeclaration<'_>,
+    ) -> Result<(), Error> {
+        let request = self.add_oxc_module_request(
+            &declaration.source,
+            declaration.with_clause.as_deref(),
+        )?;
+        match &declaration.exported {
+            Some(exported) => {
+                // Pinned QuickJS 2026-06-04 accepts IdentifierName here,
+                // including keywords, but deliberately does not accept a
+                // StringLiteral.
+                let ModuleExportName::IdentifierName(identifier) = exported else {
+                    return Err(Error::syntax(
+                        "identifier expected",
+                        self.oxc_span(exported.span())?,
+                    ));
+                };
+                let export_name = JsString::try_from_utf8(identifier.name.as_str())?;
+                let span = self.oxc_span(identifier.span)?;
+                self.module_ir_mut()?.add_indirect_export(
+                    export_name,
+                    ModuleExportTarget::Indirect {
+                        request,
+                        import_name: ModuleImportName::Namespace,
+                    },
+                    span,
+                )
+            }
+            None => {
+                self.module_ir_mut()?
+                    .star_exports
+                    .push(ModuleStarExport { request });
+                Ok(())
+            }
+        }
+    }
+
+    /// Shared request registration for every module declaration: decodes the
+    /// source string with the QuickJS string lexer (escapes and lone
+    /// surrogate carriers included) and validates the `with` clause.
+    fn add_oxc_module_request(
+        &mut self,
+        source: &StringLiteral<'_>,
+        with_clause: Option<&WithClause<'_>>,
+    ) -> Result<ModuleRequestIndex, Error> {
+        let specifier = self.decode_oxc_string_literal(source.span)?;
+        let attributes = match with_clause {
+            None => ModuleImportAttributes::Absent,
+            Some(clause) => {
+                let mut attributes = Vec::new();
+                for attribute in &clause.with_entries {
+                    let key = match &attribute.key {
+                        ImportAttributeKey::Identifier(identifier) => {
+                            JsString::try_from_utf8(identifier.name.as_str())?
+                        }
+                        ImportAttributeKey::StringLiteral(literal) => {
+                            self.decode_oxc_string_literal(literal.span)?
+                        }
+                    };
+                    let value = self.decode_oxc_string_literal(attribute.value.span)?;
+                    // QuickJS checks for the duplicate while the value token
+                    // is current, after proving that it is a StringLiteral.
+                    if attributes
+                        .iter()
+                        .any(|attribute: &ModuleImportAttribute| attribute.key == key)
+                    {
+                        let span = self.oxc_span(attribute.value.span)?;
+                        return Err(Error::syntax("duplicate with key", span));
+                    }
+                    attributes.push(ModuleImportAttribute { key, value });
+                }
+                ModuleImportAttributes::Present(attributes.into_boxed_slice())
+            }
+        };
+        let index = {
+            let module = self.module_ir_mut()?;
+            let index = u32::try_from(module.requested_modules.len())
+                .map_err(|_| Error::new(ErrorKind::JsInternal, "too many requested modules"))?;
+            module.requested_modules.push(ModuleRequest {
+                specifier,
+                attributes,
+            });
+            ModuleRequestIndex(index)
+        };
+        Ok(index)
+    }
+
+    /// Local binding identifier of an import specifier. The diagnostic span
+    /// reproduces QuickJS `add_import`'s current-token position, which the
+    /// token parser observed only after advancing past the identifier.
+    fn oxc_module_local_binding_parts(
+        &mut self,
+        identifier: &BindingIdentifier<'_>,
+    ) -> Result<(NameId, Span, Span), Error> {
+        let name = self.names.intern(identifier.name.as_str());
+        let span = self.oxc_span(identifier.span)?;
+        let diagnostic_span = self.next_significant_token_span(span)?;
+        Ok((name, span, diagnostic_span))
+    }
+
+    /// Exported/imported name position: IdentifierName verbatim, or a string
+    /// literal decoded with the QuickJS lexer and rejected on unpaired
+    /// surrogates.
+    fn oxc_module_exported_name(
+        &mut self,
+        name: &ModuleExportName<'_>,
+    ) -> Result<JsString, Error> {
+        match name {
+            ModuleExportName::IdentifierName(identifier) => {
+                Ok(JsString::try_from_utf8(identifier.name.as_str())?)
+            }
+            // IdentifierReference only appears at a local no-from clause
+            // position; treat it as its plain name for the from-clause path,
+            // where the grammar never produces it.
+            ModuleExportName::IdentifierReference(identifier) => {
+                Ok(JsString::try_from_utf8(identifier.name.as_str())?)
+            }
+            ModuleExportName::StringLiteral(literal) => {
+                let span = self.oxc_span(literal.span)?;
+                let decoded = self.decode_oxc_string_literal(literal.span)?;
+                let units: Vec<u16> = decoded.utf16_units().collect();
+                if String::from_utf16(&units).is_err() {
+                    return Err(Error::syntax("contains unpaired surrogate", span));
+                }
+                Ok(JsString::try_from_utf16_slice(&units)?)
+            }
+        }
+    }
+
+    /// QuickJS diagnoses several module early errors from the token that
+    /// follows the identifier (`invalid import binding`, module function
+    /// redefinition headers). Reproduce that position by scanning the source
+    /// forward past whitespace and comments.
+    fn next_significant_token_span(&self, after: Span) -> Result<Span, Error> {
+        let source = self.lexer.source();
+        let mut offset = after.end.byte_offset;
+        while offset < source.len() {
+            let rest = &source[offset..];
+            if let Some(character) = rest.chars().next() {
+                if character.is_whitespace() {
+                    offset += character.len_utf8();
+                    continue;
+                }
+            }
+            if rest.starts_with("//") {
+                offset = rest
+                    .find('\n')
+                    .map(|index| offset + index + 1)
+                    .unwrap_or(source.len());
+                continue;
+            }
+            if rest.starts_with("/*") {
+                offset += 2;
+                offset = source[offset..]
+                    .find("*/")
+                    .map(|index| offset + index + 2)
+                    .unwrap_or(source.len());
+                continue;
+            }
+            break;
+        }
+        let point = QuickJsSourceLocator::new(source)
+            .locate_byte_offset(offset)
+            .map_err(|error| Error::internal(error.to_string()))?;
+        let location = SourceLocation::new(offset, point.line + 1, point.column + 1);
+        Ok(SourceSpan::new(location, location))
+    }
+
+    /// Decode a committed OXC string literal through the QuickJS lexer so
+    /// escape sequences and lone-surrogate carriers match the token parser.
+    fn decode_oxc_string_literal(
+        &self,
+        span: tachyon_frontend::oxc::span::Span,
+    ) -> Result<JsString, Error> {
+        let source = self.lexer.source();
+        let point = QuickJsSourceLocator::new(source)
+            .locate_byte_offset(span.start as usize)
+            .map_err(|error| Error::internal(error.to_string()))?;
+        let position = SourceLocation::new(span.start as usize, point.line + 1, point.column + 1);
+        let decoded = self
+            .lexer
+            .decode_string_literal(position)
+            .map_err(|error| {
+                let span = self.oxc_span(span).unwrap_or_default();
+                Error::new(ErrorKind::Syntax, error.to_string()).with_span(span)
+            })?;
+        JsString::try_from_utf16_slice(&decoded.utf16)
+            .map_err(|error| Error::internal(error.to_string()))
+    }
+
+    /// Module-level `function` declaration lowering, shared by the plain
+    /// statement path and both export forms. Ported from the legacy
+    /// `parse_module_function_declaration`: the declaration publishes a
+    /// link-time initializer instead of body bytecode.
+    fn lower_oxc_module_function_declaration(
+        &mut self,
+        function: &Function<'_>,
+        export: ModuleDeclarationExport,
+    ) -> Result<(), Error> {
+        if !matches!(self.current_ir().kind, FunctionKind::Module) {
+            return Err(Error::internal(
+                "module function declaration escaped the module root",
+            ));
+        }
+        let source_name = function
+            .id
+            .as_ref()
+            .map(|identifier| -> Result<(NameId, Span), Error> {
+                Ok((
+                    self.names.intern(identifier.name.as_str()),
+                    self.oxc_span(identifier.span)?,
+                ))
+            })
+            .transpose()?;
+        let (name, declaration_span) = match source_name {
+            Some((name, span)) => (name, span),
+            None => (
+                self.pseudo_name(MODULE_DEFAULT_BINDING_NAME),
+                self.oxc_span(function.span)?,
+            ),
+        };
+        // Module code is strict: a `yield`-named function declaration is
+        // rejected the same way as in strict script code.
+        if function.id.as_ref().is_some_and(|id| id.name.as_str() == "yield") {
+            return Err(Error::syntax("function name expected", declaration_span));
+        }
+        // QuickJS reports the redefinition from the token that follows the
+        // function name (the parameter list header).
+        let redefinition_span = match &function.id {
+            Some(identifier) => {
+                self.next_significant_token_span(self.oxc_span(identifier.span)?)?
+            }
+            None => declaration_span,
+        };
+        // QuickJS checks only the first same-named module-global record and
+        // rejects it when that record was declared at this exact scope level.
+        // This is deliberately source- and scope-ordered: a later `var` may
+        // reuse an earlier function cell, while a `var` first declared in a
+        // nested block does not reject a later Program-level function
+        // (`js_parse_function_decl2`, JS_EVAL_TYPE_MODULE, including its
+        // pinned `XXX: should check scope chain` behavior).
+        if source_name.is_some()
+            && self
+                .current_ir()
+                .binding_id_from_scope(self.current_ir().context.current_scope, name)
+                .is_some_and(|(_, binding)| {
+                    let binding = &self.current_ir().bindings[binding.0];
+                    if binding.declaration_scope != self.current_ir().context.current_scope {
+                        return false;
+                    }
+                    let BindingStorage::Module(module_binding) = binding.storage else {
+                        return true;
+                    };
+                    self.module
+                        .as_ref()
+                        .and_then(|module| module.bindings.get(module_binding.0))
+                        .and_then(|binding| binding.declaration_scope)
+                        .is_some_and(|scope| scope == self.current_ir().context.current_scope)
+                })
+        {
+            return Err(Error::syntax(
+                "invalid redefinition of global identifier in module code",
+                redefinition_span,
+            ));
+        }
+        let constant = self.lower_oxc_function(function, FunctionKind::Ordinary)?;
+        let inferred_name = if source_name.is_none() {
+            let name = self.add_constant(IrConstant::Primitive(Value::String(
+                JsString::from_static("default"),
+            )))?;
+            Some(name)
+        } else {
+            None
+        };
+        let first_declaration = self
+            .module
+            .as_ref()
+            .and_then(|module| module.binding_id(name))
+            .and_then(|binding| self.module.as_ref()?.binding(binding).ok())
+            .is_some_and(|binding| binding.declaration.is_none());
+        let binding = self.add_module_binding(
+            name,
+            module::ModuleDeclarationOrigin::Function {
+                constant,
+                inferred_name,
+            },
+        )?;
+        if let Some(existing) = self
+            .current_ir()
+            .binding_in_scope(self.current_ir().var_scope, name)
+        {
+            if first_declaration {
+                let declaration_scope = self.current_ir().context.current_scope;
+                let binding_record = self
+                    .current_ir_mut()
+                    .bindings
+                    .iter_mut()
+                    .find(|candidate| {
+                        candidate.name == name
+                            && candidate.storage == BindingStorage::Module(binding)
+                    })
+                    .ok_or_else(|| Error::internal("module function binding moved"))?;
+                binding_record.declaration_scope = declaration_scope;
+                binding_record.declaration_span = Some(declaration_span);
+            } else if existing.storage != BindingStorage::Module(binding) {
+                return Err(Error::internal(
+                    "module function resolved to different storage",
+                ));
+            }
+        } else {
+            let function_record = self.current_ir_mut();
+            function_record.ir.add_binding(
+                function_record.ir.var_scope,
+                function_record.context.current_scope,
+                name,
+                BindingStorage::Module(binding),
+                BindingKind::Normal,
+                Some(declaration_span),
+            );
+        }
+        if export != ModuleDeclarationExport::None {
+            let export_name = match export {
+                ModuleDeclarationExport::None => unreachable!(),
+                ModuleDeclarationExport::Named => {
+                    JsString::try_from_utf8(self.names.name(name))?
+                }
+                ModuleDeclarationExport::Default => JsString::from_static("default"),
+            };
+            self.module_ir_mut()?
+                .add_local_export(name, export_name, declaration_span)?;
+        }
+        Ok(())
+    }
+
+    /// `export default class`: QuickJS treats this as a class expression
+    /// initializing the `*default*` cell. The authored class name stays a
+    /// class-local binding; the runtime class name is the authored name or
+    /// `"default"` for anonymous classes.
+    fn lower_oxc_default_class_declaration(
+        &mut self,
+        class: &Class<'_>,
+        export_span: Span,
+        declaration_span: Span,
+    ) -> Result<(), Error> {
+        let default_name = self.pseudo_name(MODULE_DEFAULT_BINDING_NAME);
+        let binding = if let Some(binding) = self.module_ir_mut()?.binding_id(default_name) {
+            binding
+        } else {
+            self.register_lexical_binding(
+                default_name,
+                declaration_span,
+                declaration_span,
+                false,
+                false,
+            )?;
+            self.module_ir_mut()?.binding_id(default_name).ok_or_else(|| {
+                Error::internal("default module binding was not registered")
+            })?
+        };
+        let display_name = match &class.id {
+            Some(identifier) => JsString::try_from_utf8(identifier.name.as_str())?,
+            None => JsString::from_static("default"),
+        };
+        self.lower_oxc_class_named(class, true, display_name)?;
+        self.emit_identifier(default_name, declaration_span, IdentifierAccess::Initialize)?;
+        let actual_name = self.module_ir_mut()?.binding(binding)?.name;
+        self.module_ir_mut()?.add_local_export(
+            actual_name,
+            JsString::from_static("default"),
+            export_span,
+        )
     }
 
     fn lower_oxc_loop_jump(
@@ -527,6 +1215,12 @@ impl<'source> Parser<'source> {
         statement: &ForStatement<'_>,
         completion: StatementCompletion,
     ) -> Result<(), Error> {
+        use crate::engine::compiler::model::scope::ScopeKind;
+        // QuickJS scopes every classic for head: lexical bindings live in a
+        // For scope with a per-iteration cell, detached before the first
+        // test and closed after the body.
+        let outer_scope = self.current_ir().context.current_scope;
+        let scope = self.push_scope(ScopeKind::For);
         if let Some(init) = &statement.init {
             if let ForStatementInit::VariableDeclaration(declaration) = init {
                 self.lower_oxc_variable_declaration(declaration)?;
@@ -534,6 +1228,7 @@ impl<'source> Parser<'source> {
                 self.lower_oxc_expression(expression)?;
                 self.emit_instruction(Instruction::Drop)?;
             }
+            self.emit_scope_closures(scope, outer_scope)?;
         }
         let entry = self.current_ir().context.stack_depth;
         let start = self.current_ir().ops.len();
@@ -545,6 +1240,7 @@ impl<'source> Parser<'source> {
         };
         self.push_loop_control(entry, None);
         self.lower_oxc_statement(&statement.body, completion)?;
+        self.emit_scope_closures(scope, outer_scope)?;
         let update = self.current_ir().ops.len();
         if let Some(update_expression) = &statement.update {
             self.lower_oxc_expression(update_expression)?;
@@ -562,6 +1258,7 @@ impl<'source> Parser<'source> {
         for jump in control.continue_jumps {
             self.patch_jump(jump, update)?;
         }
+        self.pop_scope(scope)?;
         Ok(())
     }
 
@@ -1058,24 +1755,33 @@ impl<'source> Parser<'source> {
                     }
                     if let Some(initializer) = &declarator.init {
                         self.lower_oxc_expression(initializer)?;
+                        self.emit_identifier_at(
+                            name,
+                            span,
+                            if lexical {
+                                IdentifierAccess::Initialize
+                            } else {
+                                IdentifierAccess::Put
+                            },
+                            self.oxc_offset(declarator.span.start)?,
+                        )?;
                     } else if is_const {
                         return Err(Error::syntax(
                             "missing initializer for const variable",
                             span,
                         ));
-                    } else {
+                    } else if lexical {
                         self.emit_instruction(Instruction::Undefined)?;
+                        self.emit_identifier_at(
+                            name,
+                            span,
+                            IdentifierAccess::Initialize,
+                            self.oxc_offset(declarator.span.start)?,
+                        )?;
                     }
-                    self.emit_identifier_at(
-                        name,
-                        span,
-                        if lexical {
-                            IdentifierAccess::Initialize
-                        } else {
-                            IdentifierAccess::Put
-                        },
-                        self.oxc_offset(declarator.span.start)?,
-                    )?;
+                    // A `var` without an initializer emits nothing: the
+                    // module link prologue (or a local's implicit undefined)
+                    // provides the value, matching the token parser.
                 }
                 BindingPatternKind::ObjectPattern(_) | BindingPatternKind::ArrayPattern(_) => {
                     // Push the RHS value
@@ -1936,6 +2642,7 @@ impl<'source> Parser<'source> {
                 Ok(())
             }
             Expression::YieldExpression(expression) => self.lower_oxc_yield(expression),
+            Expression::MetaProperty(meta) => self.lower_oxc_import_meta(meta),
             _ => self.oxc_unsupported(expression.span(), "this expression"),
         }
     }
@@ -2188,6 +2895,25 @@ impl<'source> Parser<'source> {
         let has_spread = expression.arguments.iter().any(|a| a.as_expression().is_none());
 
         self.lower_oxc_expression(&expression.callee)?;
+        // QuickJS selects OP_eval from the syntactic callee before binding
+        // resolution: a bare (parentheses-preserved) eval identifier call is
+        // the direct-eval form, while eval?.() and member calls stay
+        // ordinary. The identifier getter stays on the stack as the callee.
+        let direct_eval_scope = if method || expression.optional {
+            None
+        } else {
+            let function = self.current_ir();
+            let last = function.ops.len().checked_sub(1);
+            match last.and_then(|last| function.ops.get(last)).map(|op| &op.op) {
+                Some(IrOp::Identifier {
+                    name,
+                    scope,
+                    access: IdentifierAccess::Get,
+                    ..
+                }) if self.names.name(*name) == "eval" => Some(*scope),
+                _ => None,
+            }
+        };
         if method {
             let last = self
                 .current_ir()
@@ -2247,24 +2973,46 @@ impl<'source> Parser<'source> {
                 self.emit_instruction(Instruction::Insert2)?;
                 self.emit_instruction(Instruction::Drop)?;
             }
-            self.emit_instruction_at(
-                Instruction::Apply(ApplyKind::Call),
-                self.oxc_offset(expression.span.start)?,
-            )?;
+            if let Some(scope) = direct_eval_scope {
+                self.emit_at(
+                    IrOp::EvalCall {
+                        arguments: CallArguments::Spread,
+                        scope,
+                        environment: None,
+                    },
+                    self.oxc_offset(expression.span.start)?,
+                )?;
+            } else {
+                self.emit_instruction_at(
+                    Instruction::Apply(ApplyKind::Call),
+                    self.oxc_offset(expression.span.start)?,
+                )?;
+            }
         } else {
             let count = u16::try_from(expression.arguments.len())
                 .map_err(|_| Error::new(ErrorKind::JsInternal, "too many call arguments"))?;
             for argument in &expression.arguments {
                 self.lower_oxc_expression(argument.as_expression().unwrap())?;
             }
-            self.emit_instruction_at(
-                if method {
-                    Instruction::CallMethod(count)
-                } else {
-                    Instruction::Call(count)
-                },
-                self.oxc_offset(expression.span.start)?,
-            )?;
+            if let Some(scope) = direct_eval_scope {
+                self.emit_at(
+                    IrOp::EvalCall {
+                        arguments: CallArguments::Fixed(count),
+                        scope,
+                        environment: None,
+                    },
+                    self.oxc_offset(expression.span.start)?,
+                )?;
+            } else {
+                self.emit_instruction_at(
+                    if method {
+                        Instruction::CallMethod(count)
+                    } else {
+                        Instruction::Call(count)
+                    },
+                    self.oxc_offset(expression.span.start)?,
+                )?;
+            }
         }
         Ok(())
     }
@@ -2658,6 +3406,22 @@ impl<'source> Parser<'source> {
     /// then instance/static initializer installation and binding
     /// initialization in the pinned order.
     fn lower_oxc_class(&mut self, class: &Class<'_>, expression: bool) -> Result<(), Error> {
+        let class_name = match &class.id {
+            Some(identifier) => JsString::try_from_utf8(identifier.name.as_str())?,
+            None => JsString::from_static(""),
+        };
+        self.lower_oxc_class_named(class, expression, class_name)
+    }
+
+    /// Class lowering with an explicit runtime display name. `export default
+    /// class` names anonymous classes `"default"` while authored names stay
+    /// class-local bindings.
+    fn lower_oxc_class_named(
+        &mut self,
+        class: &Class<'_>,
+        expression: bool,
+        class_name: JsString,
+    ) -> Result<(), Error> {
         use crate::engine::compiler::model::scope::ScopeKind;
 
         let outer_strict = self.current_ir().strict;
@@ -2701,10 +3465,6 @@ impl<'source> Parser<'source> {
 
         let private_scope = self.push_scope(ScopeKind::ClassPrivate);
         let constructor_placeholder = self.emit(IrOp::MakeClosure(u32::MAX))?;
-        let class_name = match &name {
-            Some((name, _)) => JsString::try_from_utf8(self.names.name(*name))?,
-            None => JsString::from_static(""),
-        };
         let class_name_constant =
             self.add_constant(IrConstant::Primitive(Value::String(class_name)))?;
         self.emit_instruction(Instruction::DefineClass {
@@ -2719,10 +3479,16 @@ impl<'source> Parser<'source> {
                 ClassElement::MethodDefinition(method) => {
                     self.lower_oxc_class_method(method, &mut constructor, &mut elements, has_heritage)?;
                 }
+                ClassElement::StaticBlock(block) => {
+                    self.lower_oxc_class_static_block(block, &mut elements)?;
+                }
+                ClassElement::PropertyDefinition(field) => {
+                    self.lower_oxc_class_field(field, &mut elements)?;
+                }
                 other => {
                     return self.oxc_unsupported(
                         other.span(),
-                        "class fields, static blocks, and private accessors",
+                        "private class accessors",
                     );
                 }
             }
@@ -3118,6 +3884,125 @@ impl<'source> Parser<'source> {
         Ok(child)
     }
 
+    /// One class static block: its statements lower into the shared static
+    /// initializer child, executed at class definition time with `this` bound
+    /// to the constructor. finish_oxc_class_static_initializer closes the child
+    /// and emits the MakeClosure/RunClassStaticInitializer pair.
+    fn lower_oxc_class_static_block(
+        &mut self,
+        block: &StaticBlock<'_>,
+        elements: &mut OxcClassElementState,
+    ) -> Result<(), Error> {
+        let span = self.oxc_span(block.span)?;
+        let child = self.ensure_oxc_class_initializer(elements, true, span)?;
+        let parent = self.current_function;
+        self.current_function = child;
+        self.current_ir_mut().context.in_function_body = true;
+        self.lower_oxc_statements(&block.body, StatementCompletion::Discard)?;
+        self.current_function = parent;
+        Ok(())
+    }
+
+    /// One public class field, mirroring the old frontend's
+    /// parse_public_class_field: the initializer lowers into the shared
+    /// instance/static initializer child as PushThis, the computed key read
+    /// back through a hidden const binding, the initializer value,
+    /// DefineField/DefineFieldComputed, Drop. Computed keys evaluate in the
+    /// class scope before any initializer runs.
+    fn lower_oxc_class_field(
+        &mut self,
+        field: &PropertyDefinition<'_>,
+        elements: &mut OxcClassElementState,
+    ) -> Result<(), Error> {
+        let is_static = field.r#static;
+        let span = self.oxc_span(field.span)?;
+
+        if let PropertyKey::PrivateIdentifier(_) = &field.key {
+            return self.oxc_unsupported(field.span(), "private class fields");
+        }
+
+        let fixed = if field.computed {
+            None
+        } else {
+            Some(match &field.key {
+                PropertyKey::StaticIdentifier(identifier) => {
+                    identifier.name.as_str().to_owned()
+                }
+                PropertyKey::StringLiteral(literal) => literal.value.as_str().to_owned(),
+                PropertyKey::NumericLiteral(literal) => {
+                    literal.raw.as_deref().unwrap_or("0").to_owned()
+                }
+                _ => {
+                    return Err(Error::internal(
+                        "fixed class field reached the computed-key path",
+                    ));
+                }
+            })
+        };
+        // Pinned QuickJS rejects only syntactically fixed constructor and
+        // prototype fields; computed keys canonicalizing to either stay valid.
+        if let Some(key) = fixed.as_deref() {
+            if key == "constructor" || key == "prototype" {
+                return Err(Error::syntax("invalid field name", span));
+            }
+        }
+
+        let child = self.ensure_oxc_class_initializer(elements, is_static, span)?;
+
+        // Computed keys evaluate now, in the class scope, and store into a
+        // hidden const binding the initializer child reads back.
+        let hidden = if field.computed {
+            let count = if is_static {
+                &mut elements.static_computed_count
+            } else {
+                &mut elements.instance_computed_count
+            };
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| Error::internal("too many class fields"))?;
+            let hidden = if is_static {
+                self.names.intern(&format!("<static_computed_field>{count}"))
+            } else {
+                self.names.intern(&format!("<computed_field>{count}"))
+            };
+            let key = field
+                .key
+                .as_expression()
+                .ok_or_else(|| Error::internal("computed class field key is not an expression"))?;
+            self.lower_oxc_expression(key)?;
+            self.emit_instruction(Instruction::ToPropKey)?;
+            self.register_lexical_binding(hidden, span, span, true, false)?;
+            self.emit_identifier(hidden, span, IdentifierAccess::Initialize)?;
+            Some(hidden)
+        } else {
+            None
+        };
+
+        let parent = self.current_function;
+        self.current_function = child;
+        self.current_ir_mut().context.in_function_body = true;
+        self.emit_instruction(Instruction::PushThis)?;
+        if let Some(hidden) = hidden {
+            self.emit_identifier(hidden, span, IdentifierAccess::Get)?;
+        }
+        if let Some(value) = &field.value {
+            self.lower_oxc_expression(value)?;
+        } else {
+            self.emit_instruction(Instruction::Undefined)?;
+        }
+        if let Some(key) = fixed {
+            let key = self.add_constant(IrConstant::Primitive(Value::String(
+                JsString::try_from_utf8(&key)?,
+            )))?;
+            self.emit_instruction(Instruction::DefineField(key))?;
+        } else {
+            self.emit_instruction(Instruction::DefineFieldComputed)?;
+        }
+        self.emit_instruction(Instruction::Drop)?;
+        self.current_function = parent;
+        Ok(())
+    }
+
     /// Close and install the instance initializer closure:
     /// MakeClosure; InstallClassInstanceInitializer on (ctor, proto).
     fn finish_oxc_class_instance_initializer(
@@ -3260,6 +4145,17 @@ impl<'source> Parser<'source> {
     }
 
     fn lower_oxc_function_declaration(&mut self, function: &Function<'_>) -> Result<(), Error> {
+        // Module-body function declarations publish link-time initializers
+        // instead of body bytecode (legacy parse_module_function_declaration).
+        // Blocks inside module code keep the ordinary scoped path below.
+        if matches!(self.current_ir().kind, FunctionKind::Module)
+            && self.current_ir().context.current_scope == self.current_ir().body_scope
+        {
+            return self.lower_oxc_module_function_declaration(
+                function,
+                ModuleDeclarationExport::None,
+            );
+        }
         let identifier = function.id.as_ref().ok_or_else(|| {
             Error::syntax(
                 "function declaration requires a name",
@@ -3680,6 +4576,84 @@ impl<'source> Parser<'source> {
         use crate::engine::compiler::MAX_LOCAL_VARIABLES;
         use crate::engine::api::error::ErrorKind;
 
+        // Module root: register into the IrModule record as a module-global
+        // binding (Var origin), including import collisions. Ported from the
+        // legacy register_var_declaration's FunctionKind::Module branch.
+        if matches!(self.current_ir().kind, FunctionKind::Module) {
+            if let Some((_, binding)) = self
+                .current_ir()
+                .binding_id_from_scope(self.current_ir().context.current_scope, name)
+            {
+                let BindingStorage::Module(module_binding) =
+                    self.current_ir().bindings[binding.0].storage
+                else {
+                    return Err(Error::internal(
+                        "module declaration resolved to non-module storage",
+                    ));
+                };
+                if self
+                    .module
+                    .as_ref()
+                    .and_then(|module| module.binding(module_binding).ok())
+                    .and_then(|binding| binding.declaration)
+                    .is_some_and(|declaration| {
+                        matches!(declaration, module::ModuleDeclarationOrigin::Lexical { .. })
+                    })
+                {
+                    return Err(Error::syntax(
+                        "invalid redefinition of lexical identifier",
+                        _conflict_span,
+                    ));
+                }
+            }
+            if let Some(existing) = self
+                .current_ir()
+                .binding_id_in_scope(self.current_ir().var_scope, name)
+            {
+                let BindingStorage::Module(module_binding) =
+                    self.current_ir().bindings[existing.0].storage
+                else {
+                    return Err(Error::internal("module var resolved to non-module storage"));
+                };
+                let first_declaration = self
+                    .module
+                    .as_ref()
+                    .and_then(|module| module.binding(module_binding).ok())
+                    .is_some_and(|binding| binding.declaration.is_none());
+                if first_declaration {
+                    let declaration_scope = self.current_ir().context.current_scope;
+                    let function = self.current_ir_mut();
+                    let binding_record = function
+                        .bindings
+                        .get_mut(existing.0)
+                        .ok_or_else(|| Error::internal("module var binding moved"))?;
+                    binding_record.declaration_scope = declaration_scope;
+                    binding_record.declaration_span = Some(declaration_span);
+                }
+                let module_binding = self.add_module_binding(
+                    name,
+                    module::ModuleDeclarationOrigin::Var,
+                )?;
+                self.export_module_declaration(name, module_binding, declaration_span)?;
+                return Ok(());
+            }
+            let module_binding = self.add_module_binding(
+                name,
+                module::ModuleDeclarationOrigin::Var,
+            )?;
+            let function = self.current_ir_mut();
+            function.ir.add_binding(
+                function.ir.var_scope,
+                function.context.current_scope,
+                name,
+                BindingStorage::Module(module_binding),
+                BindingKind::Normal,
+                Some(declaration_span),
+            );
+            self.export_module_declaration(name, module_binding, declaration_span)?;
+            return Ok(());
+        }
+
         let function = &mut self.functions[self.current_function];
 
         // Script global: add as Global storage with global_declaration entry
@@ -3735,6 +4709,32 @@ impl<'source> Parser<'source> {
         use crate::engine::compiler::MAX_LOCAL_VARIABLES;
         use crate::engine::api::error::ErrorKind;
 
+        // Module root: register into the IrModule record as a module-global
+        // binding. Ported from the legacy register_lexical_binding's
+        // FunctionKind::Module branch (register_lexical_binding_in_scope).
+        let module_scope = self.current_ir().context.current_scope;
+        let is_module_body = matches!(
+            self.current_ir().scopes[module_scope.index()].kind,
+            ScopeKind::ProgramBody
+        ) && matches!(self.current_ir().kind, FunctionKind::Module)
+            && module_scope == self.current_ir().body_scope;
+        if is_module_body {
+            let result = self.register_module_lexical_binding(name, span, is_const);
+            // QuickJS keeps module-body lexical declarations in its global
+            // variable table, so a conflict there is a global redefinition.
+            return match result {
+                Err(error)
+                    if error.message() == "invalid redefinition of lexical identifier" =>
+                {
+                    Err(Error::syntax(
+                        "invalid redefinition of global identifier",
+                        error.span().unwrap_or(span),
+                    ))
+                }
+                result => result,
+            };
+        }
+
         let function = &mut self.functions[self.current_function];
         let scope = function.context.current_scope;
         let scope_kind = function.scopes[scope.index()].kind;
@@ -3767,6 +4767,20 @@ impl<'source> Parser<'source> {
                 "invalid redefinition of lexical identifier",
                 span,
             ));
+        }
+
+        // A module var hoists into the module's var scope; a lexical
+        // declared at the var's declaration scope or inside it conflicts
+        // (QuickJS module `invalid redefinition of module identifier`).
+        if let Some(record) = function.ir.binding_in_scope(function.ir.var_scope, name) {
+            if let (BindingStorage::Module(_), BindingKind::Normal) = (record.storage, record.kind) {
+                if function.scope_is_within(record.declaration_scope, scope) {
+                    return Err(Error::syntax(
+                        "invalid redefinition of module identifier",
+                        span,
+                    ));
+                }
+            }
         }
 
         // Allocate a new local slot
@@ -4277,6 +5291,24 @@ impl<'source> Parser<'source> {
         Ok(false)
     }
 
+}
+
+/// `export default <expr>` names its anonymous function definitions
+/// before the assignment stores them in the `*default*` cell (QuickJS
+/// `OP_set_name` path, legacy parse_module_default_export).
+fn oxc_is_anonymous_function_definition(expression: &Expression<'_>) -> bool {
+    // QuickJS's default-export name pass-through survives parentheses: the
+    // parenthesized expression still receives the synthetic name.
+    let mut expression = expression;
+    while let Expression::ParenthesizedExpression(paren) = expression {
+        expression = &paren.expression;
+    }
+    match expression {
+        Expression::FunctionExpression(function) => function.id.is_none(),
+        Expression::ArrowFunctionExpression(_) => true,
+        Expression::ClassExpression(class) => class.id.is_none(),
+        _ => false,
+    }
 }
 
 fn oxc_binary_instruction(operator: BinaryOperator) -> Option<Instruction> {

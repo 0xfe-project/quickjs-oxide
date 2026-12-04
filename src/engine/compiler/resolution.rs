@@ -123,7 +123,7 @@ pub(super) fn resolve_identifiers(tree: &mut FunctionTree) -> Result<(), Error> 
     install_eval_variable_objects(tree)?;
     seed_global_declarations(tree)?;
     seed_module_bindings(tree)?;
-    // module::resolve_module_exports(tree, &Default::default())?; // OXC: modules not implemented
+    module::resolve_module_exports(tree)?;
     // QuickJS enters each function by pre-populating its direct-eval closure
     // table, then creates children depth-first in source order, and only then
     // resolves the parent's ordinary identifiers. The entry event matters:
