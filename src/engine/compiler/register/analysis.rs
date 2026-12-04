@@ -98,7 +98,9 @@ pub(super) fn analyze_into(
         };
         if let Some(seen) = analysis.depth[pc] {
             if seen != depth {
-                return Err(internal("inconsistent stack depth at a join"));
+                return Err(internal(&format!(
+                    "inconsistent stack depth at a join (pc {pc}: {instruction:?}, seen {seen}, new {depth})"
+                )));
             }
             continue;
         }

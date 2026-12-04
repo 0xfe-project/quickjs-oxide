@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn probe_oxc_errors() {
+    for source in [
+        "function* yield(){ yield 1; }",
+        "function* outer(){ (function* yield(){}); yield 1; }",
+        "function* outer(){ function ordinary(){ var yield=1; return yield; } (()=>yield); yield 2; }",
+        "(function* yield(){})",
+        "(function* \\u0079ield(){})",
+        "function* g(){ 'use strict'; (function* yield(){}); }",
+        "class C { *async foo(){} }",
+        "({ *async foo(){} })",
+        "class C { *#gen() { void yield; } }",
+        "function* g(value = yield 1){}",
+        "'use strict'; function* yield(){}",
+        "'use strict'; for ({ yield } in [{}]);",
+        "function* g(){ for ({ yield } in [{}]); }",
+    ] {
+        match compile_unlinked_script(source) {
+            Ok(_) => println!("ACCEPT {source:?}"),
+            Err(e) => println!(
+                "REJECT {source:?} kind={:?} msg={:?} col={}",
+                e.kind(),
+                e.message(),
+                e.span().map(|s| s.start.column).unwrap_or(0)
+            ),
+        }
+    }
+}
+
+#[test]
 fn generator_execution_kind_is_orthogonal_to_function_grammar_role() {
     let source = r#"
         function* declaration(value = 1) { yield value; }

@@ -112,20 +112,35 @@ pub fn with_ast<T>(
         ..ParseOptions::default()
     })
     .parse();
-    if let Some(error) = parsed.errors.first() {
-        return Err(diagnostic(filename, source, error));
-    }
     if parsed.panicked {
-        return Err(Diagnostic {
-            filename: filename.to_owned(),
-            message: "the OXC parser gave up without a diagnostic".to_owned(),
-            span: None,
-            line: 1,
-            column: 1,
-        });
+        return Err(parsed.errors.first().map_or(
+            Diagnostic {
+                filename: filename.to_owned(),
+                message: "the OXC parser gave up without a diagnostic".to_owned(),
+                span: None,
+                line: 1,
+                column: 1,
+            },
+            |error| remap_expected_paren(filename, source, error),
+        ));
     }
     let mut program = parsed.program;
     let semantic = SemanticBuilder::new().build(&program).semantic;
+    // OXC recovered from these errors: match QuickJS early-error behavior by
+    // tolerating the one form QuickJS accepts (a yield-named generator
+    // function expression inside a sloppy generator) and by rewording the
+    // errors QuickJS words differently.
+    for error in &parsed.errors {
+        if let Some(error) = classify_oxc_error(
+            filename,
+            source,
+            semantic.nodes(),
+            goal == ParseGoal::Module,
+            error,
+        ) {
+            return Err(error);
+        }
+    }
     let metadata = collect_metadata(&program, &semantic);
     if kind != SourceKind::JavaScript {
         let scoping = semantic.into_scoping();
@@ -284,6 +299,182 @@ fn position(source: &str, offset: usize) -> (usize, usize) {
     (line, column)
 }
 
+/// Decide the disposition of one recovered OXC parse error.
+///
+/// None means the error is tolerated on the recovered AST because QuickJS
+/// accepts that form. Some means the error surfaces, with the message QuickJS
+/// uses for it where that differs from OXC.
+fn classify_oxc_error(
+    filename: &str,
+    source: &str,
+    nodes: &oxc::semantic::AstNodes<'_>,
+    module: bool,
+    error: &oxc::diagnostics::OxcDiagnostic,
+) -> Option<Diagnostic> {
+    let message = error.message.as_ref();
+    if message == "Cannot use `yield` as an identifier in a generator context" {
+        return classify_yield_identifier(filename, source, nodes, module, error);
+    }
+    if message == "Expected `(` but found `Identifier`" {
+        return Some(remap_expected_paren(filename, source, error));
+    }
+    Some(diagnostic(filename, source, error))
+}
+
+/// QuickJS accepts a generator function expression named `yield` exactly when
+/// the nearest enclosing function is a sloppy generator (unescaped). OXC
+/// rejects that single form but recovers with the identifier in place, so it
+/// is tolerated here. Every other position of the same OXC error gets the
+/// QuickJS message: the reserved-identifier error at a function name
+/// position, the expression-token error elsewhere.
+fn classify_yield_identifier(
+    filename: &str,
+    source: &str,
+    nodes: &oxc::semantic::AstNodes<'_>,
+    module: bool,
+    error: &oxc::diagnostics::OxcDiagnostic,
+) -> Option<Diagnostic> {
+    let span = error
+        .labels
+        .as_ref()
+        .and_then(|labels| labels.first())
+        .map(|label| oxc::span::Span::new(label.offset() as u32, (label.offset() + label.len()) as u32))
+        .unwrap_or_default();
+    let escaped = source
+        .get(span.start as usize..)
+        .is_some_and(|text| text.starts_with('\\'));
+    // The function whose declared name sits at the error span, if any.
+    let named = nodes.iter().find_map(|node| {
+        if let oxc::ast::ast_kind::AstKind::Function(function) = node.kind() {
+            if function.id.as_ref().is_some_and(|id| id.span == span) {
+                return Some(node.id());
+            }
+        }
+        None
+    });
+    let tolerated = !escaped
+        && named.is_some_and(|node_id| {
+            let (generator, strict) = enclosing_function_context(nodes, node_id, module);
+            function_parent_is_expression(nodes, node_id) && generator && !strict
+        });
+    if tolerated {
+        return None;
+    }
+    let mut diagnostic = diagnostic(filename, source, error);
+    diagnostic.message = match named {
+        // A declaration cannot take the contextual token at all: QuickJS
+        // reports the missing function name, not a reserved identifier.
+        Some(node_id) if function_parent_is_expression(nodes, node_id) => {
+            "'yield' is a reserved identifier".to_owned()
+        }
+        Some(_) => "function name expected".to_owned(),
+        None => "unexpected token in expression: 'yield'".to_owned(),
+    };
+    Some(diagnostic)
+}
+
+/// Whether a Function node sits in an expression position. QuickJS's
+/// token-sensitive escape hatch for a `yield` name applies only to function
+/// expressions; a declaration in the same spelling reports a missing name.
+fn function_parent_is_expression(
+    nodes: &oxc::semantic::AstNodes<'_>,
+    node_id: oxc::syntax::node::NodeId,
+) -> bool {
+    use oxc::ast::ast_kind::AstKind;
+    !matches!(
+        nodes.parent_kind(node_id),
+        AstKind::Program(_)
+            | AstKind::BlockStatement(_)
+            | AstKind::SwitchCase(_)
+            | AstKind::StaticBlock(_)
+            | AstKind::IfStatement(_)
+            | AstKind::LabeledStatement(_)
+            | AstKind::WhileStatement(_)
+            | AstKind::DoWhileStatement(_)
+            | AstKind::ForStatement(_)
+            | AstKind::ForInStatement(_)
+            | AstKind::ForOfStatement(_)
+            | AstKind::WithStatement(_)
+    )
+}
+
+/// The nearest function enclosing a node: whether it is a generator, and
+/// whether the code inside it is strict. Strictness is inherited from any
+/// ancestor function's prologue, any enclosing class, or a strict program.
+fn enclosing_function_context(
+    nodes: &oxc::semantic::AstNodes<'_>,
+    node_id: oxc::syntax::node::NodeId,
+    module: bool,
+) -> (bool, bool) {
+    let mut generator: Option<bool> = None;
+    let mut strict = module;
+    for ancestor in nodes.ancestors(node_id) {
+        match ancestor.kind() {
+            oxc::ast::ast_kind::AstKind::Function(function) => {
+                if generator.is_none() {
+                    generator = Some(function.generator);
+                }
+                if function_strict(function) {
+                    strict = true;
+                }
+            }
+            oxc::ast::ast_kind::AstKind::ArrowFunctionExpression(_) => {
+                if generator.is_none() {
+                    generator = Some(false);
+                }
+            }
+            oxc::ast::ast_kind::AstKind::Class(_)
+            | oxc::ast::ast_kind::AstKind::ClassBody(_) => {
+                strict = true;
+            }
+            oxc::ast::ast_kind::AstKind::Program(program) => {
+                if program
+                    .directives
+                    .iter()
+                    .any(|directive| directive.directive.as_str() == "use strict")
+                {
+                    strict = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    (generator.unwrap_or(false), strict)
+}
+
+fn function_strict(function: &oxc::ast::ast::Function<'_>) -> bool {
+    function.body.as_ref().is_some_and(|body| {
+        body
+            .directives
+            .iter()
+            .any(|directive| directive.directive.as_str() == "use strict")
+    })
+}
+
+/// `*async` followed by another identifier names a generator method `async`
+/// and then a property name QuickJS rejects as its own early error.
+fn remap_expected_paren(
+    filename: &str,
+    source: &str,
+    error: &oxc::diagnostics::OxcDiagnostic,
+) -> Diagnostic {
+    let start = error
+        .labels
+        .as_ref()
+        .and_then(|labels| labels.first())
+        .map_or(0, |label| label.offset());
+    let before = source.get(..start).unwrap_or("");
+    let trimmed = before.trim_end();
+    let generator_async_name = trimmed
+        .strip_suffix("async")
+        .is_some_and(|head| head.trim_end().ends_with('*'));
+    let mut diagnostic = diagnostic(filename, source, error);
+    if generator_async_name {
+        diagnostic.message = "invalid property name".to_owned();
+    }
+    diagnostic
+}
+
 fn collect_metadata(
     _program: &oxc::ast::ast::Program<'_>,
     semantic: &oxc::semantic::Semantic<'_>,
@@ -381,6 +572,56 @@ pub extern "C" fn tachyon_frontend_wasm_probe() -> u32 {
     .map_or(0, |output| output.metadata.nodes.len() as u32)
 }
 
+#[cfg(test)]
+
+#[cfg(test)]
+#[test]
+fn debug_with_ast_async_name() {
+    let error = with_ast(
+        "test.js",
+        "class C { *async foo(){} }",
+        SourceKind::JavaScript,
+        ParseGoal::Script,
+        |_, _| panic!("should not succeed"),
+    )
+    .unwrap_err();
+    println!("msg={:?} line={} col={:?}", error.message, error.line, error.column);
+    let error = with_ast(
+        "test.js",
+        "({ *async foo(){} })",
+        SourceKind::JavaScript,
+        ParseGoal::Script,
+        |_, _| panic!("should not succeed"),
+    )
+    .unwrap_err();
+    println!("msg={:?}", error.message);
+}
+
+
+#[test]
+fn debug_async_name_error() {
+    let source = "class C { *async foo(){} }";
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::default()).parse();
+    for error in &parsed.errors {
+        let start = error
+            .labels
+            .as_ref()
+            .and_then(|labels| labels.first())
+            .map_or(0, |label| label.offset());
+        println!(
+            "msg={:?} offset={} len={} before={:?}",
+            error.message,
+            start,
+            error
+                .labels
+                .as_ref()
+                .and_then(|labels| labels.first())
+                .map_or(0, |label| label.len()),
+            &source[..start.min(source.len())]
+        );
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

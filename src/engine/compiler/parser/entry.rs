@@ -192,6 +192,8 @@ impl<'source> Parser<'source> {
             anonymous_function_definition: None,
             pending_unsupported: None,
             pending_label: None,
+            pending_oxc_class_role: None,
+            annex_b_scoped_declarations: Vec::new(),
             // lookahead: Default::default(), // OXC: not needed
             stack_guard: crate::engine::compiler::stack_guard::ParserStackGuard::new(),
             module: is_module.then(module::IrModule::default),

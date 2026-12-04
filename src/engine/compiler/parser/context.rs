@@ -288,6 +288,20 @@ pub(in crate::engine::compiler) struct Parser<'source> {
     /// Label from a currently-enclosing LabeledStatement waiting for the
     /// immediately nested loop or switch to claim it.
     pub(in crate::engine::compiler) pending_label: Option<String>,
+    /// Class-member role the next lower_oxc_function call should assume.
+    /// Constructor flags must exist before the member body is lowered.
+    pub(in crate::engine::compiler) pending_oxc_class_role:
+        Option<crate::engine::compiler::parser::oxc::OxcClassFunctionRole>,
+    /// Block-scoped function declarations seen so far, keyed by
+    /// (function, scope, name) with their non-ordinary flag. Drives the
+    /// Annex B.3.2 duplicate rule for non-var-scope declarations.
+    pub(in crate::engine::compiler) annex_b_scoped_declarations:
+        Vec<(
+            usize,
+            crate::engine::compiler::model::scope::ScopeId,
+            NameId,
+            bool,
+        )>,
     /// Memoized clone-lexer probe scans (`lookahead.rs`). Interior mutability
     /// keeps every probe `&self`; entries are pure `(offset, goal, context)`
     /// memoizations and only need memory-bounding invalidation.
