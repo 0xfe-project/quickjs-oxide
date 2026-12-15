@@ -706,6 +706,27 @@ impl Heap {
         header.payload
     }
 
+    /// Returns a mutable slice over the dense element storage of an ordinary,
+    /// non-sparse, non-holey Array up to its current `length`, or `None` if
+    /// the object is not eligible for fast direct element access.
+    #[inline]
+    pub fn dense_array_elements_mut(&mut self, object: ObjectId) -> Option<&mut [Value]> {
+        let header = *self.objects.get(object.0);
+        if header.kind != ObjectKind::Array
+            || header.has(flags::SPARSE)
+            || self.holey.contains(&object.0)
+        {
+            return None;
+        }
+        let elements = header.elements();
+        let len = header.payload;
+        if len > elements.len {
+            return None;
+        }
+        let slice = self.values.slice_mut(elements);
+        Some(&mut slice[..len as usize])
+    }
+
     /// The element at `index`: `Value::EMPTY` for a hole or past the end.
     #[inline]
     pub fn get_element(&self, object: ObjectId, index: u32) -> Value {

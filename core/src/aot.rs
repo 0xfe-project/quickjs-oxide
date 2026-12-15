@@ -46,6 +46,7 @@ pub enum CmpOp {
 pub struct AotCx<'a> {
     cx: NativeCx<'a>,
     exception: Option<Handle>,
+    env: Option<crate::value::ObjectId>,
 }
 
 impl<'a> AotCx<'a> {
@@ -54,7 +55,27 @@ impl<'a> AotCx<'a> {
         AotCx {
             cx,
             exception: None,
+            env: None,
         }
+    }
+
+    #[inline]
+    pub fn with_env(cx: NativeCx<'a>, env: Option<crate::value::ObjectId>) -> Self {
+        AotCx {
+            cx,
+            exception: None,
+            env,
+        }
+    }
+
+    #[inline]
+    pub fn env(&self) -> Option<crate::value::ObjectId> {
+        self.env
+    }
+
+    #[inline]
+    pub fn set_env(&mut self, env: Option<crate::value::ObjectId>) -> Option<crate::value::ObjectId> {
+        core::mem::replace(&mut self.env, env)
     }
 
     #[inline]

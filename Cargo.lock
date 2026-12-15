@@ -1414,6 +1414,8 @@ name = "tachyon-aot"
 version = "0.5.0"
 dependencies = [
  "oxc",
+ "quickjs-oxide",
+ "tachyon-abi",
  "tachyon-frontend",
 ]
 

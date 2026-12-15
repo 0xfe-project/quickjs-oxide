@@ -359,6 +359,16 @@ impl Runtime {
         Ok(guard.core.set_aot_entry(unit_id, entry))
     }
 
+    /// Runs a closure with direct mutable access to the underlying `oxide_core::Runtime`.
+    #[doc(hidden)]
+    pub fn with_core_mut<R>(
+        &self,
+        f: impl FnOnce(&mut oxide_core::Runtime) -> R,
+    ) -> Result<R, RuntimeError> {
+        let mut guard = self.enter()?;
+        Ok(f(&mut guard.core))
+    }
+
     /// The handle another thread interrupts this runtime's scripts with.
     pub fn interrupt_handle(&self) -> InterruptHandle {
         InterruptHandle {

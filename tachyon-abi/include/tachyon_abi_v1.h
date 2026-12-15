@@ -7,8 +7,8 @@
  *                                         *
  *******************************************/
 
-#ifndef __TACHYON_ABI_V1_H__
-#define __TACHYON_ABI_V1_H__
+#ifndef __RUST_TACHYON_ABI__
+#define __RUST_TACHYON_ABI__
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -53,6 +53,19 @@ tachyon_add (
     uint64_t rhs,
     uint64_t * out_val);
 
+
+#include <stdbool.h>
+
+/** \brief
+ *  Fast-loop hoisting helper for dense JS Arrays.
+ */
+bool
+tachyon_array_fast_buf (
+    void * cx,
+    uint64_t container,
+    uint64_t * * out_ptr,
+    uint32_t * out_len);
+
 /** \brief
  *  Calls `callee` with `this_val` and `args[0..argc]`.
  */
@@ -87,9 +100,6 @@ enum TachyonAbiCmpOp {
 #endif
 TachyonAbiCmpOp_t;
 
-
-#include <stdbool.h>
-
 /** \brief
  *  Generic JS relational comparison (`<`, `<=`, `>`, `>=`).
  */
@@ -102,7 +112,18 @@ tachyon_cmp (
     bool * out_cmp);
 
 /** \brief
- *  Generic JS abstract equality (`lhs == rhs`).
+ *  Calls `new callee(args[0..argc])`.
+ */
+TachyonAbiStatus_t
+tachyon_construct (
+    void * cx,
+    uint64_t callee,
+    uint64_t const * args,
+    size_t argc,
+    uint64_t * out_val);
+
+/** \brief
+ *  Generic JS `lhs == rhs` (abstract equality).
  */
 TachyonAbiStatus_t
 tachyon_eq (
@@ -112,11 +133,41 @@ tachyon_eq (
     bool * out_eq);
 
 /** \brief
- *  Triggers an explicit full GC collection (primarily for testing and GC stress).
+ *  Forces a stop-the-world GC cycle (useful for tests and gc-stress checks).
  */
 void
 tachyon_gc_collect (
     void * cx);
+
+/** \brief
+ *  Element read `container[index]` with fast path for dense Arrays.
+ */
+TachyonAbiStatus_t
+tachyon_get_elem (
+    void * cx,
+    uint64_t container,
+    uint64_t index,
+    uint64_t * out_val);
+
+/** \brief
+ *  Borrowed UTF-8 byte slice passed from C.
+ */
+typedef struct TachyonAbiStr {
+    /** <No documentation available> */
+    uint8_t const * ptr;
+
+    /** <No documentation available> */
+    size_t len;
+} TachyonAbiStr_t;
+
+/** \brief
+ *  Reads a named property from the realm's global object.
+ */
+TachyonAbiStatus_t
+tachyon_get_global (
+    void * cx,
+    TachyonAbiStr_t name,
+    uint64_t * out_val);
 
 /** \brief
  *  Generic slow-path property read: `object[key]`.
@@ -129,22 +180,41 @@ tachyon_get_prop (
     uint64_t * out_val);
 
 /** \brief
- *  Returns whether `AotCx` currently holds a pending exception.
+ *  Returns `true` if a JS exception is currently pending on `cx`.
  */
 bool
 tachyon_has_exception (
     void const * cx);
 
 /** \brief
- *  Borrowed UTF-8 byte slice passed from C.
+ *  Reads `container.length` as `u32` (fast path for Array and TypedArray).
  */
-typedef struct TachyonAbiStr {
-    /** <No documentation available> */
-    uint8_t const * ptr;
+TachyonAbiStatus_t
+tachyon_len_get (
+    void * cx,
+    uint64_t container,
+    uint32_t * out_len);
 
-    /** <No documentation available> */
-    size_t len;
-} TachyonAbiStr_t;
+/** \brief
+ *  Creates a callable JS function wrapping an AOT C entry point with `captures`.
+ */
+TachyonAbiStatus_t
+tachyon_make_closure (
+    void * cx,
+    void const * entry,
+    uint64_t const * captures,
+    size_t capture_count,
+    uint64_t * out_val);
+
+/** \brief
+ *  Allocates a dense JS Array initialized with `elems[0..count]`.
+ */
+TachyonAbiStatus_t
+tachyon_new_array (
+    void * cx,
+    uint64_t const * elems,
+    size_t count,
+    uint64_t * out_val);
 
 /** \brief
  *  Allocates an ordinary object literal with `count` UTF-8 key/value pairs.
@@ -177,7 +247,6 @@ tachyon_obj_shape (
 
 /** \brief
  *  Shape-guard hit fast path: reads slot `slot` directly from `object`.
- *  Returns `Value::UNDEFINED` if `object` is not an object or `slot` is out of bounds.
  */
 uint64_t
 tachyon_obj_slot_get (
@@ -187,7 +256,6 @@ tachyon_obj_slot_get (
 
 /** \brief
  *  Shape-guard hit fast path: writes `value` directly to slot `slot` of `object`.
- *  Returns `false` if `object` is not an object or `slot` is out of bounds.
  */
 bool
 tachyon_obj_slot_set (
@@ -197,14 +265,38 @@ tachyon_obj_slot_set (
     uint64_t value);
 
 /** \brief
- *  Returns the current `RootStack` depth mark.
+ *  Named property read with inline-cache feedback.
+ */
+TachyonAbiStatus_t
+tachyon_prop_ic_get (
+    void * cx,
+    uint64_t object,
+    TachyonAbiStr_t name,
+    uint32_t * out_shape,
+    uint32_t * out_slot,
+    uint64_t * out_val);
+
+/** \brief
+ *  Named property write with inline-cache feedback.
+ */
+TachyonAbiStatus_t
+tachyon_prop_ic_set (
+    void * cx,
+    uint64_t object,
+    TachyonAbiStr_t name,
+    uint64_t value,
+    uint32_t * out_shape,
+    uint32_t * out_slot);
+
+/** \brief
+ *  Returns the current `RootStack` watermark for this AOT frame.
  */
 size_t
 tachyon_root_mark (
     void * cx);
 
 /** \brief
- *  Pushes a raw 64-bit `Value` onto the heap's `RootStack`.
+ *  Pushes a raw 64-bit `Value` onto the heap's exact `RootStack`.
  */
 void
 tachyon_root_push (
@@ -220,6 +312,74 @@ tachyon_root_truncate (
     size_t mark);
 
 /** \brief
+ *  Evaluates `src` in the pure interpreter (for differential testing harness).
+ */
+int32_t
+tachyon_rt_eval_interp (
+    void * rt_ptr,
+    TachyonAbiStr_t src,
+    uint64_t * out_val);
+
+/** \brief
+ *  Destroys a runtime created by `tachyon_rt_new`.
+ */
+void
+tachyon_rt_free (
+    void * rt_ptr);
+
+/** \brief
+ *  Creates a standalone runtime for a compiled AOT native executable.
+ */
+void *
+tachyon_rt_new (
+    int32_t gc_enabled,
+    uint32_t gc_stress_interval);
+
+/** \brief
+ *  Name -> AOT entry binding used when attaching compiled functions onto
+ *  interpreter bytecode `CodeUnit`s in hybrid execution mode.
+ */
+typedef struct TachyonAbiFuncBinding {
+    /** <No documentation available> */
+    TachyonAbiStr_t name;
+
+    /** <No documentation available> */
+    void const * entry;
+} TachyonAbiFuncBinding_t;
+
+/** \brief
+ *  Executes a standalone AOT module inside `rt_ptr`.
+ */
+int32_t
+tachyon_rt_run_main (
+    void * rt_ptr,
+    void const * entry,
+    TachyonAbiStr_t fallback_src,
+    TachyonAbiFuncBinding_t const * bindings,
+    size_t binding_count,
+    int32_t use_hybrid,
+    uint64_t * out_val);
+
+/** \brief
+ *  Element write `container[index] = value` with fast path for dense Arrays.
+ */
+TachyonAbiStatus_t
+tachyon_set_elem (
+    void * cx,
+    uint64_t container,
+    uint64_t index,
+    uint64_t value);
+
+/** \brief
+ *  Writes a named property on the realm's global object.
+ */
+TachyonAbiStatus_t
+tachyon_set_global (
+    void * cx,
+    TachyonAbiStr_t name,
+    uint64_t value);
+
+/** \brief
  *  Generic slow-path property write: `object[key] = value`.
  */
 TachyonAbiStatus_t
@@ -230,7 +390,7 @@ tachyon_set_prop (
     uint64_t value);
 
 /** \brief
- *  JS strict equality (`lhs === rhs`).
+ *  JS `lhs === rhs` (strict equality, no GC).
  */
 bool
 tachyon_strict_eq (
@@ -239,18 +399,36 @@ tachyon_strict_eq (
     uint64_t rhs);
 
 /** \brief
- *  Clears and returns the pending exception bits, or `Value::UNDEFINED` if none.
+ *  Fast-loop hoisting helper for TypedArrays.
+ */
+bool
+tachyon_ta_fast_buf (
+    void * cx,
+    uint64_t container,
+    uint8_t * * out_ptr,
+    uint32_t * out_len);
+
+/** \brief
+ *  Clears and returns the pending JS exception (or `Value::UNDEFINED` if none).
  */
 uint64_t
 tachyon_take_exception (
     void * cx);
 
 /** \brief
- *  Records `value` as the pending exception on `AotCx` and returns `Threw`.
+ *  Records `value` as the pending JS exception on `cx` and returns `Threw`.
  */
 TachyonAbiStatus_t
 tachyon_throw (
     void * cx,
+    uint64_t value);
+
+/** \brief
+ *  JS `ToBoolean(value)` (no GC).
+ */
+bool
+tachyon_to_boolean (
+    void const * cx,
     uint64_t value);
 
 /** \brief
@@ -263,7 +441,34 @@ tachyon_to_number (
     double * out_num);
 
 /** \brief
- *  Extracts a numeric `Value` (Int32 or Number) as `f64`, returning `true` if numeric.
+ *  JS `typeof value`, returning a JS string.
+ */
+TachyonAbiStatus_t
+tachyon_typeof (
+    void * cx,
+    uint64_t value,
+    uint64_t * out_val);
+
+/** \brief
+ *  Reads captured upvalue `slot` from the current AOT closure environment.
+ */
+uint64_t
+tachyon_upvalue_get (
+    void const * cx,
+    uint32_t slot);
+
+/** \brief
+ *  Writes `value` into captured upvalue `slot` of the current AOT closure environment.
+ */
+void
+tachyon_upvalue_set (
+    void * cx,
+    uint32_t slot,
+    uint64_t value);
+
+/** \brief
+ *  Unboxes a numeric `Value` (int32 or f64) into `*out_num`.
+ *  Returns `true` if `value` was a JS Number, `false` otherwise.
  */
 bool
 tachyon_val_as_f64 (
@@ -271,15 +476,15 @@ tachyon_val_as_f64 (
     double * out_num);
 
 /** \brief
- *  Encodes an `f64` as a NaN-boxed `Value` (preserving `-0.0` and canonicalizing
- *  boxed-range NaNs).
+ *  Boxes an `f64` into a canonical 64-bit `oxide_core::Value`.
+ *  Canonicalizes any boxed-range NaN and preserves `-0.0`.
  */
 uint64_t
 tachyon_val_from_f64 (
     double value);
 
 /** \brief
- *  Encodes an `i32` as a NaN-boxed Int32 `Value`.
+ *  Boxes an `i32` into a 64-bit `oxide_core::Value`.
  */
 uint64_t
 tachyon_val_from_i32 (
@@ -293,6 +498,16 @@ tachyon_val_from_i32 (
 #define TACHYON_VAL_FALSE     0xFFFA000000000000ULL
 #define TACHYON_VAL_TRUE      0xFFFA000000000004ULL
 #define TACHYON_SHAPE_NONE    0xFFFFFFFFU
+
+/* Compile-time GC toggle (1 = automatic GC enabled, 0 = manual/disabled for pure numeric baselines). */
+#ifndef TACHYON_GC_ENABLED
+#define TACHYON_GC_ENABLED 1
+#endif
+
+/* Compile-time GC stress interval (0 = disabled). */
+#ifndef TACHYON_GC_STRESS_INTERVAL
+#define TACHYON_GC_STRESS_INTERVAL 0U
+#endif
 
 /* Helper to build a TachyonAbiStr_t from a C string literal. */
 #define TACHYON_ABI_STR(lit) ((TachyonAbiStr_t){ (const uint8_t *)(lit), sizeof(lit) - 1 })
@@ -309,4 +524,4 @@ typedef TachyonAbiStatus_t (*tachyon_aot_entry_fn)(
 } /* extern \"C\" */
 #endif
 
-#endif /* __TACHYON_ABI_V1_H__ */
+#endif /* __RUST_TACHYON_ABI__ */

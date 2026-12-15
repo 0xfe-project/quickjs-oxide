@@ -779,6 +779,19 @@ impl NativeCx<'_> {
             .and_then(crate::heap::buffer::Buffer::owned_slice)
     }
 
+    /// Mutable bytes of an attached `ArrayBuffer`; `None` for anything else,
+    /// a `SharedArrayBuffer` included.
+    pub fn array_buffer_bytes_mut(&mut self, object: ObjectId) -> Option<&mut [u8]> {
+        if self.heap.internal_tag(object) != InternalTag::ArrayBuffer {
+            return None;
+        }
+        let buffer = crate::vm::typed::buffer_mut(self.heap, object);
+        if buffer.detached {
+            return None;
+        }
+        buffer.owned_slice_mut()
+    }
+
     /// A typed array's element kind, buffer, byte offset and current
     /// length (`None` when it is out of bounds of its buffer or the buffer
     /// is detached); `None` for anything but a typed array.

@@ -19,10 +19,8 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 oxide-core = { workspace = true }
-safer-ffi = { version = "0.1.13", default-features = false, features = ["alloc"] }
-
-[dev-dependencies]
 quickjs-oxide = { workspace = true }
+safer-ffi = { version = "0.1.13", default-features = false, features = ["alloc"] }
 
 [features]
 default = []

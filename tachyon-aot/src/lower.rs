@@ -789,6 +789,12 @@ impl FnLowerer {
                 if let Some((slot, ty)) = self.resolve_upvalue(name) {
                     return Ok(Expr::upvalue_get(slot, ty));
                 }
+                if let Some(bm) = m.bindings.lookup(name, ident.span, None)
+                    && !bm.mutated
+                    && let Some(cv) = &bm.known_value
+                {
+                    return Ok(const_value_to_expr(m, cv));
+                }
                 let sid = m.module.intern_string(name);
                 Ok(Expr::global_get(sid))
             }
@@ -981,9 +987,7 @@ impl FnLowerer {
                 Ok(Expr::binary(op, ty, l, r))
             }
             BinaryOperator::Addition => {
-                if both_i32 {
-                    Ok(Expr::binary(BinOp::Add, ValType::I32, lhs, rhs))
-                } else if both_num {
+                if both_num {
                     Ok(Expr::binary(
                         BinOp::Add,
                         ValType::F64,
@@ -1010,13 +1014,9 @@ impl FnLowerer {
                     BinaryOperator::Remainder => BinOp::Rem,
                     _ => unreachable!(),
                 };
-                if both_i32 && matches!(op, BinOp::Sub | BinOp::Mul) {
-                    Ok(Expr::binary(op, ValType::I32, lhs, rhs))
-                } else {
-                    let l = to_f64_expr(lhs);
-                    let r = to_f64_expr(rhs);
-                    Ok(Expr::binary(op, ValType::F64, l, r))
-                }
+                let l = to_f64_expr(lhs);
+                let r = to_f64_expr(rhs);
+                Ok(Expr::binary(op, ValType::F64, l, r))
             }
             BinaryOperator::Equality
             | BinaryOperator::Inequality
@@ -1114,12 +1114,8 @@ impl FnLowerer {
         let arg = self.lower_expr(m, &u.argument)?;
         match u.operator {
             UnaryOperator::UnaryNegation => {
-                if arg.ty == ValType::I32 {
-                    Ok(Expr::unary(UnOp::Neg, ValType::I32, arg))
-                } else {
-                    let f = to_f64_expr(arg);
-                    Ok(Expr::unary(UnOp::Neg, ValType::F64, f))
-                }
+                let f = to_f64_expr(arg);
+                Ok(Expr::unary(UnOp::Neg, ValType::F64, f))
             }
             UnaryOperator::UnaryPlus => Ok(to_f64_expr(arg)),
             UnaryOperator::LogicalNot => Ok(Expr::unary(UnOp::Not, ValType::I32, arg)),
@@ -1232,6 +1228,26 @@ impl FnLowerer {
                 && let Some(&(fid, ret_ty)) = m.named_funcs.get(ident.name.as_str()) {
                     return Ok(Expr::call_direct(fid, args, ret_ty));
                 }
+        if let Expression::StaticMemberExpression(mem) = &call.callee
+            && let Expression::Identifier(obj_id) = &mem.object
+            && obj_id.name == "Math"
+            && !self.local_by_name.contains_key("Math")
+            && args.len() == 1
+        {
+            let unop = match mem.property.name.as_str() {
+                "floor" => Some(UnOp::Floor),
+                "ceil" => Some(UnOp::Ceil),
+                "trunc" => Some(UnOp::Trunc),
+                "round" => Some(UnOp::Round),
+                "sqrt" => Some(UnOp::Sqrt),
+                "abs" => Some(UnOp::Abs),
+                _ => None,
+            };
+            if let Some(op) = unop {
+                let arg = to_f64_expr(args.into_iter().next().unwrap());
+                return Ok(Expr::unary(op, ValType::F64, arg));
+            }
+        }
         let (callee, this_arg) = match &call.callee {
             Expression::StaticMemberExpression(mem) => {
                 let obj = coerce_expr(self.lower_expr(m, &mem.object)?, ValType::JsVal);
@@ -1448,7 +1464,7 @@ fn apply_compound_assign(
             coerce_expr(cur, ValType::I32),
             coerce_expr(rhs, ValType::I32),
         )),
-        BinOp::Sub | BinOp::Mul if both_i32 => Ok(Expr::binary(bin_op, ValType::I32, cur, rhs)),
+        BinOp::Sub | BinOp::Mul if both_i32 => Ok(Expr::binary(bin_op, ValType::F64, to_f64_expr(cur), to_f64_expr(rhs))),
         _ => Ok(Expr::binary(
             bin_op,
             ValType::F64,
