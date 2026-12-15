@@ -1,6 +1,6 @@
 # Tachyon
 
-Tachyon 是 quickjs-oxide 的 fork。它保留 quickjs-oxide 的对象模型、GC、解释器、builtins 和 RegExp，并允许编译器把适合静态优化的函数生成 NJVM/Wasm 代码。解释器与 AOT 代码被构建为同一个 Wasm，在 WNJR 中共享运行时。
+Tachyon 是 quickjs-oxide 的 fork。它保留 quickjs-oxide 的对象模型、GC、解释器、builtins 和 RegExp，并允许编译器把适合静态优化的函数生成 C 代码。AOT 代码经 C 编译器编译后与解释器一同进入同一个 Wasm，在 WNJR 中共享 runtime。
 
 本文记录 Tachyon 的架构决策和实施边界。文中尚未实现的接口与组件均属于设计目标，不代表现有代码已经具备对应能力。
 
@@ -8,8 +8,10 @@ Tachyon 是 quickjs-oxide 的 fork。它保留 quickjs-oxide 的对象模型、G
 
 - 使用 OXC 接收 TS、TSX、JS 和 JSX。
 - 保留 quickjs-oxide 作为唯一 JS 运行时和通用解释器。
-- 建立类似 Porffor 的类型推导、数值专用化和其他 HIR 优化，用于生成 AOT 代码。
-- 直接生成 NJVM IR，再由 njvm-link 生成 Wasm。C 和 wcc 不进入主链路。
+- 建立类似 Porffor 的类型推导、数值专用化和其他 AOT 优化，用于生成 AOT 代码。
+- AOT 的目标语言是 C：Tachyon AOT IR 生成 C 源码，由 C 编译器编译为宿主或 Wasm 目标。
+- AOT 代码通过 `tachyon_abi_v1`（`tachyon-ffi` 导出的 C ABI）调用 quickjs-oxide runtime；解释器、AOT 与 runtime 共享同一 JS 值和对象堆。
+- 同一条 AOT IR 也可以生成 NJVM IR，供 `njvm` / `wcc` 路径使用；`njvm` 与 `wcc` 是可选的第二目标，不是主链路。
 - 将 quickjs-oxide runtime、编译器和全部预编译 AOT 静态链接为一个 Wasm，由 WNJR 执行。
 - 解释器和 AOT 共享 JS 值、对象堆、闭包、异常语义和 GC。
 - 不支持 AOT 的函数继续使用 bytecode 解释执行。
@@ -18,7 +20,8 @@ Tachyon 是 quickjs-oxide 的 fork。它保留 quickjs-oxide 的对象模型、G
 
 - 不重写 JS 对象模型、解释器或 GC。
 - 不引入第二套 JS heap 或第二套 builtins。
-- 不使用 wcc GC 管理 quickjs-oxide 对象。
+- 不使用 wcc GC 或任何外部 GC 管理 quickjs-oxide 对象。
+- 不引入第二套对象表示；AOT 生成的值和对象必须与解释器完全相同。
 - 不实现函数中途退优化或栈上替换。
 - 不要求所有 JS 函数都生成 AOT 代码。
 - 不在运行时生成、加载或替换 AOT Wasm 模块。
@@ -36,7 +39,7 @@ tachyon.wasm
   │   ├─ 模块和函数描述符注册表
   │   └─ runtime ABI + linear memory
   ├─ OXC：TS/TSX/JS/JSX 前端
-  ├─ Tachyon HIR 与编译器
+  ├─ Tachyon Stack IR + TachyonMetadata 与 AOT 编译器
   ├─ 全部预编译 AOT 函数
   └─ 内置 CodeUnit/AOT 编译缓存
 ```
@@ -48,33 +51,72 @@ quickjs-oxide、quickjs-oxide-regexp、OXC、Tachyon 编译器和全部预编译
 ```text
 TS / TSX / JS / JSX
         ↓ OXC
-Tachyon HIR
+Tachyon Stack IR + TachyonMetadata
   ├─ 作用域、闭包和模块信息
+  ├─ 源码位置与节点映射
   ├─ 类型推导
   ├─ 常量折叠
   ├─ 数值专用化
-  └─ boxing / unboxing
+  └─ boxing / unboxing 提示
         ├──────────────────────┐
         ▼                      ▼
 bytecode lowering        Tachyon AOT IR
         ↓                      ↓
-quickjs-oxide CodeUnit      NJVM IR
+quickjs-oxide CodeUnit      C 源码（主链路）
                                ↓
-                           njvm-link
+                           C 编译器
                                ↓
-                与 runtime 静态链接为 tachyon.wasm
+                   与 quickjs-oxide runtime 链接（宿主或 Wasm）
+                               ╎
+                               ╎ 可选第二目标
+                               ▼
+                           NJVM IR → njvm-link → Wasm
 ```
 
-HIR 是解释器和 AOT 的共同输入。编译器直接在 Tachyon runtime 内构建并验证 CodeUnit，不经过 host/guest 序列化。只有跨进程或磁盘缓存使用可移植编码。
+Stack IR + TachyonMetadata 是解释器和 AOT 的共同输入（见 `TACHYON_FRONTEND.md`）。编译器直接在 Tachyon runtime 内构建并验证 CodeUnit，不经过 host/guest 序列化。只有跨进程或磁盘缓存使用可移植编码。
 
 不从 register bytecode 重建 CFG 和类型信息。bytecode-only 输入直接进入解释器。
+
+## AOT 目标语言：C
+
+AOT 走 C 路径，不走自研机器码后端。理由（和 Porffor 相同）：C 容易生成、容易调试、可移植到所有目标，并且避免了 LLVM 或 Cranelift 这类后端依赖。
+
+- **生成的是文本 C 源码**，不是目标文件。目标代码的生成交给 C 编译器。
+- **runtime 接口是 `tachyon_abi_v1`**，由 `tachyon-ffi` 导出为 `include/tachyon.h`。AOT 生成的 C 直接 include 该头文件，不复制一份 ABI 定义。
+- **对象表示不变**。AOT 生成的值仍然是 quickjs-oxide 的 JS 值（NaN-boxed `uint64`），对象仍然是 runtime 堆上的对象。AOT 不定义第二套结构体布局，也不持有自己的堆。
+- **编译参数固定包含 `-ffp-contract=off`**：JS 算术每一步都必须 round，不能允许 FMA 合并。
+- **GC 有编译期总开关**（Porffor 的 `PORF_GC_ENABLED` 做法），便于在关闭 GC 时跑数值基准。
+
+### Porffor 与 tsn：可借与不可借
+
+Tachyon 的目标层更像 Porffor：类型推导只为数值专用化服务，不承担 soundness；不做退优化或栈上替换；不依赖重型编译器后端。
+
+可以借 Porffor 的三条：
+
+1. **热循环复制快/慢两份循环体**：把长度、缓冲区、类型检查提到循环外，循环体只有一份纯快路径；慢路径跳回普通循环体。不做任何分析也能生效。
+2. **站点 IC**：12 字直接映射（`shape & 3`）的缓存，只在循环内内联。
+3. **通用属性 get/set 生成一个共享派发子函数**，而不是在每个调用点展开，省代码体积。
+
+tsn 值得借的是它的形状访问手法，见下一节。
+
+### 对象访问：shape 常量与槽位常量
+
+对象不变成 C struct。对象始终是 quickjs-oxide 的堆对象，AOT 只在访问它的代码里把 shape 和槽位下标变成编译期常量。三档按代价排：
+
+1. **shape 守卫 + 常量槽位**：`if (o->shape == H_lit) return o->slots[常量];`，不命中跳现有通用属性路径。这是立刻能生效的一档。
+2. **证明后去掉守卫**：需要有 points-to 证明才能到达这一档。
+3. **函数入口一次 shape 检查**，之后整个函数体零检查。不需要投机式出口/恢复点。
+
+不做 scalar replacement（把对象拆成 C 局部变量）：对象必须留在 quickjs-oxide 堆上，因为解释器和 AOT 共享同一个对象。
+
+要走到第 1 档，先要把 bytecode 层散开的分配点合成一条：`OP_object` 加连续的 `OP_define_field`（非计算键）合为一条「对象字面量，键列表」的元信息记录，并给每个分配点一个字面量 shape 身份（同一字面量产生的对象共享同一个 shape）。
 
 ## 单 Wasm 构建与分发
 
 Tachyon 以固定包构建和分发。构建期完成以下工作：
 
 1. 将 quickjs-oxide runtime、OXC 和 Tachyon 编译器编译为 Wasm。
-2. 将确定的 AOT 函数生成 NJVM IR，再由 njvm-link 生成 Wasm。
+2. 将确定的 AOT 函数生成 C 源码，再用 C 编译器编译为 Wasm 目标。
 3. 在构建期解析 AOT 对 runtime memory、对象操作、GC root、异常和解释器入口的引用。
 4. 将 runtime 和全部 AOT 静态链接为 `tachyon.wasm`。
 5. 将预编译 CodeUnit/AOT 缓存作为数据嵌入包内。
@@ -146,7 +188,7 @@ AOT 中证明不会逃逸且不需要跨 GC 点保存的数值可以保留为未
 
 - 存在 AOT entry 且 guard 成立时进入 AOT。
 - 不存在 AOT entry 或 guard 失败时，从函数入口进入解释器。
-- 编译期发现不支持的动态情况时，不为该函数生成对应 AOT 路径。运行期 guard 在函数体产生副作用之前完成检查，不存在从任意 NJVM PC 恢复解释器寄存器的流程。
+- 编译期发现不支持的动态情况时，不为该函数生成对应 AOT 路径。运行期 guard 在函数体产生副作用之前完成检查，不存在从任意 AOT 代码点恢复解释器寄存器的流程。
 
 guard 失败的函数保留解释器路径并记录 miss。当前设计不自动重编译，也不做栈上替换；出现明确性能问题后再评估这些机制。
 
@@ -155,7 +197,7 @@ guard 失败的函数保留解释器路径并记录 miss。当前设计不自动
 `eval` 和 `Function` 与静态代码使用相同的 guest 内编译管线：
 
 ```text
-source → OXC → Tachyon HIR → CodeUnit → interpreter
+source → OXC → Tachyon Stack IR + TachyonMetadata → CodeUnit → interpreter
 ```
 
 动态代码不请求 host 编译，也不产生同步 hostcall。动态代码和新加载的 JS 只生成 CodeUnit，不生成 AOT Wasm。构建包时已确定的静态函数可以同时具有 CodeUnit 和 AOT entry。
@@ -213,13 +255,12 @@ JS 模块数据加载流程为：
 
 实现：
 
-- OXC AST → Tachyon HIR。
-- HIR → quickjs-oxide CodeUnit。
+- OXC AST → Tachyon Stack IR + TachyonMetadata。
+- Stack IR → quickjs-oxide CodeUnit。
 - 类型推导与优化。
-- AOT IR → NJVM IR。
+- AOT IR → C 源码（主目标）；可选第二目标 NJVM IR。
 - 模块、源码位置和 AOT/bytecode 对应信息。
 - 动态代码的 guest 内编译。
-- Porffor
 
 #### OXC Frontend Test262 Verification & Implementation Status (2026-01-10)
 
@@ -266,14 +307,11 @@ OXC 前端通过 Test262 验证与 QuickJS baseline 完全一致：
 
 完成后可删除 QuickJS parser fallback。
 
-复用Porffor优化策略和代码生成经验，不直接复用其私有对象模型、builtins 或 GC。
-Porffor codegen 同时承担 AST lowering、类型推导、builtins 选择和对象布局，因此需要提取或重写相关优化，不能假设存在可直接调用的独立 pass 库。
-
 ## 实施内容
 
-- 完成 OXC AST → Tachyon HIR → CodeUnit，覆盖作用域、闭包、控制流、异常、模块、generator 和 async。
+- 完成 OXC AST → Tachyon Stack IR + TachyonMetadata → CodeUnit，覆盖作用域、闭包、控制流、异常、模块、generator 和 async。
 - 冻结 `tachyon_abi_v1` 及共享内存布局。
-- 实现 AOT IR → NJVM IR，并在构建期与 runtime 静态链接为单个 `tachyon.wasm`。
+- 实现 AOT IR → C 源码，并在构建期与 runtime 静态链接为单个 `tachyon.wasm`；NJVM IR 作为可选第二目标保留。
 - 接入纯数值函数，再接入对象、字符串、属性、函数调用和闭包。
 - 完成 root range、异常传播、函数级回退和固定包生命周期。
 - 实现 CodeUnit/AOT 缓存及内容寻址失效。
