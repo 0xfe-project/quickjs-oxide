@@ -1410,6 +1410,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tachyon-aot"
+version = "0.5.0"
+dependencies = [
+ "oxc",
+ "tachyon-frontend",
+]
+
+[[package]]
 name = "tachyon-ffi"
 version = "0.5.0"
 dependencies = [
