@@ -352,6 +352,7 @@ struct FnLowerer {
     captured_outer_locals: Vec<(LocalId, ValType)>,
     labels: HashMap<String, LabelId>,
     next_label: u32,
+    shared_globals: std::collections::HashSet<String>,
 }
 
 impl FnLowerer {
@@ -371,6 +372,7 @@ impl FnLowerer {
             captured_outer_locals: Vec::new(),
             labels: HashMap::new(),
             next_label: 0,
+            shared_globals: std::collections::HashSet::new(),
         }
     }
 
@@ -930,9 +932,13 @@ impl FnLowerer {
                     crate::ir::ExprKind::Local(lid) => self.typed_arrays.get(&lid).copied(),
                     _ => None,
                 };
-                if typed.is_some() || idx.ty.is_int() {
-                    let idx_i32 = coerce_expr(idx, ValType::I32);
-                    Ok(Expr::elem_get(coerce_expr(obj, ValType::JsVal), idx_i32, typed))
+                if typed.is_some() || idx.ty.is_numeric() {
+                    let idx_e = if idx.ty.is_numeric() {
+                        idx
+                    } else {
+                        coerce_expr(idx, ValType::I32)
+                    };
+                    Ok(Expr::elem_get(coerce_expr(obj, ValType::JsVal), idx_e, typed))
                 } else {
                     Ok(Expr::prop_get(
                         coerce_expr(obj, ValType::JsVal),
@@ -1069,9 +1075,9 @@ impl FnLowerer {
                     )
                 };
                 if negate {
-                    Ok(Expr::unary(UnOp::Not, ValType::I32, cmp))
+                    Ok(as_bool_expr(Expr::unary(UnOp::Not, ValType::I32, cmp)))
                 } else {
-                    Ok(cmp)
+                    Ok(as_bool_expr(cmp))
                 }
             }
             BinaryOperator::LessThan
@@ -1086,7 +1092,7 @@ impl FnLowerer {
                         BinaryOperator::GreaterEqualThan => BinOp::Ge,
                         _ => unreachable!(),
                     };
-                    Ok(Expr::binary(op, ValType::I32, lhs, rhs))
+                    Ok(as_bool_expr(Expr::binary(op, ValType::I32, lhs, rhs)))
                 } else if both_num {
                     let op = match bin.operator {
                         BinaryOperator::LessThan => BinOp::Lt,
@@ -1095,12 +1101,12 @@ impl FnLowerer {
                         BinaryOperator::GreaterEqualThan => BinOp::Ge,
                         _ => unreachable!(),
                     };
-                    Ok(Expr::binary(
+                    Ok(as_bool_expr(Expr::binary(
                         op,
                         ValType::F64,
                         coerce_expr(lhs, ValType::F64),
                         coerce_expr(rhs, ValType::F64),
-                    ))
+                    )))
                 } else {
                     let op = match bin.operator {
                         BinaryOperator::LessThan => BinOp::JsLt,
@@ -1135,7 +1141,7 @@ impl FnLowerer {
                 Ok(Expr::unary(UnOp::Neg, ValType::F64, f))
             }
             UnaryOperator::UnaryPlus => Ok(to_f64_expr(arg)),
-            UnaryOperator::LogicalNot => Ok(Expr::unary(UnOp::Not, ValType::I32, arg)),
+            UnaryOperator::LogicalNot => Ok(as_bool_expr(Expr::unary(UnOp::Not, ValType::I32, arg))),
             UnaryOperator::BitwiseNot => {
                 let i = coerce_expr(arg, ValType::I32);
                 Ok(Expr::unary(UnOp::BitNot, ValType::I32, i))
@@ -1346,8 +1352,12 @@ impl FnLowerer {
                     crate::ir::ExprKind::Local(lid) => self.typed_arrays.get(&lid).copied(),
                     _ => None,
                 };
-                if typed.is_some() || idx.ty.is_int() {
-                    let idx_i32 = coerce_expr(idx, ValType::I32);
+                if typed.is_some() || idx.ty.is_numeric() {
+                    let idx_i32 = if idx.ty.is_numeric() {
+                        idx
+                    } else {
+                        coerce_expr(idx, ValType::I32)
+                    };
                     let val = if a.operator == AssignmentOperator::Assign {
                         rhs
                     } else {
@@ -1560,7 +1570,13 @@ fn coerce_expr(expr: Expr, target: ValType) -> Expr {
         (ValType::F64, ValType::U32) => Expr::convert(ConvertOp::F64ToU32, expr),
         (ValType::I32, ValType::U32) => Expr::convert(ConvertOp::I32ToU32, expr),
         (ValType::U32, ValType::I32) => Expr::convert(ConvertOp::U32ToI32, expr),
-        (ValType::I32, ValType::JsVal) => Expr::convert(ConvertOp::BoxI32, expr),
+        (ValType::I32, ValType::JsVal) => {
+            if is_bool_ir_expr(&expr) {
+                Expr::convert(ConvertOp::BoxBool, expr)
+            } else {
+                Expr::convert(ConvertOp::BoxI32, expr)
+            }
+        }
         (ValType::U32, ValType::JsVal) => Expr::convert(ConvertOp::BoxU32, expr),
         (ValType::F64, ValType::JsVal) => Expr::convert(ConvertOp::BoxF64, expr),
         (ValType::JsVal, ValType::I32) => Expr::convert(ConvertOp::UnboxI32, expr),
@@ -1736,5 +1752,48 @@ fn collect_referenced_globals_expr(
             }
         }
         _ => {}
+    }
+}
+
+fn is_bool_ir_expr(expr: &Expr) -> bool {
+    match &expr.kind {
+        crate::ir::ExprKind::Const(crate::ir::ConstLit::Bool(_)) => true,
+        crate::ir::ExprKind::Unary {
+            op: UnOp::Not | UnOp::JsTruthy,
+            ..
+        } => true,
+        crate::ir::ExprKind::Binary {
+            op:
+                BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+                | BinOp::JsEq
+                | BinOp::JsStrictEq
+                | BinOp::JsLt
+                | BinOp::JsLe
+                | BinOp::JsGt
+                | BinOp::JsGe,
+            ..
+        } => true,
+        crate::ir::ExprKind::Convert {
+            op: ConvertOp::UnboxBool,
+            ..
+        } => true,
+        crate::ir::ExprKind::Select {
+            then_expr,
+            else_expr,
+            ..
+        } => is_bool_ir_expr(then_expr) && is_bool_ir_expr(else_expr),
+        _ => false,
+    }
+}
+
+fn as_bool_expr(expr: Expr) -> Expr {
+    match expr.kind {
+        crate::ir::ExprKind::Const(crate::ir::ConstLit::I32(v)) => Expr::const_bool(v != 0),
+        _ => expr,
     }
 }

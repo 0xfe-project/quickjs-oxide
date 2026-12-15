@@ -617,10 +617,20 @@ pub extern "C" fn tachyon_get_elem(
     let cx = unsafe { cx_mut(cx) };
     let cont_val = Value::from_bits(container);
     let idx_val = Value::from_bits(index);
-    if let (Some(obj_id), Some(idx)) = (cont_val.as_object(), idx_val.as_int32())
-        && idx >= 0
-    {
-        let elem = cx.native().heap().get_element(obj_id, idx as u32);
+    let fast_idx = idx_val
+        .as_int32()
+        .and_then(|i| u32::try_from(i).ok())
+        .or_else(|| {
+            idx_val.as_f64().and_then(|d| {
+                if d >= 0.0 && d <= f64::from(u32::MAX) && (d as u32) as f64 == d {
+                    Some(d as u32)
+                } else {
+                    None
+                }
+            })
+        });
+    if let (Some(obj_id), Some(idx)) = (cont_val.as_object(), fast_idx) {
+        let elem = cx.native().heap().get_element(obj_id, idx);
         if !elem.is_empty() {
             if !out_val.is_null() {
                 unsafe { *out_val = elem.bits() };
@@ -654,8 +664,19 @@ pub extern "C" fn tachyon_set_elem(
     let cont_val = Value::from_bits(container);
     let idx_val = Value::from_bits(index);
     let val = Value::from_bits(value);
-    if let (Some(obj_id), Some(idx)) = (cont_val.as_object(), idx_val.as_int32())
-        && idx >= 0
+    let fast_idx = idx_val
+        .as_int32()
+        .and_then(|i| u32::try_from(i).ok())
+        .or_else(|| {
+            idx_val.as_f64().and_then(|d| {
+                if d >= 0.0 && d <= f64::from(u32::MAX) && (d as u32) as f64 == d {
+                    Some(d as u32)
+                } else {
+                    None
+                }
+            })
+        });
+    if let (Some(obj_id), Some(idx)) = (cont_val.as_object(), fast_idx)
         && let Some(slice) = cx.native_mut().heap_mut().dense_array_elements_mut(obj_id)
         && (idx as usize) < slice.len()
     {

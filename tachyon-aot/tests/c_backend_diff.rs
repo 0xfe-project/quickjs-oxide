@@ -167,7 +167,7 @@ fn c_backend_emits_required_header_macros_and_flags() {
     "#;
     let module = lower_source("flags.ts", src, SourceKind::TypeScript, ParseGoal::Script).unwrap();
     let out = compile_with_backend(&module, &CBackend::new(CBackendConfig::default())).unwrap();
-    assert!(out.source.contains("#include "tachyon_abi_v1.h""));
+    assert!(out.source.contains("#include \"tachyon_abi_v1.h\""));
     assert!(out.source.contains("TACHYON_GC_ENABLED"));
     assert!(out.source.contains("TachyonPropIC"));
     assert!(out.required_cflags.iter().any(|f| f == "-ffp-contract=off"));

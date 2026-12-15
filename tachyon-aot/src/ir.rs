@@ -1227,7 +1227,18 @@ fn fold_unary(op: UnOp, result_ty: ValType, arg: &Expr) -> Option<Expr> {
         (UnOp::Floor, ValType::F64, ConstLit::F64(x)) => Some(Expr::const_f64(x.floor())),
         (UnOp::Ceil, ValType::F64, ConstLit::F64(x)) => Some(Expr::const_f64(x.ceil())),
         (UnOp::Trunc, ValType::F64, ConstLit::F64(x)) => Some(Expr::const_f64(x.trunc())),
-        (UnOp::Round, ValType::F64, ConstLit::F64(x)) => Some(Expr::const_f64(x.round())),
+        (UnOp::Round, ValType::F64, ConstLit::F64(x)) => {
+            let r = if x.is_nan() || x.is_infinite() || x == 0.0 || x.abs() >= 4_503_599_627_370_496.0 {
+                x
+            } else if x < 0.0 && x >= -0.5 {
+                -0.0
+            } else if x > 0.0 && x < 0.5 {
+                0.0
+            } else {
+                (x + 0.5).floor()
+            };
+            Some(Expr::const_f64(r))
+        }
         (UnOp::Sqrt, ValType::F64, ConstLit::F64(x)) => Some(Expr::const_f64(x.sqrt())),
         _ => None,
     }

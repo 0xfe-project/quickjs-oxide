@@ -1,0 +1,148 @@
+{
+  "allMatched": true,
+  "rows": [
+    {
+      "name": "fib",
+      "match": true,
+      "aotMs": 148.3,
+      "aotNoGcMs": 174.1,
+      "qjsMs": 3868.6,
+      "nodeMs": 316.3,
+      "bunMs": 199.7,
+      "speedupVsQjs": 26.09,
+      "output": "fib 41461909 deep 200"
+    },
+    {
+      "name": "intloop",
+      "match": true,
+      "aotMs": 273.7,
+      "aotNoGcMs": 274,
+      "qjsMs": 2201.9,
+      "nodeMs": 512,
+      "bunMs": 1021.6,
+      "speedupVsQjs": 8.04,
+      "output": "acc 10000877 s 175270 x 66941813"
+    },
+    {
+      "name": "floatloop",
+      "match": true,
+      "aotMs": 452.8,
+      "aotNoGcMs": 452.5,
+      "qjsMs": 6500.4,
+      "nodeMs": 437.9,
+      "bunMs": 266.5,
+      "speedupVsQjs": 14.36,
+      "output": "acc 6250853155 dot 4985535309"
+    },
+    {
+      "name": "sieve",
+      "match": true,
+      "aotMs": 1773,
+      "aotNoGcMs": null,
+      "qjsMs": 1747.1,
+      "nodeMs": 648.2,
+      "bunMs": 421.9,
+      "speedupVsQjs": 0.99,
+      "output": "sieve 970704 422598889 15000000 939"
+    },
+    {
+      "name": "matmul",
+      "match": true,
+      "aotMs": 62349.1,
+      "aotNoGcMs": null,
+      "qjsMs": 11072.5,
+      "nodeMs": 382.8,
+      "bunMs": 454.2,
+      "speedupVsQjs": 0.18,
+      "output": "matmul -3131477 261734 800"
+    },
+    {
+      "name": "nbody",
+      "match": true,
+      "aotMs": 9005.8,
+      "aotNoGcMs": null,
+      "qjsMs": 7543.7,
+      "nodeMs": 264.2,
+      "bunMs": 218.8,
+      "speedupVsQjs": 0.84,
+      "output": "nbody -641144173 434132504 -1075276678 40 40000"
+    },
+    {
+      "name": "quicksort",
+      "match": true,
+      "aotMs": 11412,
+      "aotNoGcMs": null,
+      "qjsMs": 965.1,
+      "nodeMs": 236.9,
+      "bunMs": 179,
+      "speedupVsQjs": 0.08,
+      "output": "quicksort true 0 999999 936764060 800000"
+    },
+    {
+      "name": "arrayops",
+      "match": true,
+      "aotMs": 1372.9,
+      "aotNoGcMs": null,
+      "qjsMs": 3270,
+      "nodeMs": 634.8,
+      "bunMs": 785.4,
+      "speedupVsQjs": 2.38,
+      "output": "arrayops 989999937 seq 998242465 n 4000000 head 271 tail 599"
+    },
+    {
+      "name": "closures",
+      "match": true,
+      "aotMs": 13079.2,
+      "aotNoGcMs": null,
+      "qjsMs": 3984.7,
+      "nodeMs": 306.7,
+      "bunMs": 137,
+      "speedupVsQjs": 0.3,
+      "output": "closures 243674219 903683250000000"
+    },
+    {
+      "name": "shape-objfield",
+      "match": true,
+      "aotMs": 2.3,
+      "aotNoGcMs": null,
+      "qjsMs": 2.3,
+      "nodeMs": 47.9,
+      "bunMs": 5.1,
+      "speedupVsQjs": 1,
+      "output": "3500 3500 2000\n1 2 2\n6 4.5\n5 2.5\n6\n2"
+    },
+    {
+      "name": "strconcat",
+      "match": true,
+      "aotMs": 5407.6,
+      "aotNoGcMs": null,
+      "qjsMs": 1597.3,
+      "nodeMs": 333,
+      "bunMs": 492.8,
+      "speedupVsQjs": 0.3,
+      "output": "strconcat 288890 700666680 28889 107 57 5000"
+    },
+    {
+      "name": "alloc",
+      "match": true,
+      "aotMs": 12854.3,
+      "aotNoGcMs": null,
+      "qjsMs": 5311.3,
+      "nodeMs": 355.1,
+      "bunMs": 539,
+      "speedupVsQjs": 0.41,
+      "output": "alloc 974879452 keep 600000 last 1420799001"
+    },
+    {
+      "name": "mapfilter",
+      "match": true,
+      "aotMs": 9254.8,
+      "aotNoGcMs": null,
+      "qjsMs": 1952,
+      "nodeMs": 249.3,
+      "bunMs": 176.5,
+      "speedupVsQjs": 0.21,
+      "output": "mapfilter 260741954 533344 665745870 2246122272 724000 true true 2000 17 200000"
+    }
+  ]
+}
