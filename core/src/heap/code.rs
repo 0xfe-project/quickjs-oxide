@@ -84,6 +84,18 @@ impl DynamicUnits {
         self.slot(id).map(|unit| &**unit)
     }
 
+    /// Sets or clears the optional AOT entry on a live dynamic unit.
+    pub fn set_aot_entry(&mut self, id: CodeUnitId, entry: Option<crate::aot::AotEntry>) -> bool {
+        if !id.is_dynamic() {
+            return false;
+        }
+        let Some(Some(unit)) = self.slots.get_mut((id.0 & !DYNAMIC) as usize) else {
+            return false;
+        };
+        Rc::make_mut(unit).aot_entry = entry;
+        true
+    }
+
     #[inline]
     fn slot(&self, id: CodeUnitId) -> Option<&Rc<CodeUnit>> {
         debug_assert!(id.is_dynamic());

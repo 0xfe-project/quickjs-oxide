@@ -1401,6 +1401,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tachyon-abi"
+version = "0.5.0"
+dependencies = [
+ "quickjs-oxide",
+ "quickjs-oxide-core",
+ "safer-ffi",
+]
+
+[[package]]
 name = "tachyon-ffi"
 version = "0.5.0"
 dependencies = [

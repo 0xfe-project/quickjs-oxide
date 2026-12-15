@@ -239,6 +239,7 @@ impl CodeBuilder {
             source: layout.source,
             direct_eval_sites: Box::new([]),
             atoms: Box::new([]),
+            aot_entry: None,
         }
     }
 }

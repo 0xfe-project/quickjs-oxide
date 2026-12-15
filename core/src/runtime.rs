@@ -707,6 +707,27 @@ impl Runtime {
         self.compiler().publish(unit)
     }
 
+    /// Attaches or clears an optional AOT entry point on a published code unit (static or dynamic).
+    pub fn set_aot_entry(&mut self, id: CodeUnitId, entry: Option<crate::aot::AotEntry>) -> bool {
+        if id.is_dynamic() {
+            self.heap.code.set_aot_entry(id, entry)
+        } else {
+            self.code.set_aot_entry(id, entry)
+        }
+    }
+
+    /// Returns the `CodeUnitId` of a bytecode function object, if it is one.
+    pub fn function_unit_id(&self, function: ObjectId) -> Option<CodeUnitId> {
+        if self.heap.object_kind(function) != crate::ObjectKind::Function {
+            return None;
+        }
+        let record = self.heap.function_record(function);
+        if record.bytecode == crate::heap::object::NONE {
+            return None;
+        }
+        Some(self.heap.bytecode_unit(crate::value::BytecodeId(record.bytecode)))
+    }
+
     /// A function object for the published unit `root`, with a bytecode
     /// record for it and every unit below it. `constants` holds one table per
     /// unit, in the pre-order of [`Units::tree`](crate::Units::tree); each must have the

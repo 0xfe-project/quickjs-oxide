@@ -105,7 +105,9 @@ const _: () = assert!(size_of::<CallPlan>() == 8);
 impl CallPlan {
     pub(super) fn of(unit: &CodeUnit) -> Self {
         use Opcode::*;
-        if unit.has(flags::GENERATOR | flags::ASYNC | flags::CLASS_CONSTRUCTOR) {
+        if unit.aot_entry.is_some()
+            || unit.has(flags::GENERATOR | flags::ASYNC | flags::CLASS_CONSTRUCTOR)
+        {
             return Self::None;
         }
         let input = |r: u8| u16::from(r) <= unit.parameter_count;

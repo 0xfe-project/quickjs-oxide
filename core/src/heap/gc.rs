@@ -25,6 +25,18 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RootMark(usize);
 
+impl RootMark {
+    #[inline]
+    pub const fn as_usize(self) -> usize {
+        self.0
+    }
+
+    #[inline]
+    pub const fn from_usize(mark: usize) -> Self {
+        RootMark(mark)
+    }
+}
+
 /// Values Rust code holds across an allocation. The only legal way to keep an
 /// index alive across a safepoint.
 #[derive(Default)]

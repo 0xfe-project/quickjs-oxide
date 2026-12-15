@@ -336,6 +336,29 @@ impl Runtime {
         Rc::ptr_eq(&self.shared, &other.shared)
     }
 
+    /// Attaches or clears an optional AOT entry point on the `CodeUnit` backing
+    /// a compiled JavaScript function value.
+    pub fn set_function_aot_entry(
+        &self,
+        function: &Value,
+        entry: Option<oxide_core::AotEntry>,
+    ) -> Result<bool, RuntimeError> {
+        let Some(object) = function.as_object() else {
+            return Ok(false);
+        };
+        if !object.belongs_to(self) {
+            return Err(RuntimeError::Invariant("value belongs to another runtime"));
+        }
+        let Some(object_id) = object.core_value().as_object() else {
+            return Ok(false);
+        };
+        let mut guard = self.enter()?;
+        let Some(unit_id) = guard.core.function_unit_id(object_id) else {
+            return Ok(false);
+        };
+        Ok(guard.core.set_aot_entry(unit_id, entry))
+    }
+
     /// The handle another thread interrupts this runtime's scripts with.
     pub fn interrupt_handle(&self) -> InterruptHandle {
         InterruptHandle {

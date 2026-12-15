@@ -930,6 +930,59 @@ impl NativeCx<'_> {
         ops::loose_eq(&mut self.cx(), x, y)
     }
 
+    /// `x + y` (numeric addition or string concatenation per JS semantics).
+    pub fn add(&mut self, x: Value, y: Value) -> Result<Value, Throw> {
+        ops::add(&mut self.cx(), x, y)
+    }
+
+    /// Relational comparison (`<`, `<=`, `>`, `>=`).
+    pub fn relation(&mut self, op: crate::aot::CmpOp, x: Value, y: Value) -> Result<bool, Throw> {
+        let rel = match op {
+            crate::aot::CmpOp::Lt => ops::Relation::Lt,
+            crate::aot::CmpOp::Lte => ops::Relation::Lte,
+            crate::aot::CmpOp::Gt => ops::Relation::Gt,
+            crate::aot::CmpOp::Gte => ops::Relation::Gte,
+        };
+        ops::relation(&mut self.cx(), rel, x, y)
+    }
+
+    /// `receiver[key]` with full JS property-key conversion and prototype lookup.
+    pub fn get_computed(&mut self, receiver: Value, key: Value) -> Result<Value, Throw> {
+        crate::vm::property::get_computed(&mut self.cx(), receiver, key)
+    }
+
+    /// `receiver[key] = value` with full JS property-key conversion.
+    pub fn set_computed(&mut self, receiver: Value, key: Value, value: Value, strict: bool) -> Result<(), Throw> {
+        let prop_key = ops::to_property_key(&mut self.cx(), key)?;
+        crate::vm::property::set(&mut self.cx(), receiver, prop_key, value, strict)
+    }
+
+    /// Allocates an ordinary object literal with `entries` defined in order.
+    pub fn new_object_literal(&mut self, entries: &[(&str, Value)]) -> Result<ObjectId, Throw> {
+        let prototype = self.intrinsic(crate::Intrinsic::ObjectPrototype);
+        let mark = self.heap.roots().mark();
+        for &(_, value) in entries {
+            self.heap.roots().push(value);
+        }
+        let result = (|| {
+            let object = self
+                .heap
+                .alloc_object(ObjectKind::Ordinary, Some(prototype), entries.len() as u32)
+                .map_err(|_| crate::vm::error::oom(self.realm))?;
+            self.heap.roots().push(Value::object(object));
+            for &(name, value) in entries {
+                let key = self
+                    .heap
+                    .property_key(name)
+                    .map_err(|_| crate::vm::error::oom(self.realm))?;
+                crate::vm::property::define(&mut self.cx(), object, key, value)?;
+            }
+            Ok(object)
+        })();
+        self.heap.roots().truncate(mark);
+        result
+    }
+
     /// `SameValue(x, y)`.
     pub fn same_value(&mut self, x: Value, y: Value) -> bool {
         crate::vm::object::same_value(&self.cx(), x, y)

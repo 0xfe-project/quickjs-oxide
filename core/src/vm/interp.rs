@@ -906,6 +906,24 @@ pub(super) fn call_from_rust(
             cx.heap.vm.frameless_native = false;
             let unit_id = cx.heap.bytecode_unit(bytecode);
             let unit = cx.unit(unit_id);
+            if let Some(aot_entry) = unit.aot_entry {
+                let this = cx.heap.vm.registers[base];
+                let mark = cx.heap.roots().mark();
+                cx.heap.roots().push(function);
+                let outcome = crate::aot::invoke_entry_from_registers(
+                    cx,
+                    aot_entry,
+                    this,
+                    base + 1,
+                    argc,
+                );
+                cx.heap.roots().truncate(mark);
+                match outcome {
+                    crate::aot::AotOutcome::Ok(value) => return Ok(value),
+                    crate::aot::AotOutcome::Threw(throw) => return Err(throw),
+                    crate::aot::AotOutcome::Fallback => {}
+                }
+            }
             let frame = Frame {
                 unit: unit_id,
                 function: object,
@@ -1991,6 +2009,38 @@ fn invoke<'a, const CONSTRUCT: bool, const TAIL: bool>(
                 flags,
             };
             let next = cx.unit(unit_id);
+            if !CONSTRUCT
+                && let Some(aot_entry) = next.aot_entry
+            {
+                let at = base + window;
+                let saved_top = cx.heap.vm.top;
+                let saved_at = cx.heap.vm.registers[at];
+                cx.heap.vm.registers[at] = this;
+                let end = (at + 1 + argc) as u32;
+                cx.heap.vm.top = saved_top.max(end);
+                let mark = cx.heap.roots().mark();
+                cx.heap.roots().push(function);
+                let outcome = crate::aot::invoke_entry_from_registers(
+                    cx,
+                    aot_entry,
+                    this,
+                    at + 1,
+                    argc,
+                );
+                cx.heap.roots().truncate(mark);
+                match outcome {
+                    crate::aot::AotOutcome::Ok(value) => {
+                        return complete_call(cx, frame_end(frame, caller), Ok(value), TAIL);
+                    }
+                    crate::aot::AotOutcome::Threw(throw) => {
+                        return complete_call(cx, frame_end(frame, caller), Err(throw), TAIL);
+                    }
+                    crate::aot::AotOutcome::Fallback => {
+                        cx.heap.vm.registers[at] = saved_at;
+                        cx.heap.vm.top = saved_top;
+                    }
+                }
+            }
             match enter_callee::<CONSTRUCT, TAIL>(cx, &next, &next_frame, function, this, site) {
                 Entry::Entered => {
                     *frame = next_frame;
@@ -3047,7 +3097,9 @@ pub(super) fn run_at(cx: &mut Cx<'_>, start: usize) -> Result<Value, Throw> {
                                 if record.bytecode != NONE {
                                     let bytecode = BytecodeId(record.bytecode);
                                     let id = cx.heap.bytecode_unit(bytecode);
-                                    if !id.is_dynamic() {
+                                    if !id.is_dynamic()
+                                        && cx.static_code.get(id).aot_entry.is_none()
+                                    {
                                         let (next, plan) = cx.static_code.call_entry(id);
                                         let next_base = base + at;
                                         if !matches!(

@@ -274,6 +274,8 @@ pub struct CodeUnit {
     /// when it is published; empty for a static unit, whose atoms are
     /// pinned.
     pub atoms: Box<[crate::value::StringId]>,
+    /// Optional native AOT entry point for hybrid interpreter <-> AOT dispatch.
+    pub aot_entry: Option<crate::aot::AotEntry>,
 }
 
 impl CodeUnit {
@@ -380,6 +382,23 @@ impl CodeStore {
         debug_assert!(!id.is_dynamic(), "a static call plan");
         let entry = &self.units[id.0 as usize];
         (&entry.unit, &entry.call)
+    }
+
+    /// Sets or clears the optional AOT entry point on static unit `id`.
+    pub fn set_aot_entry(&mut self, id: CodeUnitId, aot_entry: Option<crate::aot::AotEntry>) -> bool {
+        if id.is_dynamic() {
+            return false;
+        }
+        let Some(entry) = self.units.get_mut(id.0 as usize) else {
+            return false;
+        };
+        entry.unit.aot_entry = aot_entry;
+        entry.call = if aot_entry.is_some() {
+            call_plan::CallPlan::None
+        } else {
+            call_plan::CallPlan::of(&entry.unit)
+        };
+        true
     }
 
     pub fn len(&self) -> usize {

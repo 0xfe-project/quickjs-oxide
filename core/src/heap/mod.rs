@@ -268,6 +268,10 @@ impl Heap {
         &mut self.roots.stack
     }
 
+    pub fn roots_ref(&self) -> &RootStack {
+        &self.roots.stack
+    }
+
     pub fn handles(&mut self) -> &mut Handles {
         &mut self.roots.handles
     }
@@ -647,6 +651,35 @@ impl Heap {
 
     pub(crate) fn raw_slot(&self, object: ObjectId, slot: u32) -> Value {
         self.values.get(self.objects.get(object.0).slots(), slot)
+    }
+
+    /// The current shape of `object`.
+    #[inline]
+    pub fn object_shape(&self, object: ObjectId) -> ShapeId {
+        self.objects.get(object.0).shape
+    }
+
+    /// Reads named property slot `slot` of `object` directly when in bounds.
+    #[inline]
+    pub fn object_slot(&self, object: ObjectId, slot: u32) -> Option<Value> {
+        let slots = self.objects.get(object.0).slots();
+        if slot < slots.len {
+            Some(self.values.get(slots, slot))
+        } else {
+            None
+        }
+    }
+
+    /// Writes named property slot `slot` of `object` directly when in bounds.
+    #[inline]
+    pub fn set_object_slot(&mut self, object: ObjectId, slot: u32, value: Value) -> bool {
+        let slots = self.objects.get(object.0).slots();
+        if slot < slots.len {
+            self.values.set(slots, slot, value);
+            true
+        } else {
+            false
+        }
     }
 
     // ---- arrays and elements ----

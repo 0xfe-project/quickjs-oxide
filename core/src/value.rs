@@ -159,6 +159,12 @@ impl Value {
         self.0
     }
 
+    /// Reconstructs a `Value` from its raw 64-bit NaN-boxed bit pattern.
+    #[inline]
+    pub const fn from_bits(bits: u64) -> Value {
+        Value(bits)
+    }
+
     #[inline]
     pub fn kind(self) -> Kind {
         let tag = (self.0 >> TAG_SHIFT) as u32;
