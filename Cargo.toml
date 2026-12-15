@@ -53,7 +53,7 @@ name = "main_thread_stack_probe"
 harness = false
 
 [workspace]
-members = ["adapters/native", "adapters/web", ".", "apps/cli", "apps/web", "conformance/test262", "core", "regexp", "tachyon-frontend"]
+members = ["adapters/native", "adapters/web", ".", "apps/cli", "apps/web", "conformance/test262", "core", "regexp", "tachyon-frontend", "tachyon-ffi"]
 default-members = [".", "apps/cli"]
 resolver = "3"
 

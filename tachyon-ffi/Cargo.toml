@@ -1,0 +1,30 @@
+[package]
+name = "tachyon-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "C ABI over quickjs-oxide core (values, GC roots, objects, properties, calls, exceptions, RegExp, compilation)"
+
+include = ["/src", "/include", "/csrc", "/README.md"]
+
+[lints]
+workspace = true
+
+[lib]
+name = "tachyon_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+quickjs-oxide = { workspace = true }
+oxide-core = { workspace = true }
+oxide-regexp = { workspace = true }
+safer-ffi = { version = "0.1.13", default-features = false, features = ["alloc"] }
+
+[features]
+default = []
+# Generates include/tachyon.h from the exported items. It needs std (the
+# header writer uses std::fs), so it turns safer-ffi's std on.
+headers = ["safer-ffi/headers"]
