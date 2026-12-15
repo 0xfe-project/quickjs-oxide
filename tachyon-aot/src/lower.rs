@@ -143,7 +143,19 @@ impl<'a> ModuleLowerer<'a> {
                 }
         }
 
+        for (fid, func) in hoisted {
+            self.lower_function_into(fid, func, &[]);
+        }
+
+        let mut shared_globals = std::collections::HashSet::new();
+        for f in self.module.functions.iter().skip(1) {
+            if let FunctionLowering::Compiled { body, .. } = &f.lowering {
+                collect_referenced_globals_stmts(body, &self.module.strings, &mut shared_globals);
+            }
+        }
+
         let mut fn_ctx = FnLowerer::new(entry_id, ValType::JsVal, Vec::new());
+        fn_ctx.shared_globals = shared_globals;
         let mut body = Vec::new();
         let mut fallback: Option<FallbackReason> = None;
 
@@ -171,10 +183,6 @@ impl<'a> ModuleLowerer<'a> {
                 safepoints: Vec::new(),
             },
         };
-
-        for (fid, func) in hoisted {
-            self.lower_function_into(fid, func, &[]);
-        }
 
         entry_id
     }
@@ -704,6 +712,15 @@ impl FnLowerer {
                         ty = ie.ty;
                     }
 
+            if self.shared_globals.contains(&name) {
+                let sid = m.module.intern_string(&name);
+                let val = match init_expr {
+                    Some(ie) => coerce_expr(ie, ValType::JsVal),
+                    None => Expr::const_undefined(),
+                };
+                out.push(Stmt::assign_global(sid, val));
+                continue;
+            }
             let local_id = self.alloc_local(name.clone(), ty, false, sym);
 
             if let Some(bm) = meta {
@@ -1566,5 +1583,158 @@ fn typed_array_ctor(name: &str) -> Option<TypedArrayKind> {
         "BigInt64Array" => Some(TypedArrayKind::BigInt64),
         "BigUint64Array" => Some(TypedArrayKind::BigUint64),
         _ => None,
+    }
+}
+
+fn collect_referenced_globals_stmts(
+    stmts: &[Stmt],
+    strings: &[String],
+    out: &mut std::collections::HashSet<String>,
+) {
+    for s in stmts {
+        match &s.kind {
+            crate::ir::StmtKind::Expr(e) => collect_referenced_globals_expr(e, strings, out),
+            crate::ir::StmtKind::AssignLocal { value, .. }
+            | crate::ir::StmtKind::AssignUpvalue { value, .. } => {
+                collect_referenced_globals_expr(value, strings, out);
+            }
+            crate::ir::StmtKind::AssignGlobal { name, value, .. } => {
+                if let Some(s) = strings.get(name.0 as usize) {
+                    out.insert(s.clone());
+                }
+                collect_referenced_globals_expr(value, strings, out);
+            }
+            crate::ir::StmtKind::PropSet { object, key, value, .. } => {
+                collect_referenced_globals_expr(object, strings, out);
+                if let PropKey::Computed(k) = key {
+                    collect_referenced_globals_expr(k, strings, out);
+                }
+                collect_referenced_globals_expr(value, strings, out);
+            }
+            crate::ir::StmtKind::ElemSet { container, index, value, .. } => {
+                collect_referenced_globals_expr(container, strings, out);
+                collect_referenced_globals_expr(index, strings, out);
+                collect_referenced_globals_expr(value, strings, out);
+            }
+            crate::ir::StmtKind::Block { body, .. } => {
+                collect_referenced_globals_stmts(body, strings, out);
+            }
+            crate::ir::StmtKind::If { cond, then_body, else_body } => {
+                collect_referenced_globals_expr(cond, strings, out);
+                collect_referenced_globals_stmts(then_body, strings, out);
+                if let Some(eb) = else_body {
+                    collect_referenced_globals_stmts(eb, strings, out);
+                }
+            }
+            crate::ir::StmtKind::Loop { cond, update, body, .. } => {
+                if let Some(c) = cond {
+                    collect_referenced_globals_expr(c, strings, out);
+                }
+                collect_referenced_globals_stmts(body, strings, out);
+                if let Some(u) = update {
+                    collect_referenced_globals_stmts(u, strings, out);
+                }
+            }
+            crate::ir::StmtKind::Switch { subject, cases, default_body, .. } => {
+                collect_referenced_globals_expr(subject, strings, out);
+                for c in cases {
+                    collect_referenced_globals_expr(&c.test, strings, out);
+                    collect_referenced_globals_stmts(&c.body, strings, out);
+                }
+                if let Some(d) = default_body {
+                    collect_referenced_globals_stmts(d, strings, out);
+                }
+            }
+            crate::ir::StmtKind::Return { value } => {
+                if let Some(v) = value {
+                    collect_referenced_globals_expr(v, strings, out);
+                }
+            }
+            crate::ir::StmtKind::Try { try_body, catch_body, finally_body, .. } => {
+                collect_referenced_globals_stmts(try_body, strings, out);
+                if let Some(cb) = catch_body {
+                    collect_referenced_globals_stmts(cb, strings, out);
+                }
+                if let Some(fb) = finally_body {
+                    collect_referenced_globals_stmts(fb, strings, out);
+                }
+            }
+            crate::ir::StmtKind::Throw { value, .. } => {
+                collect_referenced_globals_expr(value, strings, out);
+            }
+            crate::ir::StmtKind::Break { .. } | crate::ir::StmtKind::Continue { .. } => {}
+        }
+    }
+}
+
+fn collect_referenced_globals_expr(
+    expr: &Expr,
+    strings: &[String],
+    out: &mut std::collections::HashSet<String>,
+) {
+    match &expr.kind {
+        crate::ir::ExprKind::GlobalGet { name } => {
+            if let Some(s) = strings.get(name.0 as usize) {
+                out.insert(s.clone());
+            }
+        }
+        crate::ir::ExprKind::Binary { lhs, rhs, .. } => {
+            collect_referenced_globals_expr(lhs, strings, out);
+            collect_referenced_globals_expr(rhs, strings, out);
+        }
+        crate::ir::ExprKind::Unary { arg, .. }
+        | crate::ir::ExprKind::Convert { arg, .. }
+        | crate::ir::ExprKind::NewTypedArray { arg, .. } => {
+            collect_referenced_globals_expr(arg, strings, out);
+        }
+        crate::ir::ExprKind::Select { cond, then_expr, else_expr } => {
+            collect_referenced_globals_expr(cond, strings, out);
+            collect_referenced_globals_expr(then_expr, strings, out);
+            collect_referenced_globals_expr(else_expr, strings, out);
+        }
+        crate::ir::ExprKind::NewObj { values, .. } => {
+            for v in values {
+                collect_referenced_globals_expr(v, strings, out);
+            }
+        }
+        crate::ir::ExprKind::NewArray { elements, .. } => {
+            for e in elements {
+                collect_referenced_globals_expr(e, strings, out);
+            }
+        }
+        crate::ir::ExprKind::PropGet { object, key, .. } => {
+            collect_referenced_globals_expr(object, strings, out);
+            if let PropKey::Computed(k) = key {
+                collect_referenced_globals_expr(k, strings, out);
+            }
+        }
+        crate::ir::ExprKind::ElemGet { container, index, .. } => {
+            collect_referenced_globals_expr(container, strings, out);
+            collect_referenced_globals_expr(index, strings, out);
+        }
+        crate::ir::ExprKind::LenGet { container } => {
+            collect_referenced_globals_expr(container, strings, out);
+        }
+        crate::ir::ExprKind::CallDirect { args, .. }
+        | crate::ir::ExprKind::CallAbi { args, .. } => {
+            for a in args {
+                collect_referenced_globals_expr(a, strings, out);
+            }
+        }
+        crate::ir::ExprKind::CallDynamic { callee, this_arg, args, .. } => {
+            collect_referenced_globals_expr(callee, strings, out);
+            if let Some(t) = this_arg {
+                collect_referenced_globals_expr(t, strings, out);
+            }
+            for a in args {
+                collect_referenced_globals_expr(a, strings, out);
+            }
+        }
+        crate::ir::ExprKind::MakeClosure { captures, .. } => {
+            for c in captures {
+                collect_referenced_globals_expr(c, strings, out);
+            }
+        }
+        _ => {}
     }
 }

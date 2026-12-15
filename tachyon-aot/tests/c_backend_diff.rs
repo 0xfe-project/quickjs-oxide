@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use quickjs_oxide::engine::api::core::{EvalOptions, Host, QjsHelpers, Runtime, RuntimeOptions, Stream};
+use quickjs_oxide::engine::api::core::{
+    EvalOptions, Host, QjsHelpers, Runtime, RuntimeOptions, Stream,
+};
 use tachyon_aot::{
     CBackend, CBackendConfig, NativeBuildConfig, ParseGoal, SourceKind, compile_source_to_native,
     compile_with_backend, lower_source,
@@ -55,7 +57,7 @@ fn run_interpreter(source: &str, source_kind: SourceKind) -> (bool, String) {
             .expect("frontend lower")
             .code
     } else {
-        [invalid URL]_owned()
+        source.to_owned()
     };
     let stdout = Arc::new(Mutex::new(Vec::new()));
     let stderr = Arc::new(Mutex::new(Vec::new()));
@@ -72,7 +74,7 @@ fn run_interpreter(source: &str, source_kind: SourceKind) -> (bool, String) {
         .expect("install_qjs_helpers");
     let ok = match ctx.eval_with_options(&js, &EvalOptions::default()) {
         Ok(_) => {
-            let _ = [invalid URL]_jobs();
+            let _ = rt.run_jobs();
             true
         }
         Err(_) => false,
@@ -81,7 +83,12 @@ fn run_interpreter(source: &str, source_kind: SourceKind) -> (bool, String) {
     (ok, out)
 }
 
-fn run_native_aot(case_name: &str, source: &str, source_kind: SourceKind, gc_enabled: bool) -> (bool, String) {
+fn run_native_aot(
+    case_name: &str,
+    source: &str,
+    source_kind: SourceKind,
+    gc_enabled: bool,
+) -> (bool, String) {
     let root = workspace_root();
     let lib = ensure_tachyon_abi_staticlib();
     let mut cfg = NativeBuildConfig::for_workspace(&root, false);
@@ -92,7 +99,11 @@ fn run_native_aot(case_name: &str, source: &str, source_kind: SourceKind, gc_ena
     } else {
         0
     };
-    let ext = if matches!(source_kind, SourceKind::TypeScript) { "ts" } else { "js" };
+    let ext = if matches!(source_kind, SourceKind::TypeScript) {
+        "ts"
+    } else {
+        "js"
+    };
     let filename = format!("{case_name}.{ext}");
     let out_dir = std::env::temp_dir().join("tachyon_aot_diff_tests");
     let _ = std::fs::create_dir_all(&out_dir);
@@ -112,7 +123,6 @@ fn run_native_aot(case_name: &str, source: &str, source_kind: SourceKind, gc_ena
     )
     .unwrap_or_else(|e| panic!("native build failed for {case_name}: {e}"));
 
-    // Mandatory flag invariant check.
     assert!(
         artifact.cflags.iter().any(|f| f == "-ffp-contract=off"),
         "missing mandatory -ffp-contract=off"
@@ -169,7 +179,7 @@ fn diff_numeric_edge_cases_nan_negzero_inf_overflow() {
         function checkEdges(): void {
             const z = 0;
             const nz = -z;
-            console.log("negzero", [invalid URL](nz, -0), 1 / nz === -Infinity, 1 / z === Infinity);
+            console.log("negzero", Object.is(nz, -0), 1 / nz === -Infinity, 1 / z === Infinity);
             const nan = 0 / 0;
             console.log("nan", Number.isNaN(nan), nan === nan, nan !== nan);
             const maxI32 = 2147483647;
@@ -177,7 +187,7 @@ fn diff_numeric_edge_cases_nan_negzero_inf_overflow() {
             console.log("overflow", maxI32 + 1, minI32 - 1, -minI32, 100000 * 100000);
             console.log("rem", -7 % 3, 7 % -3, -7 % -3);
             console.log("bit", (-1) >>> 0, (1 << 31), (1 << 31) >> 1, ~0, 5 ^ 3);
-            console.log("math", Math.floor(-1.2), Math.ceil(-1.2), Math.trunc(-1.9), Math.round(-0.5), [invalid URL](Math.round(-0.5), -0), Math.sqrt(9), Math.abs(-42));
+            console.log("math", Math.floor(-1.2), Math.ceil(-1.2), Math.trunc(-1.9), Math.round(-0.5), Object.is(Math.round(-0.5), -0), Math.sqrt(9), Math.abs(-42));
         }
         checkEdges();
     "#;
@@ -251,7 +261,7 @@ fn diff_closures_upvalues_and_higher_order() {
         console.log(c1(), c1(), c2(), c1(), add7(35));
 
         const arr = [1, 2, 3, 4, 5];
-        const mapped = [invalid URL]((x: number) => x * 3);
+        const mapped = arr.map((x: number) => x * 3);
         const filtered = mapped.filter((x: number) => x > 6);
         console.log(mapped.join(","), filtered.join(","));
     "#;
@@ -337,7 +347,6 @@ fn diff_hybrid_fallback_and_gc_disabled_baseline() {
     "#;
     assert_diff("hybrid_fallback", src, SourceKind::TypeScript);
 
-    // Also verify TACHYON_GC_ENABLED=0 pure numeric baseline matches interpreter.
     let num_src = r#"
         let s = 0;
         for (let i = 0; i < 10000; i++) s = (s + i * 3 + 7) % 999983;
