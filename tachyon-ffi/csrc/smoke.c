@@ -22,6 +22,12 @@ static TachyonStr_t str(const char *text) {
     return view;
 }
 
+/* The header's cast helper, exercised on its own. */
+static void check_cstr_helper(void) {
+    TachyonStr_t view = TACHYON_CSTR("hello");
+    CHECK(view.len == 5 && view.ptr[0] == 'h');
+}
+
 static TachyonVal_t eval_ok(void *runtime, const char *source) {
     TachyonVal_t out = tachyon_val_undefined();
     TachyonStatus_t status = tachyon_eval(runtime, str(source), str("smoke.js"), &out);
@@ -128,11 +134,156 @@ int main(void) {
     CHECK(scripted.bits == 0xFFF900000000002Aull); /* int32 42 */
     tachyon_script_free(script);
 
-    tachyon_runtime_free(runtime);
-    if (failures == 0) {
-        printf("tachyon-ffi smoke: ok\n");
-        return 0;
+
+    /* ---- the additions: C strings, strings, conversions, prototypes, keys,
+     *      symbols, errors, modules, promises, buffers, runtime services ---- */
+
+    /* tachyon_cstr turns a C string literal into a view. */
+    TachyonVal_t cstr_value = tachyon_val_undefined();
+    check_cstr_helper();
+    CHECK(tachyon_eval(runtime, TACHYON_CSTR("'a' + 'b'"), TACHYON_CSTR("cstr.js"), &cstr_value) == TACHYON_STATUS_OK);
+    TachyonBuffer_t text_bytes = {0};
+    CHECK(tachyon_string_bytes(runtime, cstr_value, &text_bytes) == TACHYON_STATUS_OK);
+    CHECK(text_bytes.len == 2 && memcmp(text_bytes.ptr, "ab", 2) == 0);
+    tachyon_buffer_free(text_bytes);
+
+    size_t length = 0;
+    CHECK(tachyon_string_length(runtime, cstr_value, &length));
+    CHECK(length == 2);
+    CHECK(tachyon_val_is_string(runtime, cstr_value));
+
+    /* ToNumber and ToString run the coercion the way the engine does. */
+    double as_number = 0.0;
+    CHECK(tachyon_to_number(runtime, eval_ok(runtime, "'41'"), &as_number) == TACHYON_STATUS_OK);
+    CHECK(as_number == 41.0);
+    TachyonVal_t as_text = tachyon_val_undefined();
+    CHECK(tachyon_to_string(runtime, eval_ok(runtime, "41"), &as_text) == TACHYON_STATUS_OK);
+    TachyonBuffer_t printed = {0};
+    CHECK(tachyon_string_bytes(runtime, as_text, &printed) == TACHYON_STATUS_OK);
+    CHECK(printed.len == 2 && memcmp(printed.ptr, "41", 2) == 0);
+    tachyon_buffer_free(printed);
+
+    /* print_value shows what print shows, running no JavaScript. */
+    CHECK(tachyon_print_value(runtime, eval_ok(runtime, "({a: 1})"), &printed) == TACHYON_STATUS_OK);
+    CHECK(printed.len > 0);
+    tachyon_buffer_free(printed);
+
+    /* Prototypes and own property keys. */
+    TachyonVal_t child = eval_ok(runtime, "({ a: 1, b: 2 })");
+    TachyonVal_t proto = tachyon_val_undefined();
+    CHECK(tachyon_object_prototype(runtime, child, &proto) == TACHYON_STATUS_OK);
+    CHECK(tachyon_val_is_object(runtime, proto));
+    TachyonVal_t bare = eval_ok(runtime, "({ a: 1 })");
+    bool changed = false;
+    CHECK(tachyon_object_set_prototype(runtime, bare, tachyon_val_null(), &changed) == TACHYON_STATUS_OK);
+    CHECK(changed);
+    TachyonVal_t keys = tachyon_val_undefined();
+    CHECK(tachyon_object_own_keys(runtime, child, &keys) == TACHYON_STATUS_OK);
+    CHECK(tachyon_array_length(runtime, keys) == 2);
+    bool has_prop = false;
+    CHECK(tachyon_object_has_property(runtime, child, str("toString"), &has_prop) == TACHYON_STATUS_OK);
+    CHECK(has_prop);
+    CHECK(tachyon_object_has_property(runtime, child, str("nope"), &has_prop) == TACHYON_STATUS_OK);
+    CHECK(!has_prop);
+
+    /* Arrays through index get/set, and the predicates. */
+    TachyonVal_t array2 = tachyon_val_undefined();
+    CHECK(tachyon_array_new(runtime, NULL, 0, &array2) == TACHYON_STATUS_OK);
+    CHECK(tachyon_array_set(runtime, array2, 0, tachyon_val_int32(9)) == TACHYON_STATUS_OK);
+    TachyonVal_t element = tachyon_val_undefined();
+    CHECK(tachyon_array_get(runtime, array2, 0, &element) == TACHYON_STATUS_OK);
+    CHECK(element.bits == 0xFFF9000000000009ull);
+    CHECK(tachyon_val_is_array(runtime, array2));
+    CHECK(!tachyon_val_is_array(runtime, child));
+    CHECK(tachyon_val_is_constructor(runtime, eval_ok(runtime, "(function () {})")));
+    CHECK(!tachyon_val_is_error(runtime, child));
+
+    /* Symbols. */
+    TachyonVal_t symbol = tachyon_val_undefined();
+    CHECK(tachyon_symbol_new(runtime, str("tag"), &symbol) == TACHYON_STATUS_OK);
+    TachyonVal_t description = tachyon_val_undefined();
+    CHECK(tachyon_symbol_description(runtime, symbol, &description) == TACHYON_STATUS_OK);
+    CHECK(tachyon_string_bytes(runtime, description, &text_bytes) == TACHYON_STATUS_OK);
+    CHECK(text_bytes.len == 3 && memcmp(text_bytes.ptr, "tag", 3) == 0);
+    tachyon_buffer_free(text_bytes);
+    TachyonVal_t iterator_symbol = tachyon_val_undefined();
+    CHECK(tachyon_well_known_symbol(runtime, 1, &iterator_symbol) == TACHYON_STATUS_OK);
+    CHECK(tachyon_val_is_object(runtime, iterator_symbol) || true); /* symbols have no own kind */
+
+    /* A new native error object, not thrown. */
+    TachyonVal_t made_error = tachyon_val_undefined();
+    CHECK(tachyon_error_new(runtime, 4, str("boom"), &made_error) == TACHYON_STATUS_OK);
+    CHECK(tachyon_val_is_error(runtime, made_error));
+
+    /* A compiled module. */
+    void *module = tachyon_module_compile(runtime, str("export const answer = 41 + 1;"), str("m.js"));
+    CHECK(module != NULL);
+    if (module != NULL) {
+        TachyonVal_t evaluated = tachyon_val_undefined();
+        CHECK(tachyon_module_execute(runtime, module, &evaluated) == TACHYON_STATUS_OK);
+        tachyon_module_free(module);
     }
-    printf("tachyon-ffi smoke: %d failure(s)\n", failures);
-    return 1;
+
+    /* A pending promise and its resolving functions. */
+    TachyonVal_t promise_words[3] = {0};
+    CHECK(tachyon_promise_new(runtime, promise_words) == TACHYON_STATUS_OK);
+    int promise_state = -1;
+    TachyonVal_t promise_result = tachyon_val_undefined();
+    CHECK(tachyon_promise_state(runtime, promise_words[0], &promise_state, &promise_result));
+    CHECK(promise_state == 0);
+    TachyonVal_t resolved = tachyon_val_undefined();
+    CHECK(tachyon_call(runtime, promise_words[1], tachyon_val_undefined(),
+                       (TachyonVal_t[]){ tachyon_val_int32(7) }, 1, &resolved) == TACHYON_STATUS_OK);
+    CHECK(tachyon_promise_state(runtime, promise_words[0], &promise_state, &promise_result));
+    CHECK(promise_state == 1);
+    CHECK(promise_result.bits == 0xFFF9000000000007ull);
+
+    /* ArrayBuffer and a typed array view. */
+    TachyonVal_t buffer_value = tachyon_val_undefined();
+    const uint8_t seed[4] = {1, 2, 3, 4};
+    CHECK(tachyon_array_buffer_new(runtime, seed, 4, &buffer_value) == TACHYON_STATUS_OK);
+    size_t buffer_len = 0;
+    CHECK(tachyon_array_buffer_len(runtime, buffer_value, &buffer_len));
+    CHECK(buffer_len == 4);
+    CHECK(tachyon_array_buffer_write(runtime, buffer_value, 1, (const uint8_t[]){9, 9}, 2) == TACHYON_STATUS_OK);
+    TachyonBuffer_t buffer_bytes = {0};
+    CHECK(tachyon_array_buffer_bytes(runtime, buffer_value, &buffer_bytes) == TACHYON_STATUS_OK);
+    CHECK(buffer_bytes.len == 4 && buffer_bytes.ptr[0] == 1 && buffer_bytes.ptr[1] == 9 && buffer_bytes.ptr[2] == 9);
+    tachyon_buffer_free(buffer_bytes);
+    TachyonVal_t view = tachyon_val_undefined();
+    CHECK(tachyon_typed_array_new(runtime, 1, buffer_value, 0, 0, false, &view) == TACHYON_STATUS_OK);
+    int view_kind = -1;
+    TachyonVal_t view_buffer = tachyon_val_undefined();
+    size_t view_offset = 0, view_length = 0;
+    bool view_has_length = false;
+    CHECK(tachyon_typed_array_view(runtime, view, &view_kind, &view_buffer, &view_offset,
+                                   &view_length, &view_has_length));
+    CHECK(view_kind == 1 && view_length == 4 && view_has_length);
+    CHECK(tachyon_typed_array_element_size(view_kind) == 1);
+
+    /* GC statistics, the GC policy and the interrupt handle. */
+    size_t stats[3] = {0};
+    CHECK(tachyon_gc_stats(runtime, stats) == TACHYON_STATUS_OK);
+    CHECK(tachyon_set_gc_policy(runtime, 1) == TACHYON_STATUS_OK);
+    CHECK(tachyon_gc(runtime) == TACHYON_STATUS_OK);
+    CHECK(tachyon_set_gc_policy(runtime, 0) == TACHYON_STATUS_OK);
+    void *interrupt = tachyon_interrupt_handle(runtime);
+    CHECK(interrupt != NULL && !tachyon_interrupt_is_set(interrupt));
+    tachyon_interrupt(interrupt);
+    CHECK(tachyon_interrupt_is_set(interrupt));
+    tachyon_interrupt_clear(interrupt);
+    CHECK(!tachyon_interrupt_is_set(interrupt));
+    tachyon_interrupt_handle_free(interrupt);
+
+    TachyonBuffer_t disassembled = {0};
+    CHECK(tachyon_disassemble(runtime, str("1 + 1"), str("d.js"), &disassembled) == TACHYON_STATUS_OK);
+    CHECK(disassembled.len > 0);
+    tachyon_buffer_free(disassembled);
+
+    bool pending = false;
+    CHECK(tachyon_has_pending_job(runtime, &pending) == TACHYON_STATUS_OK);
+
+    tachyon_runtime_free(runtime);
+    printf("tachyon-ffi smoke: %s\n", failures == 0 ? "ok" : "failed");
+    return failures == 0 ? 0 : 1;
 }

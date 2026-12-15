@@ -9,6 +9,11 @@
 
 #ifndef __TACHYON_H__
 #define __TACHYON_H__
+#ifndef TACHYON_CSTR
+/* A C string literal as the view TachyonStr_t the entries take. */
+#define TACHYON_CSTR(literal) tachyon_cstr((int8_t const *)(literal))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,12 +31,18 @@ typedef struct TachyonVal {
 } TachyonVal_t;
 
 /** \brief
- *  The length of an array, or `None` when the word is not an array.
+ *  An owned byte buffer handed back to C. `tachyon_buffer_free` releases it.
  */
-int64_t
-tachyon_array_length (
-    void * runtime,
-    TachyonVal_t value);
+typedef struct TachyonBuffer {
+    /** <No documentation available> */
+    uint8_t * ptr;
+
+    /** <No documentation available> */
+    size_t len;
+
+    /** <No documentation available> */
+    size_t cap;
+} TachyonBuffer_t;
 
 /** \brief
  *  What a fallible entry did.
@@ -61,6 +72,74 @@ enum TachyonStatus {
 TachyonStatus_t;
 
 /** \brief
+ *  A copy of a buffer's bytes.
+ */
+TachyonStatus_t
+tachyon_array_buffer_bytes (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonBuffer_t * out);
+
+/** \brief
+ *  Detaches an ArrayBuffer; anything else is ignored.
+ */
+TachyonStatus_t
+tachyon_array_buffer_detach (
+    void * runtime,
+    TachyonVal_t value);
+
+
+#include <stdbool.h>
+
+/** \brief
+ *  A buffer's length in bytes; false for a detached buffer or another object.
+ */
+bool
+tachyon_array_buffer_len (
+    void * runtime,
+    TachyonVal_t value,
+    size_t * out);
+
+/** \brief
+ *  A new ArrayBuffer holding a copy of the given bytes.
+ */
+TachyonStatus_t
+tachyon_array_buffer_new (
+    void * runtime,
+    uint8_t const * data,
+    size_t len,
+    TachyonVal_t * out);
+
+/** \brief
+ *  Writes bytes into a buffer at an offset.
+ */
+TachyonStatus_t
+tachyon_array_buffer_write (
+    void * runtime,
+    TachyonVal_t value,
+    size_t offset,
+    uint8_t const * data,
+    size_t len);
+
+/** \brief
+ *  An array element at an index.
+ */
+TachyonStatus_t
+tachyon_array_get (
+    void * runtime,
+    TachyonVal_t array,
+    uint32_t index,
+    TachyonVal_t * out);
+
+/** \brief
+ *  The length of an array, or `None` when the word is not an array.
+ */
+int64_t
+tachyon_array_length (
+    void * runtime,
+    TachyonVal_t value);
+
+/** \brief
  *  Creates an array from `values[0..len]`.
  */
 TachyonStatus_t
@@ -71,18 +150,14 @@ tachyon_array_new (
     TachyonVal_t * out);
 
 /** \brief
- *  An owned byte buffer handed back to C. `tachyon_buffer_free` releases it.
+ *  Sets an array element at an index.
  */
-typedef struct TachyonBuffer {
-    /** <No documentation available> */
-    uint8_t * ptr;
-
-    /** <No documentation available> */
-    size_t len;
-
-    /** <No documentation available> */
-    size_t cap;
-} TachyonBuffer_t;
+TachyonStatus_t
+tachyon_array_set (
+    void * runtime,
+    TachyonVal_t array,
+    uint32_t index,
+    TachyonVal_t value);
 
 /** \brief
  *  Frees a buffer from this library. Null and empty buffers are ignored.
@@ -136,11 +211,43 @@ tachyon_construct (
     TachyonVal_t * out);
 
 /** \brief
+ *  A NUL-terminated string pointer from C: `tachyon_cstr` turns a C string
+ *  literal into a `TachyonStr`, so callers need not compute the length.
+ *
+ *  The pointer must stay valid for the duration of the call; the helper does
+ *  not copy.
+ */
+TachyonStr_t
+tachyon_cstr (
+    int8_t const * text);
+
+/** \brief
+ *  The engine's disassembly of a source text.
+ */
+TachyonStatus_t
+tachyon_disassemble (
+    void * runtime,
+    TachyonStr_t source,
+    TachyonStr_t filename,
+    TachyonBuffer_t * out);
+
+/** \brief
  *  The text of the last `Failed` entry.
  */
 char *
 tachyon_error (
     void * runtime);
+
+/** \brief
+ *  A new native error object, not thrown. Kind: 0 Eval, 1 Range,
+ *  2 Reference, 3 Syntax, 4 Type, 5 Uri, 6 Internal, 7 Aggregate.
+ */
+TachyonStatus_t
+tachyon_error_new (
+    void * runtime,
+    int32_t kind,
+    TachyonStr_t message,
+    TachyonVal_t * out);
 
 /** \brief
  *  Compiles and runs `source` as a script named `filename`.
@@ -183,6 +290,14 @@ tachyon_gc (
     void * runtime);
 
 /** \brief
+ *  The GC counters: reserved bytes, live bytes and object count.
+ */
+TachyonStatus_t
+tachyon_gc_stats (
+    void * runtime,
+    size_t * out);
+
+/** \brief
  *  The runtime's global object.
  */
 TachyonStatus_t
@@ -191,11 +306,79 @@ tachyon_global_object (
     TachyonVal_t * out);
 
 /** \brief
+ *  Whether a job is waiting in the job queue.
+ */
+TachyonStatus_t
+tachyon_has_pending_job (
+    void * runtime,
+    bool * out);
+
+/** \brief
  *  The live bytes of the heap.
  */
 size_t
 tachyon_heap_bytes (
     void * runtime);
+
+/** \brief
+ *  Raises the interrupt: the next check in a running script stops it.
+ */
+void
+tachyon_interrupt (
+    void * handle);
+
+/** \brief
+ *  Clears the interrupt flag.
+ */
+void
+tachyon_interrupt_clear (
+    void * handle);
+
+/** \brief
+ *  The engine's interrupt flag, for stopping a running script.
+ */
+void *
+tachyon_interrupt_handle (
+    void * runtime);
+
+/** \brief
+ *  Releases an interrupt handle.
+ */
+void
+tachyon_interrupt_handle_free (
+    void * handle);
+
+/** \brief
+ *  Whether the interrupt flag is set.
+ */
+bool
+tachyon_interrupt_is_set (
+    void * handle);
+
+/** \brief
+ *  Compiles source as the module named filename.
+ */
+void *
+tachyon_module_compile (
+    void * runtime,
+    TachyonStr_t source,
+    TachyonStr_t filename);
+
+/** \brief
+ *  Links and evaluates a compiled module; the promise of its evaluation.
+ */
+TachyonStatus_t
+tachyon_module_execute (
+    void * runtime,
+    void * module,
+    TachyonVal_t * out);
+
+/** \brief
+ *  Releases a compiled module.
+ */
+void
+tachyon_module_free (
+    void * module);
 
 /** \brief
  *  `delete object[key]`.
@@ -216,9 +399,6 @@ tachyon_object_get (
     TachyonStr_t key,
     TachyonVal_t * out);
 
-
-#include <stdbool.h>
-
 /** \brief
  *  Whether `key in object`.
  */
@@ -226,6 +406,16 @@ TachyonStatus_t
 tachyon_object_has (
     void * runtime,
     TachyonVal_t object,
+    TachyonStr_t key,
+    bool * out);
+
+/** \brief
+ *  Whether the object has the property anywhere on its prototype chain.
+ */
+TachyonStatus_t
+tachyon_object_has_property (
+    void * runtime,
+    TachyonVal_t value,
     TachyonStr_t key,
     bool * out);
 
@@ -238,6 +428,24 @@ tachyon_object_new (
     TachyonVal_t * out);
 
 /** \brief
+ *  The object's own property keys as an array of strings.
+ */
+TachyonStatus_t
+tachyon_object_own_keys (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonVal_t * out);
+
+/** \brief
+ *  The object's prototype, or undefined for null.
+ */
+TachyonStatus_t
+tachyon_object_prototype (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonVal_t * out);
+
+/** \brief
  *  `object[key] = value`, with `key` read as a UTF-8 property name.
  */
 TachyonStatus_t
@@ -246,6 +454,45 @@ tachyon_object_set (
     TachyonVal_t object,
     TachyonStr_t key,
     TachyonVal_t value);
+
+/** \brief
+ *  Sets the object's prototype; undefined for null.
+ */
+TachyonStatus_t
+tachyon_object_set_prototype (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonVal_t prototype,
+    bool * out);
+
+/** \brief
+ *  QuickJS's JS_PrintValue: what print shows, running no JavaScript.
+ */
+TachyonStatus_t
+tachyon_print_value (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonBuffer_t * out);
+
+/** \brief
+ *  A new pending promise with its resolving functions: the three out words
+ *  are the promise, resolve and reject.
+ */
+TachyonStatus_t
+tachyon_promise_new (
+    void * runtime,
+    TachyonVal_t * out);
+
+/** \brief
+ *  A promise's state: 0 pending, 1 fulfilled, 2 rejected; false when the
+ *  value is not a promise.
+ */
+bool
+tachyon_promise_state (
+    void * runtime,
+    TachyonVal_t value,
+    int32_t * out_state,
+    TachyonVal_t * out_result);
 
 /** \brief
  *  Compiles a RegExp pattern. Returns null and sets `tachyon_error` when the
@@ -311,11 +558,115 @@ tachyon_script_free (
     void * script);
 
 /** \brief
+ *  Sets the GC policy: 0 automatic, 1 manual.
+ */
+TachyonStatus_t
+tachyon_set_gc_policy (
+    void * runtime,
+    int32_t policy);
+
+/** \brief
+ *  Sets the GC stress interval; 0 turns stress off.
+ */
+TachyonStatus_t
+tachyon_set_gc_stress (
+    void * runtime,
+    uint32_t interval);
+
+/** \brief
+ *  A string's UTF-8 bytes. Failed for a non-string.
+ */
+TachyonStatus_t
+tachyon_string_bytes (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonBuffer_t * out);
+
+/** \brief
  *  Frees a `char_p` string returned by this library.
  */
 void
 tachyon_string_free (
     char * text);
+
+/** \brief
+ *  The length of a string in UTF-16 code units; false for a non-string.
+ */
+bool
+tachyon_string_length (
+    void * runtime,
+    TachyonVal_t value,
+    size_t * out);
+
+/** \brief
+ *  The description of a symbol, undefined when it has none.
+ */
+TachyonStatus_t
+tachyon_symbol_description (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonVal_t * out);
+
+/** \brief
+ *  A new symbol with the given description.
+ */
+TachyonStatus_t
+tachyon_symbol_new (
+    void * runtime,
+    TachyonStr_t description,
+    TachyonVal_t * out);
+
+/** \brief
+ *  ToNumber(value), as an f64.
+ */
+TachyonStatus_t
+tachyon_to_number (
+    void * runtime,
+    TachyonVal_t value,
+    double * out);
+
+/** \brief
+ *  ToString(value) as a new string word.
+ */
+TachyonStatus_t
+tachyon_to_string (
+    void * runtime,
+    TachyonVal_t value,
+    TachyonVal_t * out);
+
+/** \brief
+ *  The element byte width of a typed array kind.
+ */
+size_t
+tachyon_typed_array_element_size (
+    int32_t kind);
+
+/** \brief
+ *  new <Kind>Array(buffer, byte_offset, length); length is ignored when
+ *  has_length is false.
+ */
+TachyonStatus_t
+tachyon_typed_array_new (
+    void * runtime,
+    int32_t kind,
+    TachyonVal_t buffer,
+    size_t byte_offset,
+    size_t length,
+    bool has_length,
+    TachyonVal_t * out);
+
+/** \brief
+ *  A typed array's view of its buffer. False for anything but a typed array.
+ */
+bool
+tachyon_typed_array_view (
+    void * runtime,
+    TachyonVal_t value,
+    int32_t * out_kind,
+    TachyonVal_t * out_buffer,
+    size_t * out_byte_offset,
+    size_t * out_length,
+    bool * out_has_length);
 
 /** \brief
  *  A boolean.
@@ -348,10 +699,34 @@ tachyon_val_int32_value (
     int32_t * out);
 
 /** \brief
+ *  Whether the value is an array (IsArray).
+ */
+bool
+tachyon_val_is_array (
+    void * runtime,
+    TachyonVal_t value);
+
+/** \brief
  *  Whether the word is callable.
  */
 bool
 tachyon_val_is_callable (
+    void * runtime,
+    TachyonVal_t value);
+
+/** \brief
+ *  Whether the value can be used as a constructor.
+ */
+bool
+tachyon_val_is_constructor (
+    void * runtime,
+    TachyonVal_t value);
+
+/** \brief
+ *  Whether the value is an Error instance.
+ */
+bool
+tachyon_val_is_error (
     void * runtime,
     TachyonVal_t value);
 
@@ -367,6 +742,14 @@ tachyon_val_is_null (
  */
 bool
 tachyon_val_is_object (
+    void * runtime,
+    TachyonVal_t value);
+
+/** \brief
+ *  Whether the word is a string.
+ */
+bool
+tachyon_val_is_string (
     void * runtime,
     TachyonVal_t value);
 
@@ -447,6 +830,15 @@ tachyon_val_type_of_bytes (
  */
 TachyonVal_t
 tachyon_val_undefined (void);
+
+/** \brief
+ *  A well-known symbol by index into WellKnownSymbol::ALL.
+ */
+TachyonStatus_t
+tachyon_well_known_symbol (
+    void * runtime,
+    uint32_t index,
+    TachyonVal_t * out);
 
 
 #ifdef __cplusplus

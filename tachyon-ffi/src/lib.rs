@@ -33,8 +33,9 @@ use core::slice;
 use safer_ffi::prelude::*;
 
 use quickjs_oxide::engine::api::core::{
-    CallableRef, Context, EvalOptions, FunctionBytecodeRef, ObjectRef, Runtime, RuntimeError,
-    Value as ApiValue,
+    CallableRef, Context, EvalOptions, FunctionBytecodeRef, GcPolicy, InterruptHandle, JsString,
+    ModuleBytecodeRef, NativeErrorKind, ObjectRef, PromiseState, PropertyKey, Runtime, RuntimeError,
+    TypedArrayKind, Value as ApiValue, WellKnownSymbol,
 };
 
 const TAG_SHIFT: u64 = 48;
@@ -165,6 +166,55 @@ impl TachyonStr {
         String::from_utf8_lossy(self.bytes()).into_owned()
     }
 }
+
+/// A NUL-terminated string pointer from C: `tachyon_cstr` turns a C string
+/// literal into a `TachyonStr`, so callers need not compute the length.
+///
+/// The pointer must stay valid for the duration of the call; the helper does
+/// not copy.
+#[ffi_export]
+pub fn tachyon_cstr(text: *const ::core::ffi::c_char) -> TachyonStr {
+    if text.is_null() {
+        return TachyonStr {
+            ptr: core::ptr::null(),
+            len: 0,
+        };
+    }
+    // SAFETY: the caller passes a NUL-terminated string; strlen stops at it.
+    let len = unsafe { libc_strlen(text) };
+    TachyonStr {
+        ptr: text as *const u8,
+        len,
+    }
+}
+
+/// The byte length of a NUL-terminated C string.
+///
+/// # Safety
+/// `text` must be a valid NUL-terminated string.
+unsafe fn libc_strlen(text: *const ::core::ffi::c_char) -> usize {
+    let mut len = 0usize;
+    loop {
+        // SAFETY: the caller promises a NUL-terminated string.
+        let byte = unsafe { *text.add(len) };
+        if byte == 0 {
+            return len;
+        }
+        len += 1;
+    }
+}
+
+/// A `TachyonStr` over a C string, as a `TachyonStr` the entry points take.
+/// `tachyon_cstr` is the same thing as a function; this is the struct
+/// literal form for callers that prefer not to call it.
+impl TachyonStr {
+    /// An empty view.
+    pub const EMPTY: TachyonStr = TachyonStr {
+        ptr: core::ptr::null(),
+        len: 0,
+    };
+}
+
 
 /// An owned byte buffer handed back to C. `tachyon_buffer_free` releases it.
 #[derive_ReprC]
@@ -851,8 +901,24 @@ fn generate_c_header() -> std::io::Result<()> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/tachyon.h");
     ::safer_ffi::headers::builder()
         .with_guard("__TACHYON_H__")
-        .to_file(path)?
-        .generate()
+        .to_file(&path)?
+        .generate()?;
+    // The generated header spells `c_char` as `int8_t`, so a C string
+    // literal (a `char *`) does not pass without a cast. `TACHYON_CSTR`
+    // is the cast, in one place.
+    let text = std::fs::read_to_string(&path)?;
+    let marker = "#ifdef __cplusplus";
+    let macro_text = "#ifndef TACHYON_CSTR\n".to_string()
+        + "/* A C string literal as the view TachyonStr_t the entries take. */\n"
+        + "#define TACHYON_CSTR(literal) tachyon_cstr((int8_t const *)(literal))\n"
+        + "#endif\n\n";
+    if let Some(at) = text.find(marker) {
+        let patched = format!("{}{}{}", &text[..at], macro_text, &text[at..]);
+        std::fs::write(&path, patched)?;
+    } else {
+        std::fs::write(&path, text)?;
+    }
+    Ok(())
 }
 
 /// One compiled RegExp program and the scratch buffers it runs with.
@@ -1080,5 +1146,959 @@ pub fn tachyon_val_type_of_bytes(
             TachyonStatus::Ok
         }
         Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- strings ----
+
+/// Whether the word is a string.
+#[ffi_export]
+pub fn tachyon_val_is_string(runtime: *mut ::core::ffi::c_void, value: TachyonVal) -> bool {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    matches!(runtime.load(value), ApiValue::String(_))
+}
+
+/// A string's UTF-8 bytes. Failed for a non-string.
+#[ffi_export]
+pub fn tachyon_string_bytes(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut TachyonBuffer,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonBuffer::empty();
+    let value = runtime.load(value);
+    let ApiValue::String(text) = value else {
+        runtime.error = String::from("not a string");
+        return TachyonStatus::Failed;
+    };
+    *out = TachyonBuffer::of(text.to_utf8_lossy().into_bytes());
+    TachyonStatus::Ok
+}
+
+/// The length of a string in UTF-16 code units; false for a non-string.
+#[ffi_export]
+pub fn tachyon_string_length(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut usize,
+) -> bool {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    match runtime.load(value) {
+        ApiValue::String(text) => {
+            *out = text.len();
+            true
+        }
+        _ => false,
+    }
+}
+
+// ---- conversions ----
+
+/// ToNumber(value), as an f64.
+#[ffi_export]
+pub fn tachyon_to_number(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut f64,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = f64::NAN;
+    let value = runtime.load(value);
+    match runtime.context.to_number(&value) {
+        Ok(number) => {
+            *out = number;
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// ToString(value) as a new string word.
+#[ffi_export]
+pub fn tachyon_to_string(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let value = runtime.load(value);
+    match runtime.context.to_js_string(&value) {
+        Ok(text) => {
+            *out = runtime.store(ApiValue::String(text));
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// QuickJS's JS_PrintValue: what print shows, running no JavaScript.
+#[ffi_export]
+pub fn tachyon_print_value(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut TachyonBuffer,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonBuffer::empty();
+    let value = runtime.load(value);
+    match runtime.context.print_value(&value) {
+        Ok(text) => {
+            *out = TachyonBuffer::of(text.into_bytes());
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- objects ----
+
+/// Whether the value is an array (IsArray).
+#[ffi_export]
+pub fn tachyon_val_is_array(runtime: *mut ::core::ffi::c_void, value: TachyonVal) -> bool {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let Some(object) = runtime.object(value) else {
+        return false;
+    };
+    runtime.context.is_array_object(&object).unwrap_or(false)
+}
+
+/// Whether the value is an Error instance.
+#[ffi_export]
+pub fn tachyon_val_is_error(runtime: *mut ::core::ffi::c_void, value: TachyonVal) -> bool {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let Some(object) = runtime.object(value) else {
+        return false;
+    };
+    runtime.context.is_error_object(&object).unwrap_or(false)
+}
+
+/// Whether the value can be used as a constructor.
+#[ffi_export]
+pub fn tachyon_val_is_constructor(runtime: *mut ::core::ffi::c_void, value: TachyonVal) -> bool {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let Some(object) = runtime.object(value) else {
+        return false;
+    };
+    runtime.context.is_constructor(&object).unwrap_or(false)
+}
+
+/// The object's prototype, or undefined for null.
+#[ffi_export]
+pub fn tachyon_object_prototype(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let Some(object) = runtime.object(value) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    match runtime.context.get_prototype_of(&object) {
+        Ok(Some(prototype)) => {
+            *out = runtime.store(ApiValue::Object(prototype));
+            TachyonStatus::Ok
+        }
+        Ok(None) => TachyonStatus::Ok,
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// Sets the object's prototype; undefined for null.
+#[ffi_export]
+pub fn tachyon_object_set_prototype(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    prototype: TachyonVal,
+    out: *mut bool,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = false;
+    let Some(object) = runtime.object(value) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    let prototype = if tachyon_val_is_null(prototype) || tachyon_val_is_undefined(prototype) {
+        None
+    } else {
+        match runtime.object(prototype) {
+            Some(object) => Some(object),
+            None => {
+                runtime.error = String::from("prototype is not an object or null");
+                return TachyonStatus::Failed;
+            }
+        }
+    };
+    match runtime.context.set_prototype_of(&object, prototype.as_ref()) {
+        Ok(changed) => {
+            *out = changed;
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// The object's own property keys as an array of strings.
+#[ffi_export]
+pub fn tachyon_object_own_keys(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let Some(object) = runtime.object(value) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    let keys = match runtime.context.own_property_keys(&object) {
+        Ok(keys) => keys,
+        Err(error) => return runtime.fail(error),
+    };
+    let mut names = Vec::with_capacity(keys.len());
+    for key in keys {
+        if let Some(text) = key.to_js_string() {
+            names.push(ApiValue::String(text));
+        }
+    }
+    match runtime.context.new_array_from_values(names) {
+        Ok(array) => {
+            *out = runtime.store(ApiValue::Object(array));
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// Whether the object has the property anywhere on its prototype chain.
+#[ffi_export]
+pub fn tachyon_object_has_property(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    key: TachyonStr,
+    out: *mut bool,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = false;
+    let Some(object) = runtime.object(value) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    let key = match runtime.runtime.intern_property_key(&key.utf8()) {
+        Ok(key) => key,
+        Err(error) => return runtime.fail(error),
+    };
+    match runtime.context.has_property(&object, &key) {
+        Ok(found) => {
+            *out = found;
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- arrays ----
+
+/// Sets an array element at an index.
+#[ffi_export]
+pub fn tachyon_array_set(
+    runtime: *mut ::core::ffi::c_void,
+    array: TachyonVal,
+    index: u32,
+    value: TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    runtime.clear();
+    let Some(object) = runtime.object(array) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    let value = runtime.load(value);
+    let key = PropertyKey::index(index);
+    match runtime.context.set_property(&object, &key, value) {
+        Ok(_) => TachyonStatus::Ok,
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// An array element at an index.
+#[ffi_export]
+pub fn tachyon_array_get(
+    runtime: *mut ::core::ffi::c_void,
+    array: TachyonVal,
+    index: u32,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let Some(object) = runtime.object(array) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    let key = PropertyKey::index(index);
+    match runtime.context.get_property(&object, &key) {
+        Ok(value) => {
+            *out = runtime.store(value);
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- symbols ----
+
+/// The description of a symbol, undefined when it has none.
+#[ffi_export]
+pub fn tachyon_symbol_description(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let ApiValue::Symbol(symbol) = runtime.load(value) else {
+        runtime.error = String::from("not a symbol");
+        return TachyonStatus::Failed;
+    };
+    match runtime.runtime.symbol_description(&symbol) {
+        Ok(description) => {
+            *out = match description {
+                Some(text) => runtime.store(ApiValue::String(text)),
+                None => TachyonVal::UNDEFINED,
+            };
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// A new symbol with the given description.
+#[ffi_export]
+pub fn tachyon_symbol_new(
+    runtime: *mut ::core::ffi::c_void,
+    description: TachyonStr,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let text = if description.ptr.is_null() {
+        None
+    } else {
+        JsString::try_from_utf8(&description.utf8()).ok()
+    };
+    match runtime.runtime.new_symbol(text) {
+        Ok(symbol) => {
+            *out = runtime.store(ApiValue::Symbol(symbol));
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// A well-known symbol by index into WellKnownSymbol::ALL.
+#[ffi_export]
+pub fn tachyon_well_known_symbol(
+    runtime: *mut ::core::ffi::c_void,
+    index: u32,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let symbol = match WellKnownSymbol::ALL.get(index as usize) {
+        Some(symbol) => *symbol,
+        None => {
+            runtime.error = format!("no well-known symbol at index {index}");
+            return TachyonStatus::Failed;
+        }
+    };
+    match runtime.runtime.well_known_symbol(symbol) {
+        Ok(symbol) => {
+            *out = runtime.store(ApiValue::Symbol(symbol));
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- errors ----
+
+/// A new native error object, not thrown. Kind: 0 Eval, 1 Range,
+/// 2 Reference, 3 Syntax, 4 Type, 5 Uri, 6 Internal, 7 Aggregate.
+#[ffi_export]
+pub fn tachyon_error_new(
+    runtime: *mut ::core::ffi::c_void,
+    kind: i32,
+    message: TachyonStr,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let kind = match kind {
+        0 => NativeErrorKind::Eval,
+        1 => NativeErrorKind::Range,
+        2 => NativeErrorKind::Reference,
+        3 => NativeErrorKind::Syntax,
+        4 => NativeErrorKind::Type,
+        5 => NativeErrorKind::Uri,
+        6 => NativeErrorKind::Internal,
+        7 => NativeErrorKind::Aggregate,
+        other => {
+            runtime.error = format!("no native error kind {other}");
+            return TachyonStatus::Failed;
+        }
+    };
+    match runtime.context.new_native_error(kind, &message.utf8()) {
+        Ok(error) => {
+            *out = runtime.store(error);
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- modules ----
+
+/// One compiled module, kept until tachyon_module_free.
+pub struct TachyonModule {
+    module: ModuleBytecodeRef,
+}
+
+/// Compiles source as the module named filename.
+#[ffi_export]
+pub fn tachyon_module_compile(
+    runtime: *mut ::core::ffi::c_void,
+    source: TachyonStr,
+    filename: TachyonStr,
+) -> *mut ::core::ffi::c_void {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    runtime.clear();
+    let text = source.utf8();
+    let name = filename.utf8();
+    match runtime.context.compile_module_with_filename(&text, &name) {
+        Ok(module) => {
+            let boxed = Box::new(TachyonModule { module });
+            Box::into_raw(boxed) as *mut ::core::ffi::c_void
+        }
+        Err(error) => {
+            runtime.fail(error);
+            core::ptr::null_mut()
+        }
+    }
+}
+
+/// Links and evaluates a compiled module; the promise of its evaluation.
+#[ffi_export]
+pub fn tachyon_module_execute(
+    runtime: *mut ::core::ffi::c_void,
+    module: *mut ::core::ffi::c_void,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let module = unsafe { &*(module as *const TachyonModule) };
+    match runtime.context.execute_module(&module.module) {
+        Ok(value) => {
+            *out = runtime.store(value);
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// Releases a compiled module.
+#[ffi_export]
+pub fn tachyon_module_free(module: *mut ::core::ffi::c_void) {
+    if module.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a pointer from tachyon_module_compile once.
+    drop(unsafe { Box::from_raw(module as *mut TachyonModule) });
+}
+
+// ---- promises ----
+
+/// A promise's state: 0 pending, 1 fulfilled, 2 rejected; false when the
+/// value is not a promise.
+#[ffi_export]
+pub fn tachyon_promise_state(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out_state: *mut i32,
+    out_result: *mut TachyonVal,
+) -> bool {
+    // SAFETY: the caller passes a live runtime and writable out pointers.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out_state = unsafe { &mut *out_state };
+    let out_result = unsafe { &mut *out_result };
+    let Some(object) = runtime.object(value) else {
+        return false;
+    };
+    let snapshot = match runtime.runtime.promise_snapshot(&object) {
+        Ok(Some(snapshot)) => snapshot,
+        _ => return false,
+    };
+    *out_state = match snapshot.state() {
+        PromiseState::Pending => 0,
+        PromiseState::Fulfilled => 1,
+        PromiseState::Rejected => 2,
+    };
+    *out_result = runtime.store(snapshot.result().clone());
+    true
+}
+
+/// A new pending promise with its resolving functions: the three out words
+/// are the promise, resolve and reject.
+#[ffi_export]
+pub fn tachyon_promise_new(
+    runtime: *mut ::core::ffi::c_void,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and three writable words.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { slice::from_raw_parts_mut(out, 3) };
+    runtime.clear();
+    let capability = match runtime.context.new_promise() {
+        Ok(capability) => capability,
+        Err(error) => return runtime.fail(error),
+    };
+    out[0] = runtime.store(ApiValue::Object(capability.promise));
+    out[1] = runtime.store(ApiValue::Object(capability.resolve.into_object()));
+    out[2] = runtime.store(ApiValue::Object(capability.reject.into_object()));
+    TachyonStatus::Ok
+}
+
+// ---- buffers ----
+
+/// A new ArrayBuffer holding a copy of the given bytes.
+#[ffi_export]
+pub fn tachyon_array_buffer_new(
+    runtime: *mut ::core::ffi::c_void,
+    data: *const u8,
+    len: usize,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime, readable bytes and a
+    // writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let bytes = if len == 0 || data.is_null() {
+        &[][..]
+    } else {
+        unsafe { slice::from_raw_parts(data, len) }
+    };
+    match runtime.context.new_array_buffer(bytes) {
+        Ok(buffer) => {
+            *out = runtime.store(ApiValue::Object(buffer));
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// A copy of a buffer's bytes.
+#[ffi_export]
+pub fn tachyon_array_buffer_bytes(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut TachyonBuffer,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonBuffer::empty();
+    let Some(object) = runtime.object(value) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    match runtime.context.array_buffer_to_vec(&object) {
+        Ok(bytes) => {
+            *out = TachyonBuffer::of(bytes);
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// A buffer's length in bytes; false for a detached buffer or another object.
+#[ffi_export]
+pub fn tachyon_array_buffer_len(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out: *mut usize,
+) -> bool {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    let Some(object) = runtime.object(value) else {
+        return false;
+    };
+    match runtime.context.array_buffer_len(&object) {
+        Ok(Some(len)) => {
+            *out = len;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Writes bytes into a buffer at an offset.
+#[ffi_export]
+pub fn tachyon_array_buffer_write(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    offset: usize,
+    data: *const u8,
+    len: usize,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and readable bytes.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    runtime.clear();
+    let Some(object) = runtime.object(value) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    let bytes = if len == 0 || data.is_null() {
+        &[][..]
+    } else {
+        unsafe { slice::from_raw_parts(data, len) }
+    };
+    match runtime.context.write_array_buffer(&object, offset, bytes) {
+        Ok(()) => TachyonStatus::Ok,
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// A typed array's view of its buffer. False for anything but a typed array.
+#[ffi_export]
+pub fn tachyon_typed_array_view(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+    out_kind: *mut i32,
+    out_buffer: *mut TachyonVal,
+    out_byte_offset: *mut usize,
+    out_length: *mut usize,
+    out_has_length: *mut bool,
+) -> bool {
+    // SAFETY: the caller passes a live runtime and writable out pointers.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let Some(object) = runtime.object(value) else {
+        return false;
+    };
+    let view = match runtime.context.typed_array_view(&object) {
+        Ok(Some(view)) => view,
+        _ => return false,
+    };
+    let kind = typed_array_kind_code(view.kind);
+    unsafe {
+        *out_kind = kind;
+        *out_buffer = runtime.store(ApiValue::Object(view.buffer));
+        *out_byte_offset = view.byte_offset;
+        *out_length = view.length.unwrap_or(0);
+        *out_has_length = view.length.is_some();
+    }
+    true
+}
+
+/// new <Kind>Array(buffer, byte_offset, length); length is ignored when
+/// has_length is false.
+#[ffi_export]
+pub fn tachyon_typed_array_new(
+    runtime: *mut ::core::ffi::c_void,
+    kind: i32,
+    buffer: TachyonVal,
+    byte_offset: usize,
+    length: usize,
+    has_length: bool,
+    out: *mut TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonVal::UNDEFINED;
+    let Some(kind) = typed_array_kind_of(kind) else {
+        runtime.error = format!("no typed array kind {kind}");
+        return TachyonStatus::Failed;
+    };
+    let Some(buffer) = runtime.object(buffer) else {
+        runtime.error = String::from("not an object");
+        return TachyonStatus::Failed;
+    };
+    let length = has_length.then_some(length);
+    match runtime.context.new_typed_array(kind, &buffer, byte_offset, length) {
+        Ok(array) => {
+            *out = runtime.store(ApiValue::Object(array));
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// Detaches an ArrayBuffer; anything else is ignored.
+#[ffi_export]
+pub fn tachyon_array_buffer_detach(
+    runtime: *mut ::core::ffi::c_void,
+    value: TachyonVal,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    runtime.clear();
+    let value = runtime.load(value);
+    match runtime.context.detach_array_buffer(&value) {
+        Ok(()) => TachyonStatus::Ok,
+        Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- runtime services ----
+
+/// The engine's interrupt flag, for stopping a running script.
+#[ffi_export]
+pub fn tachyon_interrupt_handle(runtime: *mut ::core::ffi::c_void) -> *mut ::core::ffi::c_void {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let handle = Box::new(runtime.runtime.interrupt_handle());
+    Box::into_raw(handle) as *mut ::core::ffi::c_void
+}
+
+/// Raises the interrupt: the next check in a running script stops it.
+#[ffi_export]
+pub fn tachyon_interrupt(handle: *mut ::core::ffi::c_void) {
+    if handle.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a handle from tachyon_interrupt_handle.
+    let handle = unsafe { &*(handle as *const InterruptHandle) };
+    handle.interrupt();
+}
+
+/// Clears the interrupt flag.
+#[ffi_export]
+pub fn tachyon_interrupt_clear(handle: *mut ::core::ffi::c_void) {
+    if handle.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a handle from tachyon_interrupt_handle.
+    let handle = unsafe { &*(handle as *const InterruptHandle) };
+    handle.clear();
+}
+
+/// Whether the interrupt flag is set.
+#[ffi_export]
+pub fn tachyon_interrupt_is_set(handle: *mut ::core::ffi::c_void) -> bool {
+    if handle.is_null() {
+        return false;
+    }
+    // SAFETY: the caller passes a handle from tachyon_interrupt_handle.
+    let handle = unsafe { &*(handle as *const InterruptHandle) };
+    handle.is_set()
+}
+
+/// Releases an interrupt handle.
+#[ffi_export]
+pub fn tachyon_interrupt_handle_free(handle: *mut ::core::ffi::c_void) {
+    if handle.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a pointer from tachyon_interrupt_handle once.
+    drop(unsafe { Box::from_raw(handle as *mut InterruptHandle) });
+}
+
+/// The GC counters: reserved bytes, live bytes and object count.
+#[ffi_export]
+pub fn tachyon_gc_stats(runtime: *mut ::core::ffi::c_void, out: *mut usize) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and three writable counters.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { slice::from_raw_parts_mut(out, 3) };
+    runtime.clear();
+    match runtime.runtime.gc_stats() {
+        Ok(stats) => {
+            out[0] = stats.live_bytes;
+            out[1] = stats.freed_bytes as usize;
+            out[2] = stats.collections as usize;
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// The engine's disassembly of a source text.
+#[ffi_export]
+pub fn tachyon_disassemble(
+    runtime: *mut ::core::ffi::c_void,
+    source: TachyonStr,
+    filename: TachyonStr,
+    out: *mut TachyonBuffer,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = TachyonBuffer::empty();
+    let text = source.utf8();
+    match runtime.runtime.disassemble(text.as_bytes(), &filename.utf8()) {
+        Ok(text) => {
+            *out = TachyonBuffer::of(text.into_bytes());
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// Sets the GC stress interval; 0 turns stress off.
+#[ffi_export]
+pub fn tachyon_set_gc_stress(runtime: *mut ::core::ffi::c_void, interval: u32) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    runtime.clear();
+    let interval = if interval == 0 { None } else { Some(interval) };
+    match runtime.runtime.set_gc_stress(interval) {
+        Ok(()) => TachyonStatus::Ok,
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// Sets the GC policy: 0 automatic, 1 manual.
+#[ffi_export]
+pub fn tachyon_set_gc_policy(runtime: *mut ::core::ffi::c_void, policy: i32) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    runtime.clear();
+    let policy = match policy {
+        0 => GcPolicy::Automatic,
+        1 => GcPolicy::Manual,
+        other => {
+            runtime.error = format!("no GC policy {other}");
+            return TachyonStatus::Failed;
+        }
+    };
+    match runtime.runtime.set_gc_policy(policy) {
+        Ok(()) => TachyonStatus::Ok,
+        Err(error) => runtime.fail(error),
+    }
+}
+
+/// Whether a job is waiting in the job queue.
+#[ffi_export]
+pub fn tachyon_has_pending_job(
+    runtime: *mut ::core::ffi::c_void,
+    out: *mut bool,
+) -> TachyonStatus {
+    // SAFETY: the caller passes a live runtime and a writable out pointer.
+    let runtime = unsafe { TachyonRuntime::from_ptr(runtime) };
+    let out = unsafe { &mut *out };
+    runtime.clear();
+    *out = false;
+    match runtime.runtime.is_job_pending() {
+        Ok(pending) => {
+            *out = pending;
+            TachyonStatus::Ok
+        }
+        Err(error) => runtime.fail(error),
+    }
+}
+
+// ---- typed array element kinds ----
+
+fn typed_array_kind_code(kind: TypedArrayKind) -> i32 {
+    match kind {
+        TypedArrayKind::Int8 => 0,
+        TypedArrayKind::Uint8 => 1,
+        TypedArrayKind::Uint8Clamped => 2,
+        TypedArrayKind::Int16 => 3,
+        TypedArrayKind::Uint16 => 4,
+        TypedArrayKind::Int32 => 5,
+        TypedArrayKind::Uint32 => 6,
+        TypedArrayKind::Float16 => 7,
+        TypedArrayKind::Float32 => 8,
+        TypedArrayKind::Float64 => 9,
+        TypedArrayKind::BigInt64 => 10,
+        TypedArrayKind::BigUint64 => 11,
+    }
+}
+
+fn typed_array_kind_of(code: i32) -> Option<TypedArrayKind> {
+    Some(match code {
+        0 => TypedArrayKind::Int8,
+        1 => TypedArrayKind::Uint8,
+        2 => TypedArrayKind::Uint8Clamped,
+        3 => TypedArrayKind::Int16,
+        4 => TypedArrayKind::Uint16,
+        5 => TypedArrayKind::Int32,
+        6 => TypedArrayKind::Uint32,
+        7 => TypedArrayKind::Float16,
+        8 => TypedArrayKind::Float32,
+        9 => TypedArrayKind::Float64,
+        10 => TypedArrayKind::BigInt64,
+        11 => TypedArrayKind::BigUint64,
+        _ => return None,
+    })
+}
+
+/// The element byte width of a typed array kind.
+#[ffi_export]
+pub fn tachyon_typed_array_element_size(kind: i32) -> usize {
+    match kind {
+        0 | 1 | 2 => 1,
+        3 | 4 | 7 => 2,
+        5 | 6 | 8 => 4,
+        9 | 10 | 11 => 8,
+        _ => 0,
     }
 }
