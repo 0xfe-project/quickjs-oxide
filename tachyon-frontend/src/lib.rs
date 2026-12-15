@@ -5,6 +5,7 @@
 //! and exact QuickJS diagnostics. TypeScript and JSX are transformed to plain
 //! JavaScript first. No second statement/expression IR is introduced.
 
+mod analysis;
 mod metadata;
 
 use oxc::allocator::Allocator;
@@ -15,7 +16,10 @@ use oxc::span::{GetSpan, SourceType};
 use oxc::transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer, TypeScriptOptions};
 use std::path::Path;
 
-pub use metadata::{BindingMetadata, NodeId, NodeMetadata, SourceSpan, TachyonMetadata};
+pub use metadata::{
+    BindingMetadata, ConstValue, FunctionTypeMetadata, NodeId, NodeMetadata, ParamTypeMetadata,
+    PrimitiveType, SourceSpan, TachyonMetadata, TsTypeHint, TypedArrayKind,
+};
 pub use oxc;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1909,7 +1913,7 @@ fn collect_metadata(
         })
         .collect();
     let scoping = semantic.scoping();
-    let bindings = scoping
+    let mut bindings: Vec<BindingMetadata> = scoping
         .symbol_ids()
         .map(|symbol| BindingMetadata {
             symbol_id: symbol.index() as u32,
@@ -1924,13 +1928,18 @@ fn collect_metadata(
             scope_id: scoping.symbol_scope_id(symbol).index() as u32,
             declaration_node_id: scoping.symbol_declaration(symbol).index() as u32,
             mutated: scoping.symbol_is_mutated(symbol),
+            ts_type: None,
+            known_value: None,
+            local_type: PrimitiveType::JsVal,
         })
         .collect();
+    let functions = analysis::analyze_program(semantic, &mut bindings);
     TachyonMetadata {
         nodes,
         bindings,
         instruction_nodes: Vec::new(),
         transformed: false,
+        functions,
     }
 }
 
@@ -2062,4 +2071,287 @@ mod tests {
         assert!(error.span.is_some());
     }
 
+
+    #[test]
+    fn extracts_ts_primitive_array_and_typed_array_hints() {
+        let source = r#"
+            const n: number = 1;
+            const b: boolean = true;
+            const s: string = "ok";
+            const arr1: number[] = [1, 2];
+            const arr2: Array<string> = ["a"];
+            const arr3: ReadonlyArray<boolean> = [true];
+            const arr4: readonly number[] = [3];
+            const i8: Int8Array = new Int8Array(1);
+            const u8: Uint8Array = new Uint8Array(1);
+            const u8c: Uint8ClampedArray = new Uint8ClampedArray(1);
+            const i16: Int16Array = new Int16Array(1);
+            const u16: Uint16Array = new Uint16Array(1);
+            const i32a: Int32Array = new Int32Array(1);
+            const u32a: Uint32Array = new Uint32Array(1);
+            const f32a: Float32Array = new Float32Array(1);
+            const f64a: Float64Array = new Float64Array(1);
+            const bi64: BigInt64Array = new BigInt64Array(1);
+            const bu64: BigUint64Array = new BigUint64Array(1);
+            const dynVal: any = 0;
+        "#;
+        let output = lower("types.ts", source, SourceKind::TypeScript, ParseGoal::Script).unwrap();
+        let meta = &output.metadata;
+        meta.validate(source.len()).unwrap();
+
+        let hint = |name: &str| -> Option<TsTypeHint> {
+            meta.bindings
+                .iter()
+                .find(|b| b.name == name)
+                .and_then(|b| b.ts_type.clone())
+        };
+
+        assert_eq!(hint("n"), Some(TsTypeHint::Number));
+        assert_eq!(hint("b"), Some(TsTypeHint::Boolean));
+        assert_eq!(hint("s"), Some(TsTypeHint::String));
+        assert_eq!(hint("arr1"), Some(TsTypeHint::Array(Some(Box::new(TsTypeHint::Number)))));
+        assert_eq!(hint("arr2"), Some(TsTypeHint::Array(Some(Box::new(TsTypeHint::String)))));
+        assert_eq!(hint("arr3"), Some(TsTypeHint::Array(Some(Box::new(TsTypeHint::Boolean)))));
+        assert_eq!(hint("arr4"), Some(TsTypeHint::Array(Some(Box::new(TsTypeHint::Number)))));
+        assert_eq!(hint("i8"), Some(TsTypeHint::TypedArray(TypedArrayKind::Int8)));
+        assert_eq!(hint("u8"), Some(TsTypeHint::TypedArray(TypedArrayKind::Uint8)));
+        assert_eq!(hint("u8c"), Some(TsTypeHint::TypedArray(TypedArrayKind::Uint8Clamped)));
+        assert_eq!(hint("i16"), Some(TsTypeHint::TypedArray(TypedArrayKind::Int16)));
+        assert_eq!(hint("u16"), Some(TsTypeHint::TypedArray(TypedArrayKind::Uint16)));
+        assert_eq!(hint("i32a"), Some(TsTypeHint::TypedArray(TypedArrayKind::Int32)));
+        assert_eq!(hint("u32a"), Some(TsTypeHint::TypedArray(TypedArrayKind::Uint32)));
+        assert_eq!(hint("f32a"), Some(TsTypeHint::TypedArray(TypedArrayKind::Float32)));
+        assert_eq!(hint("f64a"), Some(TsTypeHint::TypedArray(TypedArrayKind::Float64)));
+        assert_eq!(hint("bi64"), Some(TsTypeHint::TypedArray(TypedArrayKind::BigInt64)));
+        assert_eq!(hint("bu64"), Some(TsTypeHint::TypedArray(TypedArrayKind::BigUint64)));
+        assert_eq!(hint("dynVal"), None);
+    }
+
+    #[test]
+    fn extracts_function_param_and_return_type_hints() {
+        let source = r#"
+            function dot(a: Float64Array, b: Float64Array, scale: number = 1, ...rest: number[]): number {
+                return scale;
+            }
+            const isReady = (flag?: boolean): boolean => Boolean(flag);
+        "#;
+        let output = lower("fn.ts", source, SourceKind::TypeScript, ParseGoal::Script).unwrap();
+        let meta = &output.metadata;
+        meta.validate(source.len()).unwrap();
+
+        let dot_sym = meta.bindings.iter().find(|b| b.name == "dot").unwrap().symbol_id;
+        let dot_fn = meta.function_by_symbol(dot_sym).unwrap();
+        assert_eq!(dot_fn.return_type, Some(TsTypeHint::Number));
+        assert_eq!(dot_fn.params.len(), 4);
+        assert_eq!(dot_fn.params[0].ts_type, Some(TsTypeHint::TypedArray(TypedArrayKind::Float64)));
+        assert_eq!(dot_fn.params[1].ts_type, Some(TsTypeHint::TypedArray(TypedArrayKind::Float64)));
+        assert_eq!(dot_fn.params[2].ts_type, Some(TsTypeHint::Number));
+        assert!(dot_fn.params[2].optional);
+        assert!(!dot_fn.params[2].rest);
+        assert!(dot_fn.params[3].rest);
+        assert_eq!(
+            dot_fn.params[3].ts_type,
+            Some(TsTypeHint::Array(Some(Box::new(TsTypeHint::Number))))
+        );
+
+        let a_sym = dot_fn.params[0].symbol_id.unwrap();
+        assert_eq!(
+            meta.binding_by_symbol(a_sym).unwrap().ts_type,
+            Some(TsTypeHint::TypedArray(TypedArrayKind::Float64))
+        );
+
+        let ready_sym = meta.bindings.iter().find(|b| b.name == "isReady").unwrap().symbol_id;
+        let ready_fn = meta.function_by_symbol(ready_sym).unwrap();
+        assert_eq!(ready_fn.return_type, Some(TsTypeHint::Boolean));
+        assert_eq!(ready_fn.params.len(), 1);
+        assert!(ready_fn.params[0].optional);
+        assert_eq!(ready_fn.params[0].ts_type, Some(TsTypeHint::Boolean));
+    }
+
+    #[test]
+    fn folds_immutable_const_bindings_and_skips_mutated_or_dynamic_variables() {
+        let source = r#"
+            const a = 10;
+            const b = a * 2 + 5;
+            const neg = -a;
+            const mask = (1 << 4) | 3;
+            const flag = b === 25 && !false;
+            const label = "v" + b;
+            const tpl = `n=${a}`;
+            const pick = flag ? 7 : 9;
+            const nothing = null;
+            const undef = void 0;
+
+            let mutable = 10;
+            mutable = 20;
+            let unmutatedLet = 42;
+            const fromMutable = mutable + 1;
+            const fromCall = Math.random();
+
+            function withEval() {
+                const hidden = 99;
+                eval("hidden");
+                return hidden;
+            }
+        "#;
+        let output = lower("fold.js", source, SourceKind::JavaScript, ParseGoal::Script).unwrap();
+        let meta = &output.metadata;
+        meta.validate(source.len()).unwrap();
+
+        let known = |name: &str| -> Option<ConstValue> {
+            meta.bindings
+                .iter()
+                .find(|b| b.name == name)
+                .and_then(|b| b.known_value.clone())
+        };
+
+        assert_eq!(known("a"), Some(ConstValue::Number(10.0)));
+        assert_eq!(known("b"), Some(ConstValue::Number(25.0)));
+        assert_eq!(known("neg"), Some(ConstValue::Number(-10.0)));
+        assert_eq!(known("mask"), Some(ConstValue::Number(19.0)));
+        assert_eq!(known("flag"), Some(ConstValue::Boolean(true)));
+        assert_eq!(known("label"), Some(ConstValue::String("v25".to_owned())));
+        assert_eq!(known("tpl"), Some(ConstValue::String("n=10".to_owned())));
+        assert_eq!(known("pick"), Some(ConstValue::Number(7.0)));
+        assert_eq!(known("nothing"), Some(ConstValue::Null));
+        assert_eq!(known("undef"), Some(ConstValue::Undefined));
+
+        assert_eq!(known("mutable"), None);
+        assert_eq!(known("unmutatedLet"), None);
+        assert_eq!(known("fromMutable"), None);
+        assert_eq!(known("fromCall"), None);
+        assert_eq!(known("hidden"), None);
+    }
+
+    #[test]
+    fn tracks_local_primitive_types_across_assignments_and_returns() {
+        let source = r#"
+            function compute(n: number): number {
+                let sum = 0;
+                for (let i = 0; i < n; i = (i + 1) | 0) {
+                    sum = (sum + i) | 0;
+                }
+                return sum;
+            }
+            function widening() {
+                let a = 1;
+                let b = a;
+                a = 1.5;
+                let counter = 0;
+                counter++;
+                let mixed = 1;
+                mixed = "oops";
+                const negZero = -0;
+                return a + b + counter;
+            }
+        "#;
+        let output = lower("prim.ts", source, SourceKind::TypeScript, ParseGoal::Script).unwrap();
+        let meta = &output.metadata;
+        meta.validate(source.len()).unwrap();
+
+        let local_ty = |name: &str| -> PrimitiveType {
+            meta.bindings
+                .iter()
+                .find(|b| b.name == name)
+                .unwrap()
+                .local_type
+        };
+
+        assert_eq!(local_ty("n"), PrimitiveType::JsVal);
+        assert_eq!(local_ty("sum"), PrimitiveType::I32);
+        assert_eq!(local_ty("i"), PrimitiveType::I32);
+        assert_eq!(local_ty("a"), PrimitiveType::F64);
+        assert_eq!(local_ty("b"), PrimitiveType::F64);
+        assert_eq!(local_ty("counter"), PrimitiveType::F64);
+        assert_eq!(local_ty("mixed"), PrimitiveType::JsVal);
+        assert_eq!(local_ty("negZero"), PrimitiveType::F64);
+
+        let compute_sym = meta.bindings.iter().find(|b| b.name == "compute").unwrap().symbol_id;
+        assert_eq!(
+            meta.function_by_symbol(compute_sym).unwrap().inferred_return_type,
+            PrimitiveType::I32
+        );
+        let widening_sym = meta.bindings.iter().find(|b| b.name == "widening").unwrap().symbol_id;
+        assert_eq!(
+            meta.function_by_symbol(widening_sym).unwrap().inferred_return_type,
+            PrimitiveType::F64
+        );
+    }
+
+    #[test]
+    fn preserves_symbol_id_association_after_typescript_transform() {
+        use oxc::ast::ast::{BindingPatternKind, Statement};
+
+        let source = r#"
+            interface VeryLongTypeThatShiftsAllOffsets { a: number; b: string; c: boolean; }
+            type Alias = VeryLongTypeThatShiftsAllOffsets;
+            const factor: number = 6 * 7;
+            function scale(input: Int32Array, k: number): number {
+                let acc: number = 0;
+                acc = (acc + k) | 0;
+                return acc;
+            }
+        "#;
+
+        let verified = with_ast(
+            "shifted.ts",
+            source,
+            SourceKind::TypeScript,
+            ParseGoal::Script,
+            |program, metadata| {
+                assert!(metadata.transformed);
+                let mut found_factor = false;
+                let mut found_scale = false;
+                for stmt in &program.body {
+                    match stmt {
+                        Statement::VariableDeclaration(decl) => {
+                            for d in &decl.declarations {
+                                if let BindingPatternKind::BindingIdentifier(ident) = &d.id.kind
+                                    && ident.name == "factor"
+                                {
+                                        let sym = ident.symbol_id.get().unwrap().index() as u32;
+                                        let binding = metadata.binding_by_symbol(sym).unwrap();
+                                        assert_eq!(binding.name, "factor");
+                                        assert_eq!(binding.ts_type, Some(TsTypeHint::Number));
+                                        assert_eq!(binding.known_value, Some(ConstValue::Number(42.0)));
+                                        assert_eq!(binding.local_type, PrimitiveType::I32);
+                                    found_factor = true;
+                                }
+                            }
+                        }
+                        Statement::FunctionDeclaration(func) => {
+                            if let Some(id) = &func.id
+                                && id.name == "scale"
+                            {
+                                    let sym = id.symbol_id.get().unwrap().index() as u32;
+                                    let fn_meta = metadata.function_by_symbol(sym).unwrap();
+                                    assert_eq!(fn_meta.return_type, Some(TsTypeHint::Number));
+                                    assert_eq!(fn_meta.inferred_return_type, PrimitiveType::I32);
+                                    assert_eq!(fn_meta.params.len(), 2);
+                                    assert_eq!(
+                                        fn_meta.params[0].ts_type,
+                                        Some(TsTypeHint::TypedArray(TypedArrayKind::Int32))
+                                    );
+                                    if let BindingPatternKind::BindingIdentifier(p0) =
+                                        &func.params.items[0].pattern.kind
+                                    {
+                                        let p0_sym = p0.symbol_id.get().unwrap().index() as u32;
+                                        assert_eq!(fn_meta.params[0].symbol_id, Some(p0_sym));
+                                        assert_eq!(
+                                            metadata.binding_by_symbol(p0_sym).unwrap().ts_type,
+                                            Some(TsTypeHint::TypedArray(TypedArrayKind::Int32))
+                                        );
+                                    }
+                                found_scale = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                found_factor && found_scale
+            },
+        )
+        .unwrap();
+        assert!(verified);
+    }
 }
