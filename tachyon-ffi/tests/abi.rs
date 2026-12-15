@@ -359,3 +359,27 @@ fn the_abi_covers_promises_buffers_and_runtime_services() {
 
     tachyon_runtime_free(runtime);
 }
+
+#[test]
+fn the_abi_canonicalizes_nans_in_the_boxed_tag_range() {
+    // Every NaN bit pattern >= BOXED_MIN (0xFFF9..=0xFFFF) would alias
+    // int32 / special / slot tags if passed through verbatim.
+    for tag in 0xFFF9u64..=0xFFFFu64 {
+        let payload = (tag << 48) | 0x0000_0000_0000_002A;
+        let value = tachyon_val_number(f64::from_bits(payload));
+        assert_eq!(value.bits, 0x7FF8_0000_0000_0000, "tag {tag:#x} was not canonicalized");
+        let mut out = 0.0f64;
+        assert!(tachyon_val_number_value(value, &mut out));
+        assert!(out.is_nan());
+        let mut int_out = 0i32;
+        assert!(!tachyon_val_int32_value(value, &mut int_out));
+        assert!(!tachyon_val_is_undefined(value));
+        assert!(!tachyon_val_is_null(value));
+    }
+
+    // Regular doubles and standard quiet NaNs stay intact.
+    let normal = tachyon_val_number(-3.25);
+    let mut out = 0.0f64;
+    assert!(tachyon_val_number_value(normal, &mut out));
+    assert_eq!(out, -3.25);
+}

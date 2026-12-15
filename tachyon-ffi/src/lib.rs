@@ -12,9 +12,8 @@
 //!
 //! Every string, BigInt, symbol and object the C side receives is a slot: a
 //! `quickjs_oxide::engine::api::core::Value` the runtime keeps until
-//! `tachyon_val_release`. Slots are also what the C side roots a value with
-//! across a call that may allocate; the alternative is the core's root
-//! stack, which `tachyon_root_push` / `tachyon_root_truncate` move.
+//! `tachyon_val_release`. A live slot also roots the value across calls that
+//! may allocate or trigger GC.
 //!
 //! An entry returns `TachyonStatus`: `Ok` when it completed, `Threw` when the
 //! script threw (the value is `tachyon_exception`), `Failed` when the call
@@ -95,8 +94,9 @@ impl TachyonVal {
     #[inline]
     fn number(value: f64) -> Self {
         let bits = value.to_bits();
-        if bits >= BOXED_MIN && bits >> TAG_SHIFT == 0xFFFF {
-            // A NaN that would alias the boxed tags: use the canonical one.
+        if bits >= BOXED_MIN {
+            // Any NaN in the boxed tag range (0xFFF9..=0xFFFF) would alias
+            // int32/special/slot tags; rewrite it to the canonical quiet NaN.
             TachyonVal {
                 bits: oxide_core::value::CANONICAL_NAN,
             }

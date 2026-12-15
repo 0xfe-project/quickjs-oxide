@@ -10,7 +10,7 @@ Tachyon 是 quickjs-oxide 的 fork。它保留 quickjs-oxide 的对象模型、G
 - 保留 quickjs-oxide 作为唯一 JS 运行时和通用解释器。
 - 建立类似 Porffor 的类型推导、数值专用化和其他 AOT 优化，用于生成 AOT 代码。
 - AOT 的目标语言是 C：Tachyon AOT IR 生成 C 源码，由 C 编译器编译为宿主或 Wasm 目标。
-- AOT 代码通过 `tachyon_abi_v1`（`tachyon-ffi` 导出的 C ABI）调用 quickjs-oxide runtime；解释器、AOT 与 runtime 共享同一 JS 值和对象堆。
+- AOT 代码通过内部 runtime ABI `tachyon_abi_v1` 直接操作 `oxide_core`（直传 64 位 `oxide_core::Value`、`RootStack` 与 shape/slot 快路径）；`tachyon-ffi` 则是面向外部 C 宿主的嵌入层（基于 slot table + `tachyon_val_release`），两者分层不混用。
 - 同一条 AOT IR 也可以生成 NJVM IR，供 `njvm` / `wcc` 路径使用；`njvm` 与 `wcc` 是可选的第二目标，不是主链路。
 - 将 quickjs-oxide runtime、编译器和全部预编译 AOT 静态链接为一个 Wasm，由 WNJR 执行。
 - 解释器和 AOT 共享 JS 值、对象堆、闭包、异常语义和 GC。
@@ -82,7 +82,7 @@ Stack IR + TachyonMetadata 是解释器和 AOT 的共同输入（见 `TACHYON_FR
 AOT 走 C 路径，不走自研机器码后端。理由（和 Porffor 相同）：C 容易生成、容易调试、可移植到所有目标，并且避免了 LLVM 或 Cranelift 这类后端依赖。
 
 - **生成的是文本 C 源码**，不是目标文件。目标代码的生成交给 C 编译器。
-- **runtime 接口是 `tachyon_abi_v1`**，由 `tachyon-ffi` 导出为 `include/tachyon.h`。AOT 生成的 C 直接 include 该头文件，不复制一份 ABI 定义。
+- **runtime 接口是内部 `tachyon_abi_v1`**，直接暴露 `oxide_core::Value` 原始 64 位编码、`RootStack`（mark/push/truncate）、shape 守卫/槽位读写与解释器回退入口，由独立生成的内部 C 头文件提供给 AOT 生成的 C 代码。面向外部 C 宿主的 `tachyon-ffi`（`include/tachyon.h`）经由 `engine::api::core` 槽表管理生命周期，不用于 AOT 热路径。
 - **对象表示不变**。AOT 生成的值仍然是 quickjs-oxide 的 JS 值（NaN-boxed `uint64`），对象仍然是 runtime 堆上的对象。AOT 不定义第二套结构体布局，也不持有自己的堆。
 - **编译参数固定包含 `-ffp-contract=off`**：JS 算术每一步都必须 round，不能允许 FMA 合并。
 - **GC 有编译期总开关**（Porffor 的 `PORF_GC_ENABLED` 做法），便于在关闭 GC 时跑数值基准。
@@ -91,13 +91,15 @@ AOT 走 C 路径，不走自研机器码后端。理由（和 Porffor 相同）�
 
 Tachyon 的目标层更像 Porffor：类型推导只为数值专用化服务，不承担 soundness；不做退优化或栈上替换；不依赖重型编译器后端。
 
-可以借 Porffor 的三条：
+可以借 Porffor 的两条：
 
-1. **热循环复制快/慢两份循环体**：把长度、缓冲区、类型检查提到循环外，循环体只有一份纯快路径；慢路径跳回普通循环体。不做任何分析也能生效。
-2. **站点 IC**：12 字直接映射（`shape & 3`）的缓存，只在循环内内联。
-3. **通用属性 get/set 生成一个共享派发子函数**，而不是在每个调用点展开，省代码体积。
+1. **站点 IC**：12 字直接映射（`shape & 3`）的缓存，只在循环内内联。
+2. **通用属性 get/set 生成一个共享派发子函数**，而不是在每个调用点展开，省代码体积。
 
-tsn 值得借的是它的形状访问手法，见下一节。
+可以借 tsn 的两条：
+
+1. **热循环复制快/慢两份循环体**（tsn `emit_c_fast.rs`）：把长度、缓冲区、类型检查提到循环外，循环体只有一份纯快路径；慢路径跳回普通循环体。不做重型全程序分析也能生效。
+2. **形状访问手法**，见下一节。
 
 ### 对象访问：shape 常量与槽位常量
 
@@ -107,7 +109,7 @@ tsn 值得借的是它的形状访问手法，见下一节。
 2. **证明后去掉守卫**：需要有 points-to 证明才能到达这一档。
 3. **函数入口一次 shape 检查**，之后整个函数体零检查。不需要投机式出口/恢复点。
 
-不做 scalar replacement（把对象拆成 C 局部变量）：对象必须留在 quickjs-oxide 堆上，因为解释器和 AOT 共享同一个对象。
+现阶段不做 scalar replacement（把不逃逸局部对象拆成 C 局部变量）：虽然完全不逃逸的局部对象理论上可不入堆，但 tsn 实测收益上限仅 1.2%–3%，投入产出比偏低，当前优先保证堆对象零分叉与 shape/slot 快路径。
 
 要走到第 1 档，先要把 bytecode 层散开的分配点合成一条：`OP_object` 加连续的 `OP_define_field`（非计算键）合为一条「对象字面量，键列表」的元信息记录，并给每个分配点一个字面量 shape 身份（同一字面量产生的对象共享同一个 shape）。
 
