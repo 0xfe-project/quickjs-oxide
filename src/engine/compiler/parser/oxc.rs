@@ -117,21 +117,27 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 
-    fn oxc_span(&self, span: tachyon_frontend::oxc::span::Span) -> Result<Span, Error> {
-        fn location(source: &str, offset: u32) -> Result<SourceLocation, Error> {
-            let point = QuickJsSourceLocator::new(source)
-                .locate_byte_offset(offset as usize)
+    fn oxc_location(&self, offset: usize) -> Result<SourceLocation, Error> {
+        let index = if let Some(index) = self.source_index.get() {
+            index
+        } else {
+            let built = QuickJsSourceLocator::new(self.lexer.source())
+                .index()
                 .map_err(|error| Error::internal(error.to_string()))?;
-            Ok(SourceLocation::new(
-                offset as usize,
-                point.line + 1,
-                point.column + 1,
-            ))
-        }
-        let source = self.lexer.source();
+            let _ = self.source_index.set(built);
+            self.source_index.get().expect("source_index just initialized")
+        };
+        let point = index
+            .locate_byte_offset_with_hint(offset, self.source_cursor_hint.get())
+            .map_err(|error| Error::internal(error.to_string()))?;
+        self.source_cursor_hint.set(Some((offset, point)));
+        Ok(SourceLocation::new(offset, point.line + 1, point.column + 1))
+    }
+
+    fn oxc_span(&self, span: tachyon_frontend::oxc::span::Span) -> Result<Span, Error> {
         Ok(SourceSpan::new(
-            location(source, span.start)?,
-            location(source, span.end)?,
+            self.oxc_location(span.start as usize)?,
+            self.oxc_location(span.end as usize)?,
         ))
     }
 
@@ -925,10 +931,7 @@ impl<'source> Parser<'source> {
             }
             break;
         }
-        let point = QuickJsSourceLocator::new(source)
-            .locate_byte_offset(offset)
-            .map_err(|error| Error::internal(error.to_string()))?;
-        let location = SourceLocation::new(offset, point.line + 1, point.column + 1);
+        let location = self.oxc_location(offset)?;
         Ok(SourceSpan::new(location, location))
     }
 
@@ -938,11 +941,7 @@ impl<'source> Parser<'source> {
         &self,
         span: tachyon_frontend::oxc::span::Span,
     ) -> Result<JsString, Error> {
-        let source = self.lexer.source();
-        let point = QuickJsSourceLocator::new(source)
-            .locate_byte_offset(span.start as usize)
-            .map_err(|error| Error::internal(error.to_string()))?;
-        let position = SourceLocation::new(span.start as usize, point.line + 1, point.column + 1);
+        let position = self.oxc_location(span.start as usize)?;
         let decoded = self
             .lexer
             .decode_string_literal(position)
@@ -6172,16 +6171,8 @@ impl<'source> Parser<'source> {
         let non_ordinary = function.r#async || function.generator;
         let current_scope = self.current_ir().context.current_scope;
         if current_scope != self.current_ir().var_scope {
-            if let Some(index) = self
-                .annex_b_scoped_declarations
-                .iter()
-                .rposition(|entry| {
-                    entry.0 == self.current_function
-                        && entry.1 == current_scope
-                        && entry.2 == name
-                })
-            {
-                let prior_non_ordinary = self.annex_b_scoped_declarations[index].3;
+            let key = (self.current_function, current_scope, name);
+            if let Some(&prior_non_ordinary) = self.annex_b_scoped_declarations.get(&key) {
                 let duplicate_ordinary = !prior_non_ordinary && !non_ordinary;
                 if self.current_ir().strict || !duplicate_ordinary {
                     return Err(Error::syntax(
@@ -6190,8 +6181,7 @@ impl<'source> Parser<'source> {
                     ));
                 }
             }
-            self.annex_b_scoped_declarations
-                .push((self.current_function, current_scope, name, non_ordinary));
+            self.annex_b_scoped_declarations.insert(key, non_ordinary);
         }
         if matches!(self.current_ir().kind, FunctionKind::Script) {
             let function_ir = &mut self.functions[self.current_function];

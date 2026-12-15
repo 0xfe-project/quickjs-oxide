@@ -302,12 +302,13 @@ pub(in crate::engine::compiler) struct Parser<'source> {
     /// (function, scope, name) with their non-ordinary flag. Drives the
     /// Annex B.3.2 duplicate rule for non-var-scope declarations.
     pub(in crate::engine::compiler) annex_b_scoped_declarations:
-        Vec<(
-            usize,
-            crate::engine::compiler::model::scope::ScopeId,
-            NameId,
-            bool,
-        )>,
+        std::collections::HashMap<(usize, crate::engine::compiler::model::scope::ScopeId, NameId), bool>,
+    /// Lazily constructed source coordinate index for O(1) OXC span lookups.
+    pub(in crate::engine::compiler) source_index:
+        std::cell::OnceCell<crate::source::coordinates::QuickJsSourceIndex<'source>>,
+    /// Last resolved byte offset & coordinate for fast forward lookups within a checkpoint.
+    pub(in crate::engine::compiler) source_cursor_hint:
+        std::cell::Cell<Option<(usize, crate::source::LineColumn)>>,
     /// Memoized clone-lexer probe scans (`lookahead.rs`). Interior mutability
     /// keeps every probe `&self`; entries are pure `(offset, goal, context)`
     /// memoizations and only need memory-bounding invalidation.

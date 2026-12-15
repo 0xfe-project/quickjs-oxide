@@ -670,23 +670,84 @@ pub(super) fn lower_unlinked_tree(
         if let Some(sidecar) = metadata.as_mut()
             && !sidecar.transformed
         {
-            sidecar.instruction_nodes = root_pc_sites
-                .unwrap_or_default()
-                .iter()
-                .map(|site| {
-                    let offset = site.map_or(u32::MAX, |offset| offset.as_usize() as u32);
-                    sidecar
-                        .nodes
-                        .iter()
-                        .filter(|node| node.span.start <= offset && offset < node.span.end)
-                        .min_by_key(|node| node.span.end - node.span.start)
-                        .map(|node| node.id)
-                })
-                .collect();
+            sidecar.instruction_nodes =
+                map_instruction_nodes(&root_pc_sites.unwrap_or_default(), &sidecar.nodes);
         }
         root.with_tachyon_metadata(metadata)
     };
     Ok(root)
+}
+
+/// Map each instruction's source offset to the smallest containing OXC node.
+/// Uses a sweep-line with a lazy min-heap to run in O((I + N) log N) while
+/// matching the exact tie-breaking (earliest node index) of a linear scan.
+fn map_instruction_nodes(
+    pc_sites: &[Option<SourceOffset>],
+    nodes: &[tachyon_frontend::NodeMetadata],
+) -> Vec<Option<tachyon_frontend::NodeId>> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+
+    let mut result = vec![None; pc_sites.len()];
+    if pc_sites.is_empty() || nodes.is_empty() {
+        return result;
+    }
+
+    let mut queries: Vec<(u32, usize)> = pc_sites
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, site)| {
+            let offset = (*site)?.as_usize() as u32;
+            (offset < u32::MAX).then_some((offset, idx))
+        })
+        .collect();
+    if queries.is_empty() {
+        return result;
+    }
+    queries.sort_unstable_by_key(|&(offset, _)| offset);
+
+    // (start, end, node_index)
+    let mut spans: Vec<(u32, u32, usize)> = nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, node)| {
+            (node.span.start < node.span.end).then_some((node.span.start, node.span.end, idx))
+        })
+        .collect();
+    spans.sort_unstable_by_key(|&(start, _, _)| start);
+
+    // Min-heap ordered by (span_len, node_index) so ties pick the first node.
+    let mut active: BinaryHeap<Reverse<(u32, usize, u32)>> = BinaryHeap::new();
+    let mut span_cursor = 0usize;
+    let mut last_offset: Option<u32> = None;
+    let mut last_node: Option<tachyon_frontend::NodeId> = None;
+
+    for (offset, instr_idx) in queries {
+        if last_offset == Some(offset) {
+            result[instr_idx] = last_node;
+            continue;
+        }
+        while span_cursor < spans.len() && spans[span_cursor].0 <= offset {
+            let (start, end, node_idx) = spans[span_cursor];
+            span_cursor += 1;
+            if end > offset {
+                active.push(Reverse((end - start, node_idx, end)));
+            }
+        }
+        while let Some(&Reverse((_, _, end))) = active.peek() {
+            if end <= offset {
+                active.pop();
+            } else {
+                break;
+            }
+        }
+        let matched = active.peek().map(|&Reverse((_, node_idx, _))| nodes[node_idx].id);
+        last_offset = Some(offset);
+        last_node = matched;
+        result[instr_idx] = matched;
+    }
+
+    result
 }
 
 struct LoweredOps {
@@ -1745,5 +1806,76 @@ mod tests {
         assert!(lifecycles[scope.index()].tdz_locals.is_empty());
         assert!(lifecycles[scope.index()].function_entries.is_empty());
         assert_eq!(lifecycles[scope.index()].close_locals, [0]);
+    }
+
+    #[test]
+    fn map_instruction_nodes_matches_linear_scan_with_ties_and_unsorted_sites() {
+        use tachyon_frontend::{NodeId, NodeMetadata, SourceSpan as TachyonSpan};
+
+        let nodes = vec![
+            NodeMetadata {
+                id: NodeId(0),
+                kind: "Program",
+                span: TachyonSpan { start: 0, end: 40 },
+                scope_id: Some(0),
+            },
+            NodeMetadata {
+                id: NodeId(1),
+                kind: "ExprA",
+                span: TachyonSpan { start: 5, end: 20 },
+                scope_id: None,
+            },
+            NodeMetadata {
+                id: NodeId(2),
+                kind: "ExprTie",
+                span: TachyonSpan { start: 5, end: 20 },
+                scope_id: None,
+            },
+            NodeMetadata {
+                id: NodeId(3),
+                kind: "Inner",
+                span: TachyonSpan { start: 8, end: 12 },
+                scope_id: None,
+            },
+            NodeMetadata {
+                id: NodeId(4),
+                kind: "Empty",
+                span: TachyonSpan { start: 10, end: 10 },
+                scope_id: None,
+            },
+            NodeMetadata {
+                id: NodeId(5),
+                kind: "Right",
+                span: TachyonSpan { start: 18, end: 30 },
+                scope_id: None,
+            },
+        ];
+        let sites = vec![
+            None,
+            Some(SourceOffset::try_from_usize(19).unwrap()),
+            Some(SourceOffset::try_from_usize(10).unwrap()),
+            Some(SourceOffset::try_from_usize(5).unwrap()),
+            Some(SourceOffset::try_from_usize(10).unwrap()),
+            Some(SourceOffset::try_from_usize(12).unwrap()),
+            Some(SourceOffset::try_from_usize(40).unwrap()),
+            Some(SourceOffset::try_from_usize(25).unwrap()),
+            Some(SourceOffset::try_from_usize(0).unwrap()),
+        ];
+        let expected: Vec<Option<NodeId>> = sites
+            .iter()
+            .map(|site| {
+                let offset = site.map_or(u32::MAX, |offset| offset.as_usize() as u32);
+                nodes
+                    .iter()
+                    .filter(|node| node.span.start <= offset && offset < node.span.end)
+                    .min_by_key(|node| node.span.end - node.span.start)
+                    .map(|node| node.id)
+            })
+            .collect();
+        let actual = map_instruction_nodes(&sites, &nodes);
+        assert_eq!(actual, expected);
+        assert_eq!(actual[3], Some(NodeId(1)));
+        assert_eq!(actual[2], Some(NodeId(3)));
+        assert_eq!(actual[6], None);
     }
 }

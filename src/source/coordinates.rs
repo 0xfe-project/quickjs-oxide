@@ -218,6 +218,27 @@ impl<'source> QuickJsSourceIndex<'source> {
         Ok(())
     }
 
+    pub(crate) fn locate_byte_offset_with_hint(
+        &self,
+        byte_offset: usize,
+        previous: Option<(usize, LineColumn)>,
+    ) -> Result<LineColumn, DebugMetadataError> {
+        self.validate_byte_offset(byte_offset)?;
+        match previous {
+            Some((previous_offset, position))
+                if previous_offset <= byte_offset
+                    && previous_offset / SOURCE_CHECKPOINT_BYTES
+                        == byte_offset / SOURCE_CHECKPOINT_BYTES =>
+            {
+                advance_position(
+                    position,
+                    &self.locator.source[previous_offset..byte_offset],
+                )
+            }
+            _ => self.locate_validated_byte_offset(byte_offset),
+        }
+    }
+
     fn locate_validated_byte_offset(
         &self,
         byte_offset: usize,

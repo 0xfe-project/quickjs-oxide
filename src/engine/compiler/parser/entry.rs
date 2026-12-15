@@ -196,7 +196,9 @@ impl<'source> Parser<'source> {
             pending_label: None,
             pending_oxc_class_role: None,
             pending_oxc_async_container: None,
-            annex_b_scoped_declarations: Vec::new(),
+            annex_b_scoped_declarations: std::collections::HashMap::new(),
+            source_index: std::cell::OnceCell::new(),
+            source_cursor_hint: std::cell::Cell::new(None),
             // lookahead: Default::default(), // OXC: not needed
             stack_guard: crate::engine::compiler::stack_guard::ParserStackGuard::new(),
             module: is_module.then(module::IrModule::default),
