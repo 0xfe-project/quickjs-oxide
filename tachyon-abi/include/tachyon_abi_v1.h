@@ -683,6 +683,9 @@ static inline uint32_t tachyon_elem_cap(uint8_t elog) {
 }
 
 /* flags::EXTENSIBLE=0x01, flags::SPARSE=0x40, flags::LENGTH_READONLY=0x80 */
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
 static inline bool tachyon_elem_get_fast(const void *cx, uint64_t arr, uint32_t idx, uint64_t *out_val) {
     if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
         const TachyonHeapView *hv = tachyon_heap_view(cx);
@@ -704,6 +707,9 @@ static inline bool tachyon_elem_get_fast(const void *cx, uint64_t arr, uint32_t 
     return false;
 }
 
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
 static inline bool tachyon_elem_set_fast(const void *cx, uint64_t arr, uint32_t idx, uint64_t val) {
     if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
         const TachyonHeapView *hv = tachyon_heap_view(cx);

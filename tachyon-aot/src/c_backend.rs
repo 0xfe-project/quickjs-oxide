@@ -670,6 +670,10 @@ TACHYON_ALWAYS_INLINE TachyonAbiStatus_t tachyon_prop_set_shared(
     return tachyon_prop_set_inline(cx, obj, key, val, ic);
 }
 
+TACHYON_ALWAYS_INLINE int32_t tachyon_index_or_neg(double d) {
+    return d >= 0.0 && d < 2147483648.0 ? (int32_t)d : -1;
+}
+
 TACHYON_ALWAYS_INLINE bool tachyon_val_to_u32_index(uint64_t key, uint32_t *out_idx) {
     if ((key >> 48) == 0xFFF9ULL) {
         int32_t i = (int32_t)(uint32_t)key;
@@ -682,8 +686,10 @@ TACHYON_ALWAYS_INLINE bool tachyon_val_to_u32_index(uint64_t key, uint32_t *out_
     if (__builtin_expect(key < TACHYON_BOXED_MIN, 1)) {
         double d = 0.0;
         memcpy(&d, &key, sizeof(d));
-        uint32_t u = (uint32_t)d;
-        if (__builtin_expect(d >= 0.0 && d < 4294967295.0 && (double)u == d, 1)) {
+        // Keep the common signed conversion; never cast NaN or out-of-range doubles.
+        if (!(d >= 0.0 && d < 2147483648.0)) return false;
+        uint32_t u = (uint32_t)(int32_t)d;
+        if (__builtin_expect((double)u == d, 1)) {
             *out_idx = u;
             return true;
         }
@@ -1215,8 +1221,8 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     let idx_v = self.emit_expr(ctx, index, indent)?;
                     let (idx_i, idx_cond) = if index.ty == ValType::F64 {
                         let tmp_i = self.fresh_tmp("fidx");
-                        writeln!(self.out, "{pad}int32_t {tmp_i} = (int32_t)({idx_v});")?;
-                        (tmp_i.clone(), format!("(double){tmp_i} == ({idx_v}) && (uint32_t){tmp_i} < {}", fb.len_var))
+                        writeln!(self.out, "{pad}int32_t {tmp_i} = tachyon_index_or_neg({idx_v});")?;
+                        (tmp_i.clone(), format!("{tmp_i} >= 0 && (double){tmp_i} == ({idx_v}) && (uint32_t){tmp_i} < {}", fb.len_var))
                     } else {
                         let tmp_i = self.emit_coerce(ctx, &idx_v, index.ty, ValType::I32, indent)?;
                         (tmp_i.clone(), format!("(uint32_t){tmp_i} < {}", fb.len_var))
@@ -1235,7 +1241,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     }
                     writeln!(self.out, "{pad}}} else {{")?;
                     let cont_box = ctx.local_expr(lid);
-                    let idx_box = self.emit_coerce(ctx, &idx_i, ValType::I32, ValType::JsVal, indent + 1)?;
+                    let idx_box = self.emit_coerce(ctx, &idx_v, index.ty, ValType::JsVal, indent + 1)?;
                     let val_box = self.emit_box_jsval(ctx, &val_v, value, indent + 1)?;
                     let mark = self.emit_root_enter(
                         ctx,
@@ -1268,7 +1274,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     format!("((uint32_t)({idx}) < 0x80000000U && tachyon_elem_set_fast(cx, {cont_box}, (uint32_t)({idx}), {val_box}))")
                 } else if index.ty == ValType::F64 {
                     let fi = self.fresh_tmp("fidx");
-                    writeln!(self.out, "{pad}int32_t {fi} = (int32_t)({idx});")?;
+                    writeln!(self.out, "{pad}int32_t {fi} = tachyon_index_or_neg({idx});")?;
                     format!("((double){fi} == ({idx}) && {fi} >= 0 && tachyon_elem_set_fast(cx, {cont_box}, (uint32_t){fi}, {val_box}))")
                 } else {
                     let fi = self.fresh_tmp("fidx");
@@ -2031,8 +2037,8 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     let idx_v = self.emit_expr(ctx, index, indent)?;
                     let (idx_i, idx_cond) = if index.ty == ValType::F64 {
                         let tmp_i = self.fresh_tmp("fidx");
-                        writeln!(self.out, "{pad}int32_t {tmp_i} = (int32_t)({idx_v});")?;
-                        (tmp_i.clone(), format!("(double){tmp_i} == ({idx_v}) && (uint32_t){tmp_i} < {}", fb.len_var))
+                        writeln!(self.out, "{pad}int32_t {tmp_i} = tachyon_index_or_neg({idx_v});")?;
+                        (tmp_i.clone(), format!("{tmp_i} >= 0 && (double){tmp_i} == ({idx_v}) && (uint32_t){tmp_i} < {}", fb.len_var))
                     } else {
                         let tmp_i = self.emit_coerce(ctx, &idx_v, index.ty, ValType::I32, indent)?;
                         (tmp_i.clone(), format!("(uint32_t){tmp_i} < {}", fb.len_var))
@@ -2057,7 +2063,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     }
                     writeln!(self.out, "{pad}}} else {{")?;
                     let cont_box = ctx.local_expr(lid);
-                    let idx_box = self.emit_coerce(ctx, &idx_i, ValType::I32, ValType::JsVal, indent + 1)?;
+                    let idx_box = self.emit_coerce(ctx, &idx_v, index.ty, ValType::JsVal, indent + 1)?;
                     let raw_fb = self.fresh_tmp("elemfb");
                     writeln!(self.out, "{pad_inner}uint64_t {raw_fb} = TACHYON_VAL_UNDEFINED;")?;
                     let mark = self.emit_root_enter(ctx, *safepoint, &[cont_box.clone(), idx_box.clone()], indent + 1)?;
@@ -2083,7 +2089,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     format!("((uint32_t)({idx}) < 0x80000000U && tachyon_elem_get_fast(cx, {cont_box}, (uint32_t)({idx}), &{dst}))")
                 } else if index.ty == ValType::F64 {
                     let fi = self.fresh_tmp("fidx");
-                    writeln!(self.out, "{pad}int32_t {fi} = (int32_t)({idx});")?;
+                    writeln!(self.out, "{pad}int32_t {fi} = tachyon_index_or_neg({idx});")?;
                     format!("((double){fi} == ({idx}) && {fi} >= 0 && tachyon_elem_get_fast(cx, {cont_box}, (uint32_t){fi}, &{dst}))")
                 } else {
                     let fi = self.fresh_tmp("fidx");
