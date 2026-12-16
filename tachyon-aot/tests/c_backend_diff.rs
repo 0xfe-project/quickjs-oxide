@@ -360,3 +360,35 @@ fn diff_method_err() {
     assert_diff("method_err", r#"function source() { console.log(1); return [1,2]; }
 source().map(x=>{console.log(x);throw 42;}).slice(0);"#, SourceKind::JavaScript);
 }
+
+#[test]
+fn diff_fast_lookup() {
+    assert_diff("fast_lookup", r#"function source() { console.log(1); let obj = {}; Object.defineProperty(obj, "reduce", {get: () => { console.log(2); return (f, a) => f(a, 5); }}); return obj; }
+function init() { console.log(3); return 4; }
+console.log(source().reduce((x,y)=>x+y, init()));"#, SourceKind::JavaScript);
+}
+
+#[test]
+fn diff_fast_catch() {
+    assert_diff("fast_catch", r#"try { [1,2].map(x=>{ throw x; }); } catch(e) { console.log(e); }
+console.log([1,2].reduce((x,y)=>x+y,0));"#, SourceKind::JavaScript);
+}
+
+#[test]
+fn diff_fast_strings() {
+    assert_diff("fast_strings", r#"console.log(-2147483648 + "", "" + -0, 1.25 + "", 2147483648 + "", "😀".length, [1,2].length, ({length:42}).length);"#, SourceKind::JavaScript);
+}
+
+#[test]
+fn diff_fast_dense() {
+    assert_diff("fast_dense", r#"let a = [1,2,3]; let b = [2,3,4]; let k = 3;
+for(let i=0;i<3;i++) a[i] = a[i] + k*b[i];
+console.log(a[0],a[1],a[2]);"#, SourceKind::JavaScript);
+}
+
+#[test]
+fn diff_fast_cache() {
+    assert_diff("fast_cache", r#"function make(n) { return x => n+x; }
+let f = make(8);
+for (let i=0;i<20;i++) { let a = [f(i),make(i)(2)]; console.log(a[0],a[1]); }"#, SourceKind::JavaScript);
+}
