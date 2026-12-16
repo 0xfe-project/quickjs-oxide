@@ -301,6 +301,12 @@ static inline TachyonAbiStatus_t tachyon_call_cached(void *cx, uint64_t fn, uint
     return tachyon_call(cx, fn, self, args, argc, out);
 }
 
+static inline double tachyon_raw_double(uint64_t bits) {
+    double value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
 static inline uint64_t tachyon_box_f64(double v) {
     uint64_t bits = 0;
     memcpy(&bits, &v, sizeof(bits));
@@ -1097,6 +1103,44 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
         self.restore_temp_roots(ctx, saved, indent)
     }
 
+    // Only speculate on pure local loads and dense reads at the same index.
+    // A failed guard has no observable effects; the full JS expression follows.
+    fn dense_number(
+        ctx: &FnEmitCtx<'_>, expr: &Expr, index: LocalId, idx: &str,
+        guards: &mut Vec<String>,
+    ) -> Option<String> {
+        let bits = match &expr.kind {
+            ExprKind::Local(id) if expr.ty == ValType::JsVal => ctx.local_expr(*id),
+            ExprKind::ElemGet { container, index: key, typed: None, .. }
+                if matches!(key.kind, ExprKind::Local(id) if id == index) => {
+                let ExprKind::Local(id) = container.kind else { return None };
+                let buf = ctx.fast_arrays.get(&id)?;
+                if buf.typed.is_some() { return None; }
+                guards.push(format!("(uint32_t){idx} < {}", buf.len_var));
+                format!("{}[(uint32_t){idx}]", buf.ptr_var)
+            }
+            ExprKind::Unary { op: UnOp::JsToNumber, arg, .. }
+            | ExprKind::Convert { op: ConvertOp::BoxF64, arg } => {
+                return Self::dense_number(ctx, arg, index, idx, guards);
+            }
+            ExprKind::Binary { op, lhs, rhs, .. } => {
+                let symbol = match op {
+                    BinOp::JsAdd | BinOp::Add => "+",
+                    BinOp::Sub => "-",
+                    BinOp::Mul => "*",
+                    BinOp::Div => "/",
+                    _ => return None,
+                };
+                let left = Self::dense_number(ctx, lhs, index, idx, guards)?;
+                let right = Self::dense_number(ctx, rhs, index, idx, guards)?;
+                return Some(format!("({left} {symbol} {right})"));
+            }
+            _ => return None,
+        };
+        guards.push(format!("{bits} < TACHYON_BOXED_MIN"));
+        Some(format!("tachyon_raw_double({bits})"))
+    }
+
     fn emit_stmt(
         &mut self,
         ctx: &mut FnEmitCtx<'a>,
@@ -1227,6 +1271,20 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                         let tmp_i = self.emit_coerce(ctx, &idx_v, index.ty, ValType::I32, indent)?;
                         (tmp_i.clone(), format!("(uint32_t){tmp_i} < {}", fb.len_var))
                     };
+                    let mut guards = vec![idx_cond.clone()];
+                    let mut done = None;
+                    if fb.typed.is_none() && index.ty == ValType::F64
+                        && let ExprKind::Local(id) = index.kind
+                        && let ExprKind::Binary { op: BinOp::JsAdd, .. } = value.kind
+                        && let Some(result) = Self::dense_number(ctx, value, id, &idx_i, &mut guards)
+                    {
+                        let label = self.fresh_lbl("dense_done");
+                        writeln!(self.out, "{pad}if (__builtin_expect({}, 1)) {{", guards.join(" && "))?;
+                        writeln!(self.out, "{pad}    {}[(uint32_t){idx_i}] = tachyon_box_f64({result});", fb.ptr_var)?;
+                        writeln!(self.out, "{pad}    goto {label};")?;
+                        writeln!(self.out, "{pad}}}")?;
+                        done = Some(label);
+                    }
                     let val_v = self.emit_expr(ctx, value, indent)?;
                     let pad_inner = "    ".repeat(indent + 1);
                     writeln!(self.out, "{pad}if (__builtin_expect({idx_cond}, 1)) {{")?;
@@ -1257,6 +1315,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     self.emit_err_jump(ctx, indent + 1)?;
                     self.emit_refresh_fast_arrays(ctx, indent + 1)?;
                     writeln!(self.out, "{pad}}}")?;
+                    if let Some(label) = done { writeln!(self.out, "{label}: ;")?; }
                     return Ok(());
                 }
 
