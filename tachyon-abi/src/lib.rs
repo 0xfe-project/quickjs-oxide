@@ -9,13 +9,11 @@
 extern crate alloc;
 
 use alloc::boxed::Box;
-use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::ffi::c_void;
 use core::slice;
 
 use oxide_core::shape::PropertyFlags;
-use oxide_core::vm::native::HostFn;
 use oxide_core::{AotCx, AotEntry, AotStatus, CmpOp, ObjectId, PropertyKey, RootMark, Value};
 
 #[inline]
@@ -23,7 +21,7 @@ fn key_from_str(cx: &mut AotCx<'_>, s: &str) -> Result<PropertyKey, oxide_core::
     let units: Vec<u16> = s.encode_utf16().collect();
     cx.native_mut().key_from_units(&units)
 }
-use quickjs_oxide::engine::api::core::{EvalOptions, GcPolicy, QjsHelpers, Runtime};
+use quickjs_oxide::engine::api::core::{EvalOptions, QjsHelpers, Runtime};
 use safer_ffi::prelude::*;
 
 /// Status returned by `tachyon_abi_v1` runtime helpers and AOT entry points.
@@ -208,6 +206,31 @@ pub extern "C" fn tachyon_val_as_f64(value: u64, out_num: *mut f64) -> bool {
     }
 }
 
+/// Interns a compile-time constant string literal as a pinned fixed root.
+#[ffi_export]
+pub extern "C" fn tachyon_const_string(
+    cx: *mut c_void,
+    s: TachyonAbiStr,
+    out_val: *mut u64,
+) -> TachyonAbiStatus {
+    let cx = unsafe { cx_mut(cx) };
+    let text = unsafe { s.as_str() };
+    match cx.native_mut().heap_mut().intern(text) {
+        Ok(id) => {
+            let val = Value::string(id);
+            cx.native_mut().heap_mut().pin_fixed_root(val);
+            if !out_val.is_null() {
+                unsafe { *out_val = val.bits() };
+            }
+            TachyonAbiStatus::Ok
+        }
+        Err(_) => {
+            cx.set_exception(Value::UNDEFINED);
+            TachyonAbiStatus::Threw
+        }
+    }
+}
+
 /// Allocates a JS string from UTF-8 bytes.
 #[ffi_export]
 pub extern "C" fn tachyon_new_string(
@@ -320,6 +343,93 @@ pub extern "C" fn tachyon_new_object_lit(
     }
     match cx.native_mut().new_object_literal(&entries) {
         Ok(obj) => {
+            if !out_val.is_null() {
+                unsafe { *out_val = Value::object(obj).bits() };
+            }
+            TachyonAbiStatus::Ok
+        }
+        Err(throw) => {
+            cx.set_exception(throw.0);
+            TachyonAbiStatus::Threw
+        }
+    }
+}
+
+/// Allocates an object literal with a cached runtime `ShapeId` + `shape_epoch`.
+#[ffi_export]
+pub extern "C" fn tachyon_new_object_lit_cached(
+    cx: *mut c_void,
+    keys: *const TachyonAbiStr,
+    values: *const u64,
+    count: usize,
+    cached_shape: *mut u32,
+    cached_epoch: *mut u32,
+    out_val: *mut u64,
+) -> TachyonAbiStatus {
+    let cx = unsafe { cx_mut(cx) };
+    let val_slice: &[Value] = if count > 0 && !values.is_null() {
+        unsafe { slice::from_raw_parts(values.cast::<Value>(), count) }
+    } else {
+        &[]
+    };
+    if !cached_shape.is_null() && !cached_epoch.is_null() {
+        let sh = unsafe { *cached_shape };
+        let ep = unsafe { *cached_epoch };
+        if sh != u32::MAX && ep != 0 {
+            match cx
+                .native_mut()
+                .heap_mut()
+                .alloc_object_with_cached_shape(oxide_core::ShapeId::from_index(sh), ep, val_slice)
+            {
+                Ok(Some(obj)) => {
+                    if !out_val.is_null() {
+                        unsafe { *out_val = Value::object(obj).bits() };
+                    }
+                    return TachyonAbiStatus::Ok;
+                }
+                Ok(None) => {
+                    unsafe {
+                        *cached_shape = u32::MAX;
+                        *cached_epoch = 0;
+                    }
+                }
+                Err(_) => {
+                    cx.set_exception(Value::UNDEFINED);
+                    return TachyonAbiStatus::Threw;
+                }
+            }
+        }
+    }
+    let mut entries: Vec<(&str, Value)> = Vec::with_capacity(count);
+    let mut has_proto = false;
+    if count > 0 && !keys.is_null() && !values.is_null() {
+        let key_slice = unsafe { slice::from_raw_parts(keys, count) };
+        for i in 0..count {
+            let k = unsafe { key_slice[i].as_str() };
+            if k == "__proto__" {
+                has_proto = true;
+            }
+            entries.push((k, val_slice[i]));
+        }
+    }
+    match cx.native_mut().new_object_literal(&entries) {
+        Ok(obj) => {
+            if !has_proto && !cached_shape.is_null() && !cached_epoch.is_null() {
+                let proto = cx.native().intrinsic(oxide_core::Intrinsic::ObjectPrototype);
+                let heap = cx.native().heap();
+                let hdr = heap.header(obj);
+                let shape = hdr.shape;
+                if !heap.is_dictionary(obj)
+                    && heap.prototype_of(obj) == Some(proto)
+                    && hdr.elements().len == 0
+                    && heap.shape(shape).width == count as u32
+                {
+                    unsafe {
+                        *cached_shape = shape.index();
+                        *cached_epoch = heap.shape_epoch();
+                    }
+                }
+            }
             if !out_val.is_null() {
                 unsafe { *out_val = Value::object(obj).bits() };
             }
@@ -701,6 +811,13 @@ pub extern "C" fn tachyon_len_get(
 ) -> TachyonAbiStatus {
     let cx = unsafe { cx_mut(cx) };
     let cont_val = Value::from_bits(container);
+    if let Some(sid) = cont_val.as_string() {
+        let len = cx.native().heap().string(sid).len() as u32;
+        if !out_len.is_null() {
+            unsafe { *out_len = len };
+        }
+        return TachyonAbiStatus::Ok;
+    }
     if let Some(obj_id) = cont_val.as_object() {
         if cx.native().heap().object_kind(obj_id) == oxide_core::ObjectKind::Array {
             let len = cx.native().heap().array_length(obj_id);
@@ -741,6 +858,151 @@ pub extern "C" fn tachyon_len_get(
                 TachyonAbiStatus::Threw
             }
         },
+        Err(throw) => {
+            cx.set_exception(throw.0);
+            TachyonAbiStatus::Threw
+        }
+    }
+}
+
+/// Fast `str.charCodeAt(index)` helper with full JS fallback.
+#[ffi_export]
+pub extern "C" fn tachyon_str_char_code_at(
+    cx: *mut c_void,
+    receiver: u64,
+    index: u64,
+    out_val: *mut u64,
+) -> TachyonAbiStatus {
+    let cx = unsafe { cx_mut(cx) };
+    match cx
+        .native_mut()
+        .str_char_code_at(Value::from_bits(receiver), Value::from_bits(index))
+    {
+        Ok(val) => {
+            if !out_val.is_null() {
+                unsafe { *out_val = val.bits() };
+            }
+            TachyonAbiStatus::Ok
+        }
+        Err(throw) => {
+            cx.set_exception(throw.0);
+            TachyonAbiStatus::Threw
+        }
+    }
+}
+
+/// Checks if `container` is a dense ordinary Array with pristine `Array.prototype.<method>`
+/// (0 = filter, 1 = map, 2 = reduce, 3 = forEach) and returns its element buffer.
+#[ffi_export]
+pub extern "C" fn tachyon_array_method_buf(
+    cx: *mut c_void,
+    container: u64,
+    method: u32,
+    out_ptr: *mut *mut u64,
+    out_len: *mut u32,
+) -> bool {
+    let cx = unsafe { cx_mut(cx) };
+    let Some(slice) = cx
+        .native_mut()
+        .array_method_fast_buf(Value::from_bits(container), method)
+    else {
+        return false;
+    };
+    if !out_ptr.is_null() {
+        unsafe { *out_ptr = slice.as_mut_ptr().cast::<u64>() };
+    }
+    if !out_len.is_null() {
+        unsafe { *out_len = slice.len() as u32 };
+    }
+    true
+}
+
+/// Allocates a dense JS Array with pre-sized element storage for `len` elements (length set to `len`).
+#[ffi_export]
+pub extern "C" fn tachyon_new_array_sized(
+    cx: *mut c_void,
+    len: u32,
+    out_val: *mut u64,
+) -> TachyonAbiStatus {
+    let cx = unsafe { cx_mut(cx) };
+    let proto = cx.native().intrinsic(oxide_core::Intrinsic::ArrayPrototype);
+    match cx.native_mut().heap_mut().alloc_array(Some(proto), len) {
+        Ok(arr) => {
+            if len > 0 {
+                cx.native_mut().heap_mut().set_array_length(arr, len);
+            }
+            if !out_val.is_null() {
+                unsafe { *out_val = Value::object(arr).bits() };
+            }
+            TachyonAbiStatus::Ok
+        }
+        Err(_) => {
+            cx.set_exception(Value::UNDEFINED);
+            TachyonAbiStatus::Threw
+        }
+    }
+}
+
+/// Allocates a closure capture environment object populated with `captures[..count]`.
+#[ffi_export]
+pub extern "C" fn tachyon_make_env(
+    cx: *mut c_void,
+    captures: *const u64,
+    count: usize,
+    out_val: *mut u64,
+) -> TachyonAbiStatus {
+    let cx = unsafe { cx_mut(cx) };
+    let cap_slice: &[Value] = if count > 0 && !captures.is_null() {
+        unsafe { slice::from_raw_parts(captures.cast::<Value>(), count) }
+    } else {
+        &[]
+    };
+    let mark = cx.root_mark();
+    for &v in cap_slice {
+        cx.root_push(v);
+    }
+    let res = cx.native_mut().heap_mut().alloc_object(
+        oxide_core::ObjectKind::Ordinary,
+        None,
+        count as u32,
+    );
+    cx.root_truncate(mark);
+    match res {
+        Ok(obj) => {
+            for (i, &v) in cap_slice.iter().enumerate() {
+                let _ = cx.native_mut().heap_mut().set_object_slot(obj, i as u32, v);
+            }
+            if !out_val.is_null() {
+                unsafe { *out_val = Value::object(obj).bits() };
+            }
+            TachyonAbiStatus::Ok
+        }
+        Err(_) => {
+            cx.set_exception(Value::UNDEFINED);
+            TachyonAbiStatus::Threw
+        }
+    }
+}
+
+/// Fast single-element `arr.push(value)` helper with full JS fallback.
+#[ffi_export]
+pub extern "C" fn tachyon_array_push1(
+    cx: *mut c_void,
+    receiver: u64,
+    value: u64,
+    out_val: *mut u64,
+) -> TachyonAbiStatus {
+    let cx = unsafe { cx_mut(cx) };
+    match cx
+        .native_mut()
+        .array_push_one(Value::from_bits(receiver), Value::from_bits(value))
+    {
+        Ok(res) => {
+            if !out_val.is_null() {
+                unsafe { *out_val = res.bits() };
+            }
+            TachyonAbiStatus::Ok
+        }
         Err(throw) => {
             cx.set_exception(throw.0);
             TachyonAbiStatus::Threw
@@ -815,62 +1077,38 @@ pub extern "C" fn tachyon_make_closure(
 ) -> TachyonAbiStatus {
     let cx = unsafe { cx_mut(cx) };
     let entry_fn: oxide_core::AotEntryFn = unsafe { core::mem::transmute(entry) };
-    let data: Vec<Value> = if capture_count > 0 && !captures.is_null() {
-        unsafe { slice::from_raw_parts(captures, capture_count) }
-            .iter()
-            .copied()
-            .map(Value::from_bits)
-            .collect()
+    let cap_slice: &[Value] = if capture_count > 0 && !captures.is_null() {
+        unsafe { slice::from_raw_parts(captures.cast::<Value>(), capture_count) }
     } else {
-        Vec::new()
+        &[]
     };
     let mark = cx.root_mark();
-    for &v in &data {
+    for &v in cap_slice {
         cx.root_push(v);
     }
-    let body: Rc<HostFn> = Rc::new(move |native_cx, call| {
-        let env_obj: Option<ObjectId> = call
-            .callee()
-            .as_object()
-            .and_then(|fn_obj| native_cx.heap().function_scope(fn_obj).map(|s| s.object()));
-        let this_bits = call.this(native_cx).bits();
-        let argc = call.argc();
-        let mut stack_buf = [0u64; 8];
-        let heap_buf: Vec<u64>;
-        let args_ptr = if argc == 0 {
-            core::ptr::null()
-        } else if argc <= stack_buf.len() {
-            for i in 0..argc {
-                stack_buf[i] = call.arg(native_cx, i).bits();
+    let env_obj = if capture_count > 0 {
+        match cx.native_mut().heap_mut().alloc_object(
+            oxide_core::ObjectKind::Ordinary,
+            None,
+            capture_count as u32,
+        ) {
+            Ok(obj) => {
+                cx.root_push(Value::object(obj));
+                for (i, &v) in cap_slice.iter().enumerate() {
+                    let _ = cx.native_mut().heap_mut().set_object_slot(obj, i as u32, v);
+                }
+                Some(obj)
             }
-            stack_buf.as_ptr()
-        } else {
-            heap_buf = (0..argc).map(|i| call.arg(native_cx, i).bits()).collect();
-            heap_buf.as_ptr()
-        };
-        let mut out_bits = Value::UNDEFINED.bits();
-        let (status, exc) = {
-            let mut aot_cx = AotCx::with_env(native_cx.reborrow(), env_obj);
-            let st = unsafe {
-                entry_fn(
-                    (&mut aot_cx as *mut AotCx<'_>).cast(),
-                    this_bits,
-                    args_ptr,
-                    argc,
-                    &mut out_bits,
-                )
-            };
-            (st, aot_cx.take_exception())
-        };
-        match status {
-            AotStatus::Ok => Ok(Value::from_bits(out_bits)),
-            AotStatus::Threw => Err(oxide_core::Throw(exc.unwrap_or(Value::UNDEFINED))),
-            AotStatus::Fallback => Err(oxide_core::Throw(Value::UNDEFINED)),
+            Err(_) => {
+                cx.root_truncate(mark);
+                cx.set_exception(Value::UNDEFINED);
+                return TachyonAbiStatus::Threw;
+            }
         }
-    });
-    let res = cx
-        .native_mut()
-        .new_host_function("", 0, false, &data, body);
+    } else {
+        None
+    };
+    let res = cx.native_mut().new_aot_closure(entry_fn, env_obj);
     cx.root_truncate(mark);
     match res {
         Ok(obj) => {
@@ -893,7 +1131,7 @@ pub extern "C" fn tachyon_upvalue_get(cx: *const c_void, slot: u32) -> u64 {
     let Some(env) = cx.env() else {
         return Value::UNDEFINED.bits();
     };
-    cx.native().heap().internal_slot(env, slot as usize).bits()
+    cx.native().heap().object_slot(env, slot).unwrap_or(Value::UNDEFINED).bits()
 }
 
 /// Writes `value` into captured upvalue `slot` of the current AOT closure environment.
@@ -903,9 +1141,7 @@ pub extern "C" fn tachyon_upvalue_set(cx: *mut c_void, slot: u32, value: u64) {
     let Some(env) = cx.env() else {
         return;
     };
-    cx.native_mut()
-        .heap_mut()
-        .set_internal_slot(env, slot as usize, Value::from_bits(value));
+    let _ = cx.native_mut().heap_mut().set_object_slot(env, slot, Value::from_bits(value));
 }
 
 // ---- Calls & Constructors ----
@@ -921,6 +1157,22 @@ pub extern "C" fn tachyon_call(
     out_val: *mut u64,
 ) -> TachyonAbiStatus {
     let cx = unsafe { cx_mut(cx) };
+    if let Some(obj_id) = Value::from_bits(callee).as_object()
+        && let Some((entry_fn, env_obj)) = cx.native().heap().aot_closure_parts(obj_id)
+    {
+        let prev_env = cx.set_env(env_obj);
+        let st = unsafe {
+            entry_fn(
+                (cx as *mut AotCx<'_>).cast(),
+                this_val,
+                args,
+                argc,
+                out_val,
+            )
+        };
+        cx.set_env(prev_env);
+        return TachyonAbiStatus::from(st);
+    }
     let mut stack_buf = [Value::UNDEFINED; 8];
     let heap_buf: Vec<Value>;
     let arg_slice: &[Value] = if argc == 0 || args.is_null() {
@@ -1167,11 +1419,8 @@ struct StandaloneRuntime {
 
 /// Creates a standalone runtime for a compiled AOT native executable.
 #[ffi_export]
-pub extern "C" fn tachyon_rt_new(gc_enabled: i32, gc_stress_interval: u32) -> *mut c_void {
+pub extern "C" fn tachyon_rt_new(gc_stress_interval: u32) -> *mut c_void {
     let rt = Runtime::new();
-    if gc_enabled == 0 {
-        let _ = rt.set_gc_policy(GcPolicy::Manual);
-    }
     if gc_stress_interval > 0 {
         let _ = rt.set_gc_stress(Some(gc_stress_interval));
     }
@@ -1341,17 +1590,200 @@ fn generate_c_header() -> std::io::Result<()> {
 #define TACHYON_VAL_NULL      0xFFFA000000000002ULL
 #define TACHYON_VAL_FALSE     0xFFFA000000000000ULL
 #define TACHYON_VAL_TRUE      0xFFFA000000000004ULL
+#define TACHYON_VAL_EMPTY     0xFFFA000000000003ULL
 #define TACHYON_SHAPE_NONE    0xFFFFFFFFU
-
-/* Compile-time GC toggle (1 = automatic GC enabled, 0 = manual/disabled for pure numeric baselines). */
-#ifndef TACHYON_GC_ENABLED
-#define TACHYON_GC_ENABLED 1
-#endif
 
 /* Compile-time GC stress interval (0 = disabled). */
 #ifndef TACHYON_GC_STRESS_INTERVAL
 #define TACHYON_GC_STRESS_INTERVAL 0U
 #endif
+
+/* C-visible shadow root frame (matches oxide_core::aot::AotRootFrame).
+ * AotCx stores `TachyonRootFrame **shadow_head` at byte offset 0 so AOT C
+ * functions link/unlink frames inline with zero FFI at safepoints. */
+typedef struct TachyonRootFrame {
+    struct TachyonRootFrame *prev;
+    uint64_t *slots;
+    uint32_t count;
+    uint32_t _pad;
+} TachyonRootFrame;
+
+static inline void tachyon_shadow_push(
+    void *cx,
+    TachyonRootFrame *frame,
+    uint64_t *slots,
+    uint32_t count)
+{
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    frame->prev = *head;
+    frame->slots = slots;
+    frame->count = count;
+    frame->_pad = 0U;
+    *head = frame;
+}
+
+static inline void tachyon_shadow_pop(void *cx, TachyonRootFrame *frame) {
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    *head = frame->prev;
+}
+
+/* C-visible object header & heap view (matches oxide_core::heap::object::ObjectHeader & AotHeapView). */
+typedef struct TachyonObjHeader {
+    uint32_t shape;
+    uint32_t slots_start;
+    uint32_t elements_start;
+    uint32_t payload;
+    uint8_t  slots_log;
+    uint8_t  elements_log;
+    uint8_t  kind;
+    uint8_t  flags;
+} TachyonObjHeader;
+
+typedef struct TachyonHeapView {
+    TachyonObjHeader *objects_ptr;
+    uint32_t objects_len;
+    uint32_t shape_epoch;
+    uint64_t *values_ptr;
+    uint32_t values_len;
+    uint32_t default_array_shape;
+    uint32_t array_proto_id;
+    uint32_t array_push_slot;
+    uint64_t array_push_fn;
+} TachyonHeapView;
+
+typedef struct TachyonCxHead {
+    TachyonRootFrame **shadow_head;
+    const TachyonHeapView *heap_view;
+    uint32_t env_obj;
+    uint32_t _pad;
+} TachyonCxHead;
+
+static inline const TachyonHeapView *tachyon_heap_view(const void *cx) {
+    return ((const TachyonCxHead *)cx)->heap_view;
+}
+
+static inline uint32_t tachyon_swap_env_raw(void *cx, uint32_t new_env) {
+    TachyonCxHead *h = (TachyonCxHead *)cx;
+    uint32_t prev = h->env_obj;
+    h->env_obj = new_env;
+    return prev;
+}
+
+static inline uint64_t tachyon_upvalue_get_inline(const void *cx, uint32_t slot) {
+    const TachyonCxHead *h = (const TachyonCxHead *)cx;
+    uint32_t eid = h->env_obj;
+    const TachyonHeapView *hv = h->heap_view;
+    if (__builtin_expect(eid < hv->objects_len, 1)) {
+        const TachyonObjHeader *hdr = &hv->objects_ptr[eid];
+        if (__builtin_expect(hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+            return hv->values_ptr[hdr->slots_start + slot];
+        }
+    }
+    return TACHYON_VAL_UNDEFINED;
+}
+
+static inline void tachyon_upvalue_set_inline(void *cx, uint32_t slot, uint64_t val) {
+    const TachyonCxHead *h = (const TachyonCxHead *)cx;
+    uint32_t eid = h->env_obj;
+    const TachyonHeapView *hv = h->heap_view;
+    if (__builtin_expect(eid < hv->objects_len, 1)) {
+        const TachyonObjHeader *hdr = &hv->objects_ptr[eid];
+        if (__builtin_expect(hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+            hv->values_ptr[hdr->slots_start + slot] = val;
+        }
+    }
+}
+
+static inline uint32_t tachyon_elem_cap(uint8_t elog) {
+    if (elog == 0xFFU) return 0U;
+    return (uint32_t)((((2ULL | (uint64_t)(elog >> 7)) << (elog & 0x7FU)) >> 1));
+}
+
+/* flags::EXTENSIBLE=0x01, flags::SPARSE=0x40, flags::LENGTH_READONLY=0x80 */
+static inline bool tachyon_elem_get_fast(const void *cx, uint64_t arr, uint32_t idx, uint64_t *out_val) {
+    if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)arr;
+        if (__builtin_expect(oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(hdr->kind == 1U && !(hdr->flags & 0x40U) && idx < hdr->payload, 1)) {
+                uint32_t cap = tachyon_elem_cap(hdr->elements_log);
+                if (__builtin_expect(idx < cap, 1)) {
+                    uint64_t v = hv->values_ptr[hdr->elements_start + idx];
+                    if (__builtin_expect(v != TACHYON_VAL_EMPTY, 1)) {
+                        *out_val = v;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static inline bool tachyon_elem_set_fast(const void *cx, uint64_t arr, uint32_t idx, uint64_t val) {
+    if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)arr;
+        if (__builtin_expect(oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(hdr->kind == 1U && (hdr->flags & 0x01U) && !(hdr->flags & 0xC0U) && idx < hdr->payload, 1)) {
+                uint32_t cap = tachyon_elem_cap(hdr->elements_log);
+                if (__builtin_expect(idx < cap, 1)) {
+                    uint64_t *slot = &hv->values_ptr[hdr->elements_start + idx];
+                    if (__builtin_expect(*slot != TACHYON_VAL_EMPTY, 1)) {
+                        *slot = val;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static inline bool tachyon_array_push1_fast(
+    const void *cx,
+    uint64_t arr,
+    uint64_t val,
+    uint64_t *out_val)
+{
+    if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)arr;
+        if (__builtin_expect(hv->default_array_shape != TACHYON_SHAPE_NONE && oid < hv->objects_len, 1)) {
+            TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(
+                hdr->shape == hv->default_array_shape
+                && hdr->kind == 1U
+                && (hdr->flags & 0x01U)
+                && !(hdr->flags & 0xC0U), 1))
+            {
+                uint32_t len = hdr->payload;
+                uint32_t cap = tachyon_elem_cap(hdr->elements_log);
+                if (__builtin_expect(len < cap && hv->array_proto_id < hv->objects_len, 1)) {
+                    const TachyonObjHeader *phdr = &hv->objects_ptr[hv->array_proto_id];
+                    if (__builtin_expect(
+                        phdr->slots_log != 0xFFU
+                        && hv->array_push_slot < (1U << phdr->slots_log)
+                        && hv->values_ptr[phdr->slots_start + hv->array_push_slot] == hv->array_push_fn, 1))
+                    {
+                        hv->values_ptr[hdr->elements_start + len] = val;
+                        hdr->payload = len + 1U;
+                        if (out_val) {
+                            uint32_t nlen = len + 1U;
+                            *out_val = (nlen <= 0x7FFFFFFFU)
+                                ? (0xFFF9000000000000ULL | (uint64_t)nlen)
+                                : 0ULL;
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
 
 /* Helper to build a TachyonAbiStr_t from a C string literal. */
 #define TACHYON_ABI_STR(lit) ((TachyonAbiStr_t){ (const uint8_t *)(lit), sizeof(lit) - 1 })

@@ -87,18 +87,12 @@ fn run_native_aot(
     case_name: &str,
     source: &str,
     source_kind: SourceKind,
-    gc_enabled: bool,
 ) -> (bool, String) {
     let root = workspace_root();
     let lib = ensure_tachyon_abi_staticlib();
     let mut cfg = NativeBuildConfig::for_workspace(&root, false);
     cfg.abi_static_lib = lib;
-    cfg.gc_enabled = gc_enabled;
-    cfg.gc_stress_interval = if cfg!(feature = "gc-stress") && gc_enabled {
-        1
-    } else {
-        0
-    };
+    cfg.gc_stress_interval = if cfg!(feature = "gc-stress") { 1 } else { 0 };
     let ext = if matches!(source_kind, SourceKind::TypeScript) {
         "ts"
     } else {
@@ -108,8 +102,7 @@ fn run_native_aot(
     let out_dir = std::env::temp_dir().join("tachyon_aot_diff_tests");
     let _ = std::fs::create_dir_all(&out_dir);
     let exe = out_dir.join(format!(
-        "{case_name}_{}_{}",
-        if gc_enabled { "gc1" } else { "gc0" },
+        "{case_name}_{}",
         if cfg!(feature = "gc-stress") { "stress" } else { "norm" }
     ));
 
@@ -139,7 +132,7 @@ fn run_native_aot(
 
 fn assert_diff(case_name: &str, source: &str, source_kind: SourceKind) {
     let (interp_ok, interp_out) = run_interpreter(source, source_kind);
-    let (aot_ok, aot_out) = run_native_aot(case_name, source, source_kind, true);
+    let (aot_ok, aot_out) = run_native_aot(case_name, source, source_kind);
     assert_eq!(
         aot_ok, interp_ok,
         "[{case_name}] exit status mismatch: aot_ok={aot_ok} interp_ok={interp_ok}
@@ -168,7 +161,7 @@ fn c_backend_emits_required_header_macros_and_flags() {
     let module = lower_source("flags.ts", src, SourceKind::TypeScript, ParseGoal::Script).unwrap();
     let out = compile_with_backend(&module, &CBackend::new(CBackendConfig::default())).unwrap();
     assert!(out.source.contains("#include \"tachyon_abi_v1.h\""));
-    assert!(out.source.contains("TACHYON_GC_ENABLED"));
+    assert!(out.source.contains("TACHYON_GC_STRESS_INTERVAL"));
     assert!(out.source.contains("TachyonPropIC"));
     assert!(out.required_cflags.iter().any(|f| f == "-ffp-contract=off"));
 }
@@ -347,13 +340,4 @@ fn diff_hybrid_fallback_and_gc_disabled_baseline() {
     "#;
     assert_diff("hybrid_fallback", src, SourceKind::TypeScript);
 
-    let num_src = r#"
-        let s = 0;
-        for (let i = 0; i < 10000; i++) s = (s + i * 3 + 7) % 999983;
-        console.log("nogc", s);
-    "#;
-    let (iok, iout) = run_interpreter(num_src, SourceKind::TypeScript);
-    let (aok, aout) = run_native_aot("nogc_baseline", num_src, SourceKind::TypeScript, false);
-    assert_eq!(aok, iok);
-    assert_eq!(aout, iout);
 }

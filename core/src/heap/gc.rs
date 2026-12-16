@@ -147,6 +147,8 @@ pub struct Roots {
     /// Runtime roots: the realm's global object and intrinsics, and from later
     /// phases the job queue and module registry.
     pub fixed: Vec<Value>,
+    /// Shadow root frames pushed inline by AOT-compiled C functions.
+    pub shadow: crate::aot::ShadowRootHead,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -494,6 +496,7 @@ impl Heap {
         stack.extend_from_slice(self.roots.stack.values());
         stack.extend(self.roots.handles.values());
         stack.extend_from_slice(&self.roots.fixed);
+        self.roots.shadow.push_roots_to(&mut stack);
         for job in &self.jobs {
             job.trace(&mut stack);
         }
@@ -898,7 +901,11 @@ impl Heap {
         values.finish_sweep();
         freed += self.payloads.functions.sweep(|_, _| {});
         freed += self.payloads.internals.sweep(|_, _| {});
-        freed += self.shapes.sweep(|_, _| {});
+        let freed_shapes = self.shapes.sweep(|_, _| {});
+        if freed_shapes > 0 {
+            self.aot_view.bump_shape_epoch();
+        }
+        freed += freed_shapes;
         let ics = &mut self.ics;
         self.code.sweep(|unit| ics.release(unit));
         self.regexps.sweep();
@@ -912,6 +919,7 @@ impl Heap {
         freed += self.symbols.sweep(|_, _| {});
         freed += self.bigints.sweep(|_, _| {});
         freed += self.cells.sweep(|_, _| {});
+        self.sync_aot_view();
         freed
     }
 

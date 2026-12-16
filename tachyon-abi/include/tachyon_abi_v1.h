@@ -67,6 +67,28 @@ tachyon_array_fast_buf (
     uint32_t * out_len);
 
 /** \brief
+ *  Checks if `container` is a dense ordinary Array with pristine `Array.prototype.<method>`
+ *  (0 = filter, 1 = map, 2 = reduce, 3 = forEach) and returns its element buffer.
+ */
+bool
+tachyon_array_method_buf (
+    void * cx,
+    uint64_t container,
+    uint32_t method,
+    uint64_t * * out_ptr,
+    uint32_t * out_len);
+
+/** \brief
+ *  Fast single-element `arr.push(value)` helper with full JS fallback.
+ */
+TachyonAbiStatus_t
+tachyon_array_push1 (
+    void * cx,
+    uint64_t receiver,
+    uint64_t value,
+    uint64_t * out_val);
+
+/** \brief
  *  Calls `callee` with `this_val` and `args[0..argc]`.
  */
 TachyonAbiStatus_t
@@ -112,6 +134,26 @@ tachyon_cmp (
     bool * out_cmp);
 
 /** \brief
+ *  Borrowed UTF-8 byte slice passed from C.
+ */
+typedef struct TachyonAbiStr {
+    /** <No documentation available> */
+    uint8_t const * ptr;
+
+    /** <No documentation available> */
+    size_t len;
+} TachyonAbiStr_t;
+
+/** \brief
+ *  Interns a compile-time constant string literal as a pinned fixed root.
+ */
+TachyonAbiStatus_t
+tachyon_const_string (
+    void * cx,
+    TachyonAbiStr_t s,
+    uint64_t * out_val);
+
+/** \brief
  *  Calls `new callee(args[0..argc])`.
  */
 TachyonAbiStatus_t
@@ -148,17 +190,6 @@ tachyon_get_elem (
     uint64_t container,
     uint64_t index,
     uint64_t * out_val);
-
-/** \brief
- *  Borrowed UTF-8 byte slice passed from C.
- */
-typedef struct TachyonAbiStr {
-    /** <No documentation available> */
-    uint8_t const * ptr;
-
-    /** <No documentation available> */
-    size_t len;
-} TachyonAbiStr_t;
 
 /** \brief
  *  Reads a named property from the realm's global object.
@@ -207,6 +238,16 @@ tachyon_make_closure (
     uint64_t * out_val);
 
 /** \brief
+ *  Allocates a closure capture environment object populated with `captures[..count]`.
+ */
+TachyonAbiStatus_t
+tachyon_make_env (
+    void * cx,
+    uint64_t const * captures,
+    size_t count,
+    uint64_t * out_val);
+
+/** \brief
  *  Allocates a dense JS Array initialized with `elems[0..count]`.
  */
 TachyonAbiStatus_t
@@ -214,6 +255,15 @@ tachyon_new_array (
     void * cx,
     uint64_t const * elems,
     size_t count,
+    uint64_t * out_val);
+
+/** \brief
+ *  Allocates a dense JS Array with pre-sized element storage for `len` elements (length set to `len`).
+ */
+TachyonAbiStatus_t
+tachyon_new_array_sized (
+    void * cx,
+    uint32_t len,
     uint64_t * out_val);
 
 /** \brief
@@ -225,6 +275,19 @@ tachyon_new_object_lit (
     TachyonAbiStr_t const * keys,
     uint64_t const * values,
     size_t count,
+    uint64_t * out_val);
+
+/** \brief
+ *  Allocates an object literal with a cached runtime `ShapeId` + `shape_epoch`.
+ */
+TachyonAbiStatus_t
+tachyon_new_object_lit_cached (
+    void * cx,
+    TachyonAbiStr_t const * keys,
+    uint64_t const * values,
+    size_t count,
+    uint32_t * cached_shape,
+    uint32_t * cached_epoch,
     uint64_t * out_val);
 
 /** \brief
@@ -332,7 +395,6 @@ tachyon_rt_free (
  */
 void *
 tachyon_rt_new (
-    int32_t gc_enabled,
     uint32_t gc_stress_interval);
 
 /** \brief
@@ -388,6 +450,16 @@ tachyon_set_prop (
     uint64_t object,
     uint64_t key,
     uint64_t value);
+
+/** \brief
+ *  Fast `str.charCodeAt(index)` helper with full JS fallback.
+ */
+TachyonAbiStatus_t
+tachyon_str_char_code_at (
+    void * cx,
+    uint64_t receiver,
+    uint64_t index,
+    uint64_t * out_val);
 
 /** \brief
  *  JS `lhs === rhs` (strict equality, no GC).
@@ -497,17 +569,200 @@ tachyon_val_from_i32 (
 #define TACHYON_VAL_NULL      0xFFFA000000000002ULL
 #define TACHYON_VAL_FALSE     0xFFFA000000000000ULL
 #define TACHYON_VAL_TRUE      0xFFFA000000000004ULL
+#define TACHYON_VAL_EMPTY     0xFFFA000000000003ULL
 #define TACHYON_SHAPE_NONE    0xFFFFFFFFU
-
-/* Compile-time GC toggle (1 = automatic GC enabled, 0 = manual/disabled for pure numeric baselines). */
-#ifndef TACHYON_GC_ENABLED
-#define TACHYON_GC_ENABLED 1
-#endif
 
 /* Compile-time GC stress interval (0 = disabled). */
 #ifndef TACHYON_GC_STRESS_INTERVAL
 #define TACHYON_GC_STRESS_INTERVAL 0U
 #endif
+
+/* C-visible shadow root frame (matches oxide_core::aot::AotRootFrame).
+ * AotCx stores `TachyonRootFrame **shadow_head` at byte offset 0 so AOT C
+ * functions link/unlink frames inline with zero FFI at safepoints. */
+typedef struct TachyonRootFrame {
+    struct TachyonRootFrame *prev;
+    uint64_t *slots;
+    uint32_t count;
+    uint32_t _pad;
+} TachyonRootFrame;
+
+static inline void tachyon_shadow_push(
+    void *cx,
+    TachyonRootFrame *frame,
+    uint64_t *slots,
+    uint32_t count)
+{
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    frame->prev = *head;
+    frame->slots = slots;
+    frame->count = count;
+    frame->_pad = 0U;
+    *head = frame;
+}
+
+static inline void tachyon_shadow_pop(void *cx, TachyonRootFrame *frame) {
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    *head = frame->prev;
+}
+
+/* C-visible object header & heap view (matches oxide_core::heap::object::ObjectHeader & AotHeapView). */
+typedef struct TachyonObjHeader {
+    uint32_t shape;
+    uint32_t slots_start;
+    uint32_t elements_start;
+    uint32_t payload;
+    uint8_t  slots_log;
+    uint8_t  elements_log;
+    uint8_t  kind;
+    uint8_t  flags;
+} TachyonObjHeader;
+
+typedef struct TachyonHeapView {
+    TachyonObjHeader *objects_ptr;
+    uint32_t objects_len;
+    uint32_t shape_epoch;
+    uint64_t *values_ptr;
+    uint32_t values_len;
+    uint32_t default_array_shape;
+    uint32_t array_proto_id;
+    uint32_t array_push_slot;
+    uint64_t array_push_fn;
+} TachyonHeapView;
+
+typedef struct TachyonCxHead {
+    TachyonRootFrame **shadow_head;
+    const TachyonHeapView *heap_view;
+    uint32_t env_obj;
+    uint32_t _pad;
+} TachyonCxHead;
+
+static inline const TachyonHeapView *tachyon_heap_view(const void *cx) {
+    return ((const TachyonCxHead *)cx)->heap_view;
+}
+
+static inline uint32_t tachyon_swap_env_raw(void *cx, uint32_t new_env) {
+    TachyonCxHead *h = (TachyonCxHead *)cx;
+    uint32_t prev = h->env_obj;
+    h->env_obj = new_env;
+    return prev;
+}
+
+static inline uint64_t tachyon_upvalue_get_inline(const void *cx, uint32_t slot) {
+    const TachyonCxHead *h = (const TachyonCxHead *)cx;
+    uint32_t eid = h->env_obj;
+    const TachyonHeapView *hv = h->heap_view;
+    if (__builtin_expect(eid < hv->objects_len, 1)) {
+        const TachyonObjHeader *hdr = &hv->objects_ptr[eid];
+        if (__builtin_expect(hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+            return hv->values_ptr[hdr->slots_start + slot];
+        }
+    }
+    return TACHYON_VAL_UNDEFINED;
+}
+
+static inline void tachyon_upvalue_set_inline(void *cx, uint32_t slot, uint64_t val) {
+    const TachyonCxHead *h = (const TachyonCxHead *)cx;
+    uint32_t eid = h->env_obj;
+    const TachyonHeapView *hv = h->heap_view;
+    if (__builtin_expect(eid < hv->objects_len, 1)) {
+        const TachyonObjHeader *hdr = &hv->objects_ptr[eid];
+        if (__builtin_expect(hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+            hv->values_ptr[hdr->slots_start + slot] = val;
+        }
+    }
+}
+
+static inline uint32_t tachyon_elem_cap(uint8_t elog) {
+    if (elog == 0xFFU) return 0U;
+    return (uint32_t)((((2ULL | (uint64_t)(elog >> 7)) << (elog & 0x7FU)) >> 1));
+}
+
+/* flags::EXTENSIBLE=0x01, flags::SPARSE=0x40, flags::LENGTH_READONLY=0x80 */
+static inline bool tachyon_elem_get_fast(const void *cx, uint64_t arr, uint32_t idx, uint64_t *out_val) {
+    if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)arr;
+        if (__builtin_expect(oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(hdr->kind == 1U && !(hdr->flags & 0x40U) && idx < hdr->payload, 1)) {
+                uint32_t cap = tachyon_elem_cap(hdr->elements_log);
+                if (__builtin_expect(idx < cap, 1)) {
+                    uint64_t v = hv->values_ptr[hdr->elements_start + idx];
+                    if (__builtin_expect(v != TACHYON_VAL_EMPTY, 1)) {
+                        *out_val = v;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static inline bool tachyon_elem_set_fast(const void *cx, uint64_t arr, uint32_t idx, uint64_t val) {
+    if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)arr;
+        if (__builtin_expect(oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(hdr->kind == 1U && (hdr->flags & 0x01U) && !(hdr->flags & 0xC0U) && idx < hdr->payload, 1)) {
+                uint32_t cap = tachyon_elem_cap(hdr->elements_log);
+                if (__builtin_expect(idx < cap, 1)) {
+                    uint64_t *slot = &hv->values_ptr[hdr->elements_start + idx];
+                    if (__builtin_expect(*slot != TACHYON_VAL_EMPTY, 1)) {
+                        *slot = val;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static inline bool tachyon_array_push1_fast(
+    const void *cx,
+    uint64_t arr,
+    uint64_t val,
+    uint64_t *out_val)
+{
+    if (__builtin_expect((arr >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)arr;
+        if (__builtin_expect(hv->default_array_shape != TACHYON_SHAPE_NONE && oid < hv->objects_len, 1)) {
+            TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(
+                hdr->shape == hv->default_array_shape
+                && hdr->kind == 1U
+                && (hdr->flags & 0x01U)
+                && !(hdr->flags & 0xC0U), 1))
+            {
+                uint32_t len = hdr->payload;
+                uint32_t cap = tachyon_elem_cap(hdr->elements_log);
+                if (__builtin_expect(len < cap && hv->array_proto_id < hv->objects_len, 1)) {
+                    const TachyonObjHeader *phdr = &hv->objects_ptr[hv->array_proto_id];
+                    if (__builtin_expect(
+                        phdr->slots_log != 0xFFU
+                        && hv->array_push_slot < (1U << phdr->slots_log)
+                        && hv->values_ptr[phdr->slots_start + hv->array_push_slot] == hv->array_push_fn, 1))
+                    {
+                        hv->values_ptr[hdr->elements_start + len] = val;
+                        hdr->payload = len + 1U;
+                        if (out_val) {
+                            uint32_t nlen = len + 1U;
+                            *out_val = (nlen <= 0x7FFFFFFFU)
+                                ? (0xFFF9000000000000ULL | (uint64_t)nlen)
+                                : 0ULL;
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
 
 /* Helper to build a TachyonAbiStr_t from a C string literal. */
 #define TACHYON_ABI_STR(lit) ((TachyonAbiStr_t){ (const uint8_t *)(lit), sizeof(lit) - 1 })

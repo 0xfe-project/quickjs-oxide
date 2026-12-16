@@ -7,11 +7,15 @@
 
 #![allow(unsafe_code)]
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::cell::UnsafeCell;
 use core::fmt;
+use core::ptr;
 
 use crate::embed::NativeCx;
 use crate::heap::gc::{Handle, RootMark};
+use crate::heap::object::ObjectHeader;
 use crate::value::Value;
 use crate::vm::{Cx, Throw, error};
 
@@ -38,44 +42,251 @@ pub enum CmpOp {
     Gte = 3,
 }
 
-/// Internal execution context passed as an opaque pointer (`*mut AotCx`) to
-/// AOT-compiled C functions and `tachyon_abi_v1` helpers.
+/// C-visible shadow root frame linked on the C call stack.
 ///
-/// Wraps a borrowed `NativeCx` (heap + realm + code store + host services) and
-/// tracks any pending JS exception as a GC-rooted `Handle`.
-pub struct AotCx<'a> {
-    cx: NativeCx<'a>,
-    exception: Option<Handle>,
-    env: Option<crate::value::ObjectId>,
+/// Generated C functions push one frame at function entry and pop it at
+/// function exit with direct pointer stores (zero FFI at safepoints).
+#[repr(C)]
+pub struct AotRootFrame {
+    pub prev: *mut AotRootFrame,
+    pub slots: *mut u64,
+    pub count: u32,
+    pub _pad: u32,
 }
 
-impl<'a> AotCx<'a> {
+/// Heap-owned stable head slot for the AOT shadow root frame linked list.
+///
+/// Boxed behind `UnsafeCell` so C code can update `*head` inline across
+/// nested AOT <-> Rust <-> AOT calls without moving the address or aliasing
+/// `&mut Heap`.
+pub struct ShadowRootHead {
+    head: Box<UnsafeCell<*mut AotRootFrame>>,
+}
+
+impl Default for ShadowRootHead {
+    fn default() -> Self {
+        ShadowRootHead {
+            head: Box::new(UnsafeCell::new(ptr::null_mut())),
+        }
+    }
+}
+
+impl ShadowRootHead {
     #[inline]
-    pub fn new(cx: NativeCx<'a>) -> Self {
-        AotCx {
-            cx,
-            exception: None,
-            env: None,
+    pub(crate) fn head_ptr(&self) -> *mut *mut AotRootFrame {
+        self.head.get()
+    }
+
+    /// Pushes all heap-allocated `Value`s from active AOT shadow frames onto `stack`.
+    pub(crate) fn push_roots_to(&self, stack: &mut Vec<Value>) {
+        unsafe {
+            let mut frame = *self.head.get();
+            while !frame.is_null() {
+                let f = &*frame;
+                if !f.slots.is_null() && f.count > 0 {
+                    let slice = core::slice::from_raw_parts(f.slots, f.count as usize);
+                    for &bits in slice {
+                        let v = Value::from_bits(bits);
+                        if v.is_heap() {
+                            stack.push(v);
+                        }
+                    }
+                }
+                frame = f.prev;
+            }
+        }
+    }
+
+    /// Visits every `Value` stored in active AOT shadow frames (used by GC verifier).
+    pub(crate) fn for_each_root(&self, mut f: impl FnMut(Value)) {
+        unsafe {
+            let mut frame = *self.head.get();
+            while !frame.is_null() {
+                let fr = &*frame;
+                if !fr.slots.is_null() && fr.count > 0 {
+                    let slice = core::slice::from_raw_parts(fr.slots, fr.count as usize);
+                    for &bits in slice {
+                        f(Value::from_bits(bits));
+                    }
+                }
+                frame = fr.prev;
+            }
+        }
+    }
+}
+
+/// C-visible live view of the heap's object header arena and value slot array.
+///
+/// Enables zero-FFI inline shape guards and direct property slot loads/stores
+/// in AOT-generated C code. `shape_epoch` increments whenever shapes are swept
+/// so cached ShapeIds never alias recycled shape slots.
+#[repr(C)]
+pub struct AotHeapView {
+    pub objects_ptr: *mut ObjectHeader,
+    pub objects_len: u32,
+    pub shape_epoch: u32,
+    pub values_ptr: *mut u64,
+    pub values_len: u32,
+    pub default_array_shape: u32,
+    pub array_proto_id: u32,
+    pub array_push_slot: u32,
+    pub array_push_fn: u64,
+}
+
+/// Heap-owned stable storage for `AotHeapView`.
+pub struct AotHeapViewCell {
+    view: Box<UnsafeCell<AotHeapView>>,
+}
+
+impl Default for AotHeapViewCell {
+    fn default() -> Self {
+        AotHeapViewCell {
+            view: Box::new(UnsafeCell::new(AotHeapView {
+                objects_ptr: ptr::null_mut(),
+                objects_len: 0,
+                shape_epoch: 1,
+                values_ptr: ptr::null_mut(),
+                values_len: 0,
+                default_array_shape: u32::MAX,
+                array_proto_id: u32::MAX,
+                array_push_slot: 0,
+                array_push_fn: 0,
+            })),
+        }
+    }
+}
+
+impl AotHeapViewCell {
+    #[inline]
+    pub(crate) fn ptr(&self) -> *const AotHeapView {
+        self.view.get().cast_const()
+    }
+
+    #[inline]
+    pub(crate) fn shape_epoch(&self) -> u32 {
+        unsafe { (*self.view.get()).shape_epoch }
+    }
+
+    #[inline]
+    pub(crate) fn update(
+        &self,
+        objects_ptr: *mut ObjectHeader,
+        objects_len: u32,
+        values_ptr: *mut u64,
+        values_len: u32,
+    ) {
+        unsafe {
+            let v = &mut *self.view.get();
+            v.objects_ptr = objects_ptr;
+            v.objects_len = objects_len;
+            v.values_ptr = values_ptr;
+            v.values_len = values_len;
         }
     }
 
     #[inline]
-    pub fn with_env(cx: NativeCx<'a>, env: Option<crate::value::ObjectId>) -> Self {
+    pub(crate) fn set_array_push_cache(
+        &self,
+        default_array_shape: u32,
+        array_proto_id: u32,
+        array_push_slot: u32,
+        array_push_fn: u64,
+    ) {
+        unsafe {
+            let v = &mut *self.view.get();
+            v.default_array_shape = default_array_shape;
+            v.array_proto_id = array_proto_id;
+            v.array_push_slot = array_push_slot;
+            v.array_push_fn = array_push_fn;
+        }
+    }
+
+    #[inline]
+    pub(crate) fn invalidate_array_push_cache(&self) {
+        unsafe {
+            (*self.view.get()).default_array_shape = u32::MAX;
+        }
+    }
+
+    #[inline]
+    pub(crate) fn bump_shape_epoch(&self) {
+        unsafe {
+            let v = &mut *self.view.get();
+            v.shape_epoch = v.shape_epoch.wrapping_add(1);
+            if v.shape_epoch == 0 {
+                v.shape_epoch = 1;
+            }
+            v.default_array_shape = u32::MAX;
+        }
+    }
+}
+
+/// Internal execution context passed as an opaque pointer (`*mut AotCx`) to
+/// AOT-compiled C functions and `tachyon_abi_v1` helpers.
+///
+/// Field 0 (`shadow_head`) and Field 1 (`heap_view`) are `#[repr(C)]` stable so
+/// generated C code can link shadow frames and read/write cached object slots
+/// inline with zero FFI calls.
+#[repr(C)]
+pub struct AotCx<'a> {
+    shadow_head: *mut *mut AotRootFrame,
+    heap_view: *const AotHeapView,
+    env_obj: u32,
+    _pad: u32,
+    saved_shadow: *mut AotRootFrame,
+    cx: NativeCx<'a>,
+    exception: Option<Handle>,
+}
+
+impl<'a> AotCx<'a> {
+    #[inline]
+    pub fn new(mut cx: NativeCx<'a>) -> Self {
+        cx.heap_mut().sync_aot_view();
+        let shadow_head = cx.heap().shadow_roots_head_ptr();
+        let heap_view = cx.heap().aot_view_ptr();
+        let saved_shadow = unsafe { *shadow_head };
         AotCx {
+            shadow_head,
+            heap_view,
+            env_obj: u32::MAX,
+            _pad: 0,
+            saved_shadow,
             cx,
             exception: None,
-            env,
+        }
+    }
+
+    #[inline]
+    pub fn with_env(mut cx: NativeCx<'a>, env: Option<crate::value::ObjectId>) -> Self {
+        cx.heap_mut().sync_aot_view();
+        let shadow_head = cx.heap().shadow_roots_head_ptr();
+        let heap_view = cx.heap().aot_view_ptr();
+        let saved_shadow = unsafe { *shadow_head };
+        AotCx {
+            shadow_head,
+            heap_view,
+            env_obj: env.map_or(u32::MAX, |id| id.index()),
+            _pad: 0,
+            saved_shadow,
+            cx,
+            exception: None,
         }
     }
 
     #[inline]
     pub fn env(&self) -> Option<crate::value::ObjectId> {
-        self.env
+        if self.env_obj == u32::MAX {
+            None
+        } else {
+            Some(crate::value::ObjectId::from_index(self.env_obj))
+        }
     }
 
     #[inline]
     pub fn set_env(&mut self, env: Option<crate::value::ObjectId>) -> Option<crate::value::ObjectId> {
-        core::mem::replace(&mut self.env, env)
+        let prev = self.env();
+        self.env_obj = env.map_or(u32::MAX, |id| id.index());
+        prev
     }
 
     #[inline]
@@ -134,6 +345,10 @@ impl<'a> AotCx<'a> {
 
 impl Drop for AotCx<'_> {
     fn drop(&mut self) {
+        // Restore shadow root head in case an AOT entry returned early.
+        unsafe {
+            *self.shadow_head = self.saved_shadow;
+        }
         if let Some(handle) = self.exception.take() {
             self.cx.heap_mut().handles().release(handle);
         }
@@ -242,5 +457,49 @@ pub(crate) fn invoke_entry_from_registers(
         AotStatus::Ok => AotOutcome::Ok(Value::from_bits(out_bits)),
         AotStatus::Threw => AotOutcome::Threw(Throw(pending_exception.unwrap_or(Value::UNDEFINED))),
         AotStatus::Fallback => AotOutcome::Fallback,
+    }
+}
+
+/// Invokes an `InternalData::AotClosure` from the VM host-call path.
+pub(crate) fn call_aot_closure_from_vm(
+    cx: &mut Cx<'_>,
+    entry_fn: AotEntryFn,
+    env: Option<crate::value::ObjectId>,
+    site: crate::vm::native::CallSite,
+) -> Result<Value, Throw> {
+    let this_bits = site.this(cx).bits();
+    let args = site.args(cx);
+    let argc = args.len();
+    let mut stack_buf = [0u64; 8];
+    let heap_buf: Vec<u64>;
+    let args_ptr: *const u64 = if argc == 0 {
+        core::ptr::null()
+    } else if argc <= stack_buf.len() {
+        for (dst, &val) in stack_buf.iter_mut().zip(args.iter()) {
+            *dst = val.bits();
+        }
+        stack_buf.as_ptr()
+    } else {
+        heap_buf = args.iter().map(|v| v.bits()).collect();
+        heap_buf.as_ptr()
+    };
+    let mut out_bits = Value::UNDEFINED.bits();
+    let (status, exc) = {
+        let mut aot_cx = AotCx::with_env(NativeCx::from_cx(cx), env);
+        let st = unsafe {
+            entry_fn(
+                (&mut aot_cx as *mut AotCx<'_>).cast(),
+                this_bits,
+                args_ptr,
+                argc,
+                &mut out_bits,
+            )
+        };
+        (st, aot_cx.take_exception())
+    };
+    match status {
+        AotStatus::Ok => Ok(Value::from_bits(out_bits)),
+        AotStatus::Threw => Err(Throw(exc.unwrap_or(Value::UNDEFINED))),
+        AotStatus::Fallback => Err(Throw(Value::UNDEFINED)),
     }
 }

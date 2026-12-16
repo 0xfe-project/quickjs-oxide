@@ -142,6 +142,7 @@ pub mod flags {
 }
 
 /// One fixed-size record per object (20 bytes).
+#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ObjectHeader {
     pub shape: ShapeId,
@@ -359,6 +360,8 @@ pub enum InternalData {
     /// A host function's body (`InternalTag::NativeData` of a host
     /// closure); the record's slots are the values it captured.
     HostFn(crate::vm::native::HostBody),
+    /// A direct C-ABI AOT closure entry (optional captured env object in `slots[0]`).
+    AotClosure(crate::aot::AotEntryFn),
     /// An embedder's value attached to a host object
     /// (`InternalTag::HostData`).
     HostData(alloc::rc::Rc<dyn core::any::Any>),
@@ -406,6 +409,7 @@ impl Internal {
                 | InternalData::View(_)
                 | InternalData::Module(_)
                 | InternalData::HostFn(_)
+                | InternalData::AotClosure(_)
                 | InternalData::HostData(_) => 0,
                 InternalData::Exports(keys) => keys.len() * 8,
                 InternalData::Buffer(buffer) => buffer.owned_bytes(),

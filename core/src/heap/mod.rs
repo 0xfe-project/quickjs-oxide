@@ -158,6 +158,7 @@ pub struct Heap {
     /// Weak in key and dependents.
     pub(crate) prototypes: FxHashMap<ObjectId, PrototypeInfo>,
     pub(crate) roots: Roots,
+    pub(crate) aot_view: crate::aot::AotHeapViewCell,
     pub(crate) gc: GcState,
     /// The register file and the frame table: fixed roots, so a safepoint marks
     /// the running frames with no parameter.
@@ -245,6 +246,7 @@ impl Heap {
             last_root: None,
             prototypes: FxHashMap::default(),
             roots: Roots::default(),
+            aot_view: crate::aot::AotHeapViewCell::default(),
             gc: GcState::new(limits),
             vm: VmStack::default(),
             ics: IcStore::default(),
@@ -259,6 +261,7 @@ impl Heap {
             .cells
             .alloc(ValidityCell { valid: true }, &mut heap.gc.room);
         debug_assert_eq!(cell, STATIC_CELL.0);
+        heap.sync_aot_view();
         heap
     }
 
@@ -270,6 +273,72 @@ impl Heap {
 
     pub fn roots_ref(&self) -> &RootStack {
         &self.roots.stack
+    }
+
+    #[inline]
+    pub(crate) fn shadow_roots_head_ptr(&self) -> *mut *mut crate::aot::AotRootFrame {
+        self.roots.shadow.head_ptr()
+    }
+
+    #[inline]
+    pub(crate) fn aot_view_ptr(&self) -> *const crate::aot::AotHeapView {
+        self.aot_view.ptr()
+    }
+
+    #[inline]
+    pub fn shape_epoch(&self) -> u32 {
+        self.aot_view.shape_epoch()
+    }
+
+    #[inline]
+    pub(crate) fn sync_aot_view(&mut self) {
+        let obj_ptr = self.objects.as_mut_ptr();
+        let obj_len = self.objects.len();
+        let val_ptr = self.values.as_mut_ptr().cast::<u64>();
+        let val_len = self.values.len();
+        self.aot_view.update(obj_ptr, obj_len, val_ptr, val_len);
+    }
+
+    /// Permanently roots a compile-time constant value for the lifetime of this heap.
+    pub fn pin_fixed_root(&mut self, value: Value) {
+        self.roots.fixed.push(value);
+    }
+
+    #[inline]
+    pub(crate) fn set_array_push_cache(
+        &self,
+        default_array_shape: u32,
+        array_proto_id: u32,
+        array_push_slot: u32,
+        array_push_fn: u64,
+    ) {
+        self.aot_view.set_array_push_cache(
+            default_array_shape,
+            array_proto_id,
+            array_push_slot,
+            array_push_fn,
+        );
+    }
+
+    /// If `object` is a direct AOT closure, returns its C entry function and optional env object.
+    #[inline]
+    pub fn aot_closure_parts(&self, object: ObjectId) -> Option<(crate::aot::AotEntryFn, Option<ObjectId>)> {
+        let header = self.objects.get(object.0);
+        if header.kind != ObjectKind::Function {
+            return None;
+        }
+        let record = self.payloads.functions.get(header.payload);
+        if record.native != crate::builtins::Native::HostFunction.index() || record.scope == NONE {
+            return None;
+        }
+        let data_id = ObjectId(record.scope);
+        let internal = self.internal(data_id);
+        if let InternalData::AotClosure(entry) = internal.data {
+            let env = internal.slots.first().and_then(|v| v.as_object());
+            Some((entry, env))
+        } else {
+            None
+        }
     }
 
     pub fn handles(&mut self) -> &mut Handles {
@@ -491,7 +560,9 @@ impl Heap {
             payload,
             flags::EXTENSIBLE | extra_flags,
         );
-        Ok(ObjectId(self.objects.alloc(header, &mut self.gc.room)))
+        let id = ObjectId(self.objects.alloc(header, &mut self.gc.room));
+        self.sync_aot_view();
+        Ok(id)
     }
 
     /// The internal record of an object of a kind with internal slots.
@@ -568,7 +639,48 @@ impl Heap {
         let slots = self.values.alloc_slots(slot_capacity, &mut self.gc.room);
         let elements = self.values.alloc(element_capacity, &mut self.gc.room);
         let header = ObjectHeader::new(kind, shape, slots, elements, 0, flags::EXTENSIBLE);
-        Ok(ObjectId(self.objects.alloc(header, &mut self.gc.room)))
+        let id = ObjectId(self.objects.alloc(header, &mut self.gc.room));
+        self.sync_aot_view();
+        Ok(id)
+    }
+
+    /// Fast-path object literal allocation reusing a cached `ShapeId` when its
+    /// `expected_epoch` still matches after the allocation safepoint.
+    #[inline]
+    pub fn alloc_object_with_cached_shape(
+        &mut self,
+        shape: ShapeId,
+        expected_epoch: u32,
+        values: &[Value],
+    ) -> Result<Option<ObjectId>, HeapError> {
+        if self.aot_view.shape_epoch() != expected_epoch || !self.shapes.is_live(shape.0) {
+            return Ok(None);
+        }
+        let count = values.len() as u32;
+        let need = Need {
+            objects: 1,
+            values: [count, 0],
+            ..Need::default()
+        };
+        self.safepoint(&need, values)?;
+        if self.aot_view.shape_epoch() != expected_epoch || !self.shapes.is_live(shape.0) {
+            return Ok(None);
+        }
+        let slots = self.values.alloc_slots(count, &mut self.gc.room);
+        if !values.is_empty() {
+            self.values.slice_mut(slots)[..values.len()].copy_from_slice(values);
+        }
+        let header = ObjectHeader::new(
+            ObjectKind::Ordinary,
+            shape,
+            slots,
+            Range::EMPTY,
+            0,
+            flags::EXTENSIBLE,
+        );
+        let id = ObjectId(self.objects.alloc(header, &mut self.gc.room));
+        self.sync_aot_view();
+        Ok(Some(id))
     }
 
     #[inline]
@@ -608,7 +720,9 @@ impl Heap {
             object_flags |= flags::CALLABLE;
         }
         let header = ObjectHeader::new(kind, shape, slots, elements, payload, object_flags);
-        Ok(ObjectId(self.objects.alloc(header, &mut self.gc.room)))
+        let id = ObjectId(self.objects.alloc(header, &mut self.gc.room));
+        self.sync_aot_view();
+        Ok(id)
     }
 
     pub fn object_kind(&self, object: ObjectId) -> ObjectKind {
@@ -769,6 +883,7 @@ impl Heap {
             )?;
             elements = self.values.grow(elements, new_len, &mut self.gc.room);
             self.objects.get_mut(object.0).set_elements(elements);
+            self.sync_aot_view();
         }
         // An array that gets a hole stays a "slow" array for the value
         // printer, as QuickJS's does once it leaves the fast form.
@@ -786,6 +901,7 @@ impl Heap {
         }
         if header.has(flags::USED_AS_PROTOTYPE) {
             self.holes_writable = false;
+            self.aot_view.invalidate_array_push_cache();
         }
         Ok(())
     }

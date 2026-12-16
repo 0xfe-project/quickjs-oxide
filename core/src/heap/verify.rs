@@ -471,6 +471,11 @@ impl Heap {
         for (slot, &v) in self.roots.fixed.iter().enumerate() {
             value(self, v, format_args!("fixed root {slot}"));
         }
+        let mut shadow_idx = 0usize;
+        self.roots.shadow.for_each_root(|v| {
+            value(self, v, format_args!("aot shadow root {shadow_idx}"));
+            shadow_idx += 1;
+        });
         let mut job = Vec::new();
         for (position, queued) in self.jobs.iter().enumerate() {
             job.clear();

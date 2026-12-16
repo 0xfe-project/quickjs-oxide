@@ -601,6 +601,7 @@ impl Heap {
         self.safepoint(&need, &[Value::object(function)])?;
         let shape = self.root_shape(self.prototype_of(function), ObjectKind::Function);
         let slots = self.values.alloc_slots(count, &mut self.gc.room);
+        self.sync_aot_view();
         let header = self.objects.get_mut(function.0);
         header.shape = shape;
         header.set_slots(slots);
@@ -758,6 +759,7 @@ impl Heap {
         let mut slots = slots;
         if grow {
             slots = self.values.grow_slots(slots, new_len, &mut self.gc.room);
+        self.sync_aot_view();
         }
         let header = self.objects.get_mut(object.0);
         header.shape = next;
@@ -802,6 +804,7 @@ impl Heap {
             let keep = [Value::object(object), key.to_value(), values[0], values[1]];
             self.safepoint(&need, &keep)?;
             slots = self.values.grow_slots(slots, new_len, &mut self.gc.room);
+        self.sync_aot_view();
             self.objects.get_mut(object.0).set_slots(slots);
         }
         let dictionary = self
@@ -993,6 +996,7 @@ impl Heap {
                         &[Value::object(object)],
                     )?;
                     let slots = self.values.grow_slots(slots, new_len, &mut self.gc.room);
+        self.sync_aot_view();
                     self.objects.get_mut(object.0).set_slots(slots);
                 }
                 self.dictionary_changed(object);

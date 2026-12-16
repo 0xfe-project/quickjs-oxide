@@ -305,6 +305,7 @@ impl fmt::Debug for Value {
 macro_rules! identifier {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
+        #[repr(transparent)]
         #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub struct $name(pub(crate) u32);
 
@@ -313,6 +314,11 @@ macro_rules! identifier {
             #[inline]
             pub const fn index(self) -> u32 {
                 self.0
+            }
+
+            #[inline]
+            pub const fn from_index(index: u32) -> Self {
+                $name(index)
             }
         }
 

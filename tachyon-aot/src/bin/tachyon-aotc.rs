@@ -7,7 +7,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         eprintln!(
-            "Usage: tachyon-aotc <input.js|ts> [-o <output>] [--release] [--no-gc] [--gc-stress=N] [--emit-c <path>] [--emit-js <path>]"
+            "Usage: tachyon-aotc <input.js|ts> [-o <output>] [--release] [--gc-stress=N] [--emit-c <path>] [--emit-js <path>]"
         );
         return ExitCode::from(2);
     }
@@ -15,7 +15,6 @@ fn main() -> ExitCode {
     let mut input: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
     let mut release = false;
-    let mut gc_enabled = true;
     let mut gc_stress_interval = 0u32;
     let mut emit_c_path: Option<PathBuf> = None;
     let mut emit_js_path: Option<PathBuf> = None;
@@ -28,7 +27,6 @@ fn main() -> ExitCode {
                 output = args.get(i).map(PathBuf::from);
             }
             "--release" => release = true,
-            "--no-gc" => gc_enabled = false,
             "--emit-c" => {
                 i += 1;
                 emit_c_path = args.get(i).map(PathBuf::from);
@@ -96,7 +94,6 @@ fn main() -> ExitCode {
         .expect("workspace root")
         .to_path_buf();
     let mut cfg = NativeBuildConfig::for_workspace(&workspace_root, release);
-    cfg.gc_enabled = gc_enabled;
     cfg.gc_stress_interval = gc_stress_interval;
     cfg.keep_c_path = emit_c_path;
 
