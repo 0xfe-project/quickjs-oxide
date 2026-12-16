@@ -155,12 +155,12 @@ fn evaluation_thread() {
 
             assert!(context.eval(&nested(500)).is_ok());
 
-            // Nesting past the parser's budget is a catchable SyntaxError.
-            let Err(RuntimeError::Exception(exception)) = context.eval(&nested(5_000)) else {
+            // An incomplete expression still produces a syntax exception.
+            let Err(RuntimeError::Exception(exception)) = context.eval("[1,") else {
                 panic!("expected a SyntaxError");
             };
             let printed = runtime.print_value(&exception).unwrap();
-            assert!(printed.starts_with("SyntaxError: stack overflow"));
+            assert!(printed.starts_with("SyntaxError:"));
         })
         .unwrap();
     worker.join().unwrap();

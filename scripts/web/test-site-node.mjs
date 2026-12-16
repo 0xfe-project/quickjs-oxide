@@ -35,13 +35,9 @@ const renderedIndex = await readFile(
   path.resolve(process.cwd(), "target/pages/index.html"),
   "utf8",
 );
-// The homepage shows the QuickJS-scope figures of the frozen vector.
-assert.ok(renderedIndex.includes(
-  `${Number(currentMetrics.quickJsScopePercent).toFixed(2)}%`,
-));
-assert.ok(renderedIndex.includes(
-  `${currentMetrics.fullPasses.toLocaleString("en-US")} of ${currentMetrics.quickJsScope.toLocaleString("en-US")}`,
-));
+assert.match(renderedIndex, /<title>Tachyon/);
+assert.ok(renderedIndex.includes('href="docs/compiler/"'));
+assert.ok(!/quickjs-oxide(?!\/tree)|\bqjs\b/i.test(renderedIndex));
 assert.ok(!renderedIndex.includes("@@"), "unrendered placeholder in index.html");
 assert.throws(
   () => parseCurrentTest262Metrics(`${currentSpec}\nfull_passes=1\n`),
@@ -181,5 +177,5 @@ assert.equal(syntaxError.kind, "exception");
 assert.match(syntaxError.text, /^SyntaxError:/);
 
 console.log(
-  `Node/WASM smoke: the homepage kernel rendered ${width}×${height} in one session (${iterations.text} iterations), Test262 figures and build metadata passed; deep yield-star overflow stayed catchable`,
+  `Node/WASM smoke: the homepage kernel rendered ${width}×${height} in one session (${iterations.text} iterations), Test262 parser and build metadata passed; deep yield-star overflow stayed catchable`,
 );

@@ -4,7 +4,7 @@ The engine reaches the outside world through one trait, `Host`. A runtime owns o
 
 ## The Host trait
 
-`Host` is defined in [`core/src/host.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/core/src/host.rs) and re-exported as `quickjs_oxide::engine::api::core::Host`. Every method has a default, so an implementation overrides only what it needs.
+`Host` is defined in [`core/src/host.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/core/src/host.rs) and re-exported as `tachyon::engine::api::core::Host`. Every method has a default, so an implementation overrides only what it needs.
 
 | Method | Used by | Default |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ The engine reaches the outside world through one trait, `Host`. A runtime owns o
 
 `local_tz_offset_minutes` returns UTC minus local time at the instant `utc_ms`, with the sign `Date.prototype.getTimezoneOffset` uses: a zone east of UTC gives a negative number. The engine asks for every instant it converts, so a host can apply daylight-saving rules.
 
-`write` receives UTF-8. A lone surrogate in a JavaScript string arrives encoded as is (WTF-8), the bytes QuickJS writes for it.
+`write` receives UTF-8. A lone surrogate in a JavaScript string arrives encoded as is (WTF-8).
 
 `performance.now()` reads the process's monotonic clock, not the host.
 
@@ -26,9 +26,9 @@ The engine reaches the outside world through one trait, `Host`. A runtime owns o
 
 Three hosts are available.
 
-- `quickjs_oxide::engine::api::core::SystemHost` is the trait's defaults: the process's streams and file system, the system clock, UTC. `Runtime::new()` and `Runtime::with_options` use it.
-- `quickjs_oxide_host::SystemHost`, from the `quickjs-oxide-host` package in [`adapters/native`](https://github.com/pocket-nexus/quickjs-oxide/tree/main/adapters/native), adds the system's time zone. It follows the `TZ` environment variable (an IANA name or a POSIX rule) and otherwise the system's local zone, and seeds `Math.random` from the current time in microseconds, as QuickJS does. The `qjs` command uses it.
-- `quickjs_oxide_web_host::WebHost`, from the `quickjs-oxide-web-host` package in [`adapters/web`](https://github.com/pocket-nexus/quickjs-oxide/tree/main/adapters/web), is for `wasm32-unknown-unknown`. It reads the browser's `Date.now()` and time zone, seeds from `Math.random()`, discards `write` output and has no files.
+- `tachyon::engine::api::core::SystemHost` is the trait's defaults: the process's streams and file system, the system clock, UTC. `Runtime::new()` and `Runtime::with_options` use it.
+- `tachyon_host::SystemHost`, from the `tachyon-host` package in [`adapters/native`](https://github.com/0xfe-project/quickjs-oxide/tree/tachyon/adapters/native), adds the system's time zone. It follows the `TZ` environment variable (an IANA name or a POSIX rule) and otherwise the system's local zone, and seeds `Math.random` from the current time in microseconds. The `tachyon` command uses it.
+- `tachyon_web_host::WebHost`, from the `tachyon-web-host` package in [`adapters/web`](https://github.com/0xfe-project/quickjs-oxide/tree/tachyon/adapters/web), is for `wasm32-unknown-unknown`. It reads the browser's `Date.now()` and time zone, seeds from `Math.random()`, discards `write` output and has no files.
 
 The two `SystemHost` types share a name. Import the one you mean by its full path.
 
@@ -61,16 +61,16 @@ A host with a fixed clock, a fixed time-zone offset and a fixed seed makes `Date
 
 <!-- include: examples/host_services.rs#fixed-clock -->
 
-## The qjs helpers
+## CLI helpers
 
-A new runtime's global object has the ECMAScript built-ins and nothing that does I/O. `Context::install_qjs_helpers` adds the globals that QuickJS's `qjs` defines, all of which go through the host:
+A new runtime's global object has the ECMAScript built-ins and nothing that does I/O. `Context::install_tachyon_helpers` adds the globals that the Tachyon CLI defines, all of which go through the host:
 
 - `print(...args)` and `console.log(...args)`, writing to `Stream::Stdout`;
 - `performance.now()`;
-- `scriptArgs`, an array of strings, when `QjsHelpers::script_args` is `Some`;
-- `load(path)`, which runs a file as a script, and `read(path)`, which returns a file's text, when `QjsHelpers::std` is `true`.
+- `scriptArgs`, an array of strings, when `CliHelpers::script_args` is `Some`;
+- `load(path)`, which runs a file as a script, and `read(path)`, which returns a file's text, when `CliHelpers::std` is `true`.
 
-`QjsHelpers::default()` installs the first group without `scriptArgs`, `load` or `read`.
+`CliHelpers::default()` installs the first group without `scriptArgs`, `load` or `read`.
 
 `load` and `read` get their text from `Host::read_file`. A host that serves files from memory, an archive or a sandboxed directory overrides it. When `read_file` returns `None`, `load` throws a `ReferenceError` and `read` throws an `Error`.
 
@@ -95,7 +95,7 @@ The host is called for every event whether tracking is on or off.
 - A host method has no access to the runtime. It cannot run JavaScript or create values.
 - A runtime and its host belong to one thread. `Runtime` holds `Rc` state and is not `Send`, so create both on the thread that uses them.
 
-The complete program is [`examples/host_services.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/examples/host_services.rs):
+The complete program is [`examples/host_services.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/examples/host_services.rs):
 
 ```sh
 cargo run --quiet --example host

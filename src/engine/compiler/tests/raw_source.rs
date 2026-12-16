@@ -10,6 +10,6 @@ fn raw_module_and_script_source_length_guard_matches_reference_signed_debug_limi
     assert_eq!(error.kind(), ErrorKind::JsInternal);
     assert_eq!(
         error.message(),
-        "source is too large for QuickJS debug metadata"
+        "source is too large for Tachyon debug metadata"
     );
 }

@@ -530,7 +530,7 @@ impl JsString {
     /// Construct one of the engine's trusted static table/literal strings.
     /// Dynamic host input must use [`Self::try_from_utf8`].
     pub fn from_static(value: &'static str) -> Self {
-        Self::try_from_utf8(value).expect("static ECMAScript String exceeded QuickJS's length cap")
+        Self::try_from_utf8(value).expect("static ECMAScript String exceeded the length cap")
     }
 
     /// Construct a dynamically supplied UTF-16 string while enforcing
@@ -1636,7 +1636,7 @@ fn encode_reference_utf8(output: &mut [u8; 4], code_point: u32) -> usize {
             output[3] = (0x80 | (code_point & 0x3f)) as u8;
             4
         }
-        _ => unreachable!("QuickJS byte encoder received an invalid code point"),
+        _ => unreachable!("Tachyon byte encoder received an invalid code point"),
     }
 }
 

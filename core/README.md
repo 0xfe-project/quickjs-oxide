@@ -1,6 +1,6 @@
-# quickjs-oxide-core
+# tachyon-core
 
-The engine of quickjs-oxide: NaN-boxed values, typed arenas and a value
+The engine of tachyon: NaN-boxed values, typed arenas and a value
 heap under a non-moving mark-sweep collector, shapes, register bytecode and
 the loop that runs it, the builtins, and the `Runtime` that holds them. The
 root crate compiles JavaScript for it (the front end and the register
@@ -11,7 +11,7 @@ layout, the rooting rule every heap user follows, and the design decisions
 behind the bytecode, the loop, the caches and the heap.
 
 The crate has `#![forbid(unsafe_code)]` and depends on the regular-expression
-crate `quickjs-oxide-regexp` (`regexp/`), `hashbrown` and `libm`. Internal maps
+crate `tachyon-regexp` (`regexp/`), `hashbrown` and `libm`. Internal maps
 retain the engine's existing `FxHasher` and seed; only their allocation-only
 table backend changes. The root compiler uses the same public aliases.
 Floating-point math uses the pinned `libm` backend rather than the platform's
@@ -43,7 +43,7 @@ The dependency closure can be checked without a standard library:
 
 ```sh
 rustup target add thumbv7em-none-eabi
-cargo check --locked -p quickjs-oxide-core --lib --target thumbv7em-none-eabi
+cargo check --locked -p tachyon-core --lib --target thumbv7em-none-eabi
 ```
 
 ## Layout
@@ -95,7 +95,7 @@ takes `&mut self` and returns `Result<_, HeapError>`), never elsewhere.
 Code that breaks the rule fails under the stress mode:
 
 ```sh
-cargo test -p quickjs-oxide-core --features gc-stress
+cargo test -p tachyon-core --features gc-stress
 ```
 
 With `gc-stress` every allocating call collects first, sweep poisons freed
@@ -297,7 +297,7 @@ check nothing.
 - A megamorphic `GetField` site probes a shared table of 4,096 entries,
   keyed by receiver shape and property key, and fills it from its misses.
 - The `ic-stats` counters exist with the feature and in debug builds, so
-  tests see hits. `Runtime::ic_report` prints them, and `qjs --ic-stats`
+  tests see hits. `Runtime::ic_report` prints them, and `tachyon --ic-stats`
   (CLI feature `ic-stats`) prints the report to stderr at exit.
 
 ## The language surface
@@ -355,7 +355,7 @@ check nothing.
   slots; a constructor site learns sizes only past that.
 - `Mul` on doubles keeps a double result, as `Add` and `Sub` do. `Div`
   gives an `Int32` when the quotient is one.
-- `qjs --gc-stats` prints the collector's statistics.
+- `tachyon --gc-stats` prints the collector's statistics.
 
 ## The host boundary
 

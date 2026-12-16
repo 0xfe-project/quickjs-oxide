@@ -537,7 +537,7 @@ impl JsBigInt {
                 }
                 let mut result = BigInt::one()
                     << usize::try_from(result_shift)
-                        .expect("bounded QuickJS BigInt power shift fits usize");
+                        .expect("bounded Tachyon BigInt power shift fits usize");
                 if base.is_negative() && exponent & 1 != 0 {
                     result = -result;
                 }

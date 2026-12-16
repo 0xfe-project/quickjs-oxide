@@ -15,7 +15,7 @@ env:
   WASM_BINDGEN_VERSION: "0.2.126"
   WRANGLER_VERSION: "4.147.0"
   # The custom domain of the Worker apps/web/wrangler.jsonc configures.
-  SITE_URL: https://quickjs-oxide.pocket.nexus/
+  SITE_URL: https://tachyon.0xfe.tech/
   # The former GitHub Pages address, which now redirects to SITE_URL.
   OLD_SITE_PATH: /quickjs-oxide
 

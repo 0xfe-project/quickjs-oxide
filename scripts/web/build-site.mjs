@@ -15,7 +15,7 @@
 // files the test suite compiles and runs. `include: FILE#NAME` takes only the
 // lines between `// docs:start NAME` and `// docs:end NAME`.
 //
-// The homepage's Test262 figures come from the frozen Test262 vector. Every
+// Every
 // script, stylesheet and WebAssembly file is referenced with a `?v=` content
 // digest, so a page never pairs with files from another deployment while the
 // Pages CDN propagates (pkg/ is versioned when the WebAssembly build put it
@@ -29,11 +29,11 @@ import { fileURLToPath } from "node:url";
 import { Marked, Renderer } from "marked";
 import { createHighlighter } from "shiki";
 import { DOC_NAV } from "../../apps/web/docs/nav.mjs";
-import { readCurrentTest262Metrics } from "../test262/current-test262-metrics.mjs";
+
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SITE = path.join(ROOT, "apps/web/site");
-const DOCS = path.join(ROOT, "apps/web/docs");
+
 const GH = "https://github.com/0xfe-project/quickjs-oxide";
 
 const [outArg] = process.argv.slice(2);
@@ -53,12 +53,12 @@ const shortCommit = commit.slice(0, 8);
 const THEME = {
   name: "tachyon",
   type: "dark",
-  colors: { "editor.background": "#120c21", "editor.foreground": "#e8e1ff" },
+  colors: { "editor.background": "#15191e", "editor.foreground": "#e8e1ff" },
   tokenColors: [
     { scope: ["comment", "punctuation.definition.comment"], settings: { foreground: "#8a7fae", fontStyle: "italic" } },
-    { scope: ["string", "string.quoted", "constant.character"], settings: { foreground: "#ffd23f" } },
+    { scope: ["string", "string.quoted", "constant.character"], settings: { foreground: "#aff0d1" } },
     { scope: ["constant.numeric", "constant.language", "constant.other"], settings: { foreground: "#ffa94f" } },
-    { scope: ["keyword", "storage", "storage.type", "storage.modifier", "keyword.control"], settings: { foreground: "#ff5f9e" } },
+    { scope: ["keyword", "storage", "storage.type", "storage.modifier", "keyword.control"], settings: { foreground: "#88caff" } },
     { scope: ["entity.name.function", "support.function", "meta.function-call"], settings: { foreground: "#3fd0e8" } },
     { scope: ["entity.name.type", "support.type", "entity.name.class", "entity.name.namespace"], settings: { foreground: "#a98bff" } },
     { scope: ["variable.parameter"], settings: { foreground: "#f3d9ff" } },
@@ -159,8 +159,8 @@ function pick(re, what) {
   if (!match) throw new Error(`apps/web/site/index.html: cannot find the ${what}`);
   return match[0];
 }
-const HEAD_LINKS = pick(/<link rel="preconnect"[\s\S]*?<link rel="stylesheet" href="site.css">/, "stylesheet links");
-const HEADER = pick(/<nav class="top">[\s\S]*?<\/nav>\s*<div class="rainbow dots"><\/div>/, "header");
+const HEAD_LINKS = pick(/<link rel="stylesheet" href="site.css">/, "stylesheet links");
+const HEADER = pick(/<nav class="top">[\s\S]*?<\/nav>/, "header");
 const FOOTER = pick(/<footer class="site">[\s\S]*?<\/footer>/, "footer");
 
 // Docs pages live two levels down (docs/<slug>/), so the shell's relative
@@ -190,15 +190,16 @@ function docPage(page, index, { title, html, toc }) {
   const tocHtml = toc.length
     ? `<p>On this page</p>${toc.map((t) => `<a class="d${t.depth}" href="#${t.id}">${t.html}</a>`).join("")}`
     : "";
-  const header = relocate(HEADER, "../../").replace('class="navlink hide-sm"', 'class="navlink hide-sm on"');
+  const header = relocate(HEADER, "../../").replace('class="navlink"', 'class="navlink on"');
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${escapeHtml(plainTitle)} · tachyon docs</title>
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#171226">
+<title>${escapeHtml(plainTitle)} · Tachyon docs</title>
+<link rel="canonical" href="https://tachyon.0xfe.tech/docs/${page.slug}/">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 ${relocate(HEAD_LINKS, "../../")}
 <link rel="stylesheet" href="../../docs.css">
@@ -211,7 +212,7 @@ ${header}
     </details>
   </aside>
   <main class="article">
-    <div class="chips"><span class="chip">${escapeHtml(page.section)}</span><a class="chip" href="${GH}/blob/${commit}/apps/web/docs/${page.slug}.md">Source · tachyon@${shortCommit}</a></div>
+    <div class="chips"><span class="chip">${escapeHtml(page.section)}</span><a class="chip" href="${GH}/blob/${commit}/${page.file}">Source · tachyon@${shortCommit}</a></div>
     <h1 class="px px-shadow doc-title">${title}</h1>
     ${html}
     <nav class="pager" aria-label="Pages">
@@ -241,25 +242,16 @@ rmSync(path.join(OUT, "docs"), { recursive: true, force: true });
 cpSync(SITE, OUT, { recursive: true });
 
 for (const [index, page] of pages.entries()) {
-  const file = path.join(DOCS, `${page.slug}.md`);
+  const file = path.join(ROOT, page.file);
   let markdown;
   if (existsSync(file)) markdown = readFileSync(file, "utf8");
   else if (process.env.DOCS_PREVIEW) markdown = `# ${page.title}\n\nThis page is not written yet.\n`;
-  else throw new Error(`missing docs page apps/web/docs/${page.slug}.md`);
+  else throw new Error(`missing docs page ${page.file}`);
   const rendered = renderMarkdown(expandIncludes(markdown, file), page.slug);
   const dir = path.join(OUT, "docs", page.slug);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "index.html"), docPage(page, index, rendered));
 }
-// ---- Test262 figures ----
-
-const metrics = readCurrentTest262Metrics();
-replaceIn("index.html", [
-  ["@@TEST262_PERCENT@@", Number(metrics.quickJsScopePercent).toFixed(2)],
-  ["@@TEST262_PASSES@@", metrics.fullPasses.toLocaleString("en-US")],
-  ["@@TEST262_SCOPE@@", metrics.quickJsScope.toLocaleString("en-US")],
-]);
-
 // ---- content digests ----
 
 const docPages = pages.map((page) => `docs/${page.slug}/index.html`);
@@ -295,7 +287,7 @@ function replaceIn(file, pairs) {
 // with a redirect; the page below is the fallback for those that do not.
 writeFileSync(path.join(OUT, "_redirects"), `/docs /docs/${pages[0].slug}/ 302\n/docs/ /docs/${pages[0].slug}/ 302\n`);
 writeFileSync(path.join(OUT, "docs", "index.html"), `<!doctype html>
-<meta charset="utf-8"><title>tachyon docs</title>
+<meta charset="utf-8"><title>Tachyon docs</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <meta http-equiv="refresh" content="0; url=${pages[0].slug}/">
 <link rel="canonical" href="${pages[0].slug}/">

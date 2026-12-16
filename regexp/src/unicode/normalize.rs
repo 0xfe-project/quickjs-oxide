@@ -717,7 +717,7 @@ mod tests {
             if values.capacity() != previous_capacity {
                 assert!(
                     values.capacity() >= previous_capacity + (previous_capacity / 2).max(1),
-                    "normalization output did not retain QuickJS-style geometric growth",
+                    "normalization output did not retain expected geometric growth",
                 );
                 previous_capacity = values.capacity();
                 growths += 1;

@@ -140,7 +140,7 @@ pub fn validate_source_length(source_len: usize) -> Result<(), Error> {
     i32::try_from(source_len).map(|_| ()).map_err(|_| {
         Error::new(
             ErrorKind::JsInternal,
-            "source is too large for QuickJS debug metadata",
+            "source is too large for Tachyon debug metadata",
         )
     })
 }

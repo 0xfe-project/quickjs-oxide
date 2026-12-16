@@ -53,7 +53,7 @@ async function startMockPages({ deploymentId = "77", statuses }) {
       url.pathname === "/repos/0xfe-project/quickjs-oxide/pages/deployments"
     ) {
       json(response, 200, {
-        page_url: "https://pocket-nexus.github.io/tachyon/",
+        page_url: "https://0xfe-project.github.io/quickjs-oxide/",
         status_url:
           `${baseUrl}/repos/0xfe-project/quickjs-oxide/pages/deployments/` +
           `${deploymentId}/status`,
@@ -171,7 +171,7 @@ function assertCreateContract(requests) {
     assert.equal(request.authorization, `token ${GITHUB_TOKEN}`);
     assert.match(
       request.pathname,
-      /^\/repos\/pocket-nexus\/tachyon\/pages\/deployments\/[0-9A-Za-z._-]+$/u,
+      /^\/repos\/0xfe-project\/quickjs-oxide\/pages\/deployments\/[0-9A-Za-z._-]+$/u,
     );
   }
 }

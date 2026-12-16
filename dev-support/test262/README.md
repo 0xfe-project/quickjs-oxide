@@ -49,7 +49,7 @@ Module resolution and runtime contracts execute the authenticated root path
 inside the pinned suite through `run-test262 -N --module`, so QuickJS loads the
 real dependency graph. Runtime dependency-rejection contracts additionally
 require an exact first source frame from their sole direct dependency; a root
-throw with the same type and message is rejected. The Oxide runner reads only
+throw with the same type and message is rejected. The Tachyon runner reads only
 own data properties, including the Error stack, when recovering the matching
 location and separately observes compilation, linking, and execution to enforce
 the declared phase. An absent location is represented by two empty TSV fields.
@@ -87,7 +87,7 @@ Use the one parameterized entry point:
 ./scripts/test262/test-test262.sh --focused
 TEST262_WORKERS=2 ./scripts/test262/test-test262.sh --full
 node scripts/test262/audit-negative-diagnostics.mjs --suite /path/to/test262 \
-  --qjs /path/to/pinned/qjs
+  --tachyon /path/to/pinned/tachyon
 ```
 
 For new Script-goal admissions, prepare a bytewise-sorted candidate TSV with
@@ -96,14 +96,14 @@ the header `path\tvariant\trule`, then generate source-authenticated rows with:
 ```sh
 node scripts/test262/audit-negative-diagnostics.mjs \
   --generate /path/to/candidates.tsv --output /path/to/contracts.tsv \
-  --suite /path/to/test262 --qjs /path/to/pinned/qjs \
-  --oxide target/debug/qjs
+  --suite /path/to/test262 --tachyon /path/to/pinned/tachyon \
+  --tachyon target/debug/tachyon
 ```
 
 Generation first inserts a leading runtime sentinel and requires both engines
 to report the same source diagnostic one line later, proving that parsing fails
 before execution. It then succeeds only when the original pinned QuickJS and
-Oxide diagnostics match exactly. The candidate file assigns reviewed semantic
+Tachyon diagnostics match exactly. The candidate file assigns reviewed semantic
 rules explicitly. Module candidates use the runner's module path; this CLI
 helper covers Script-goal candidates. Scheduled differential CI runs the checked-in smoke
 cohort plus runtime-deception, metadata, and A/A regression checks.

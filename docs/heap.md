@@ -1,6 +1,6 @@
 # The heap and the collector
 
-This page describes the heap of `quickjs-oxide-core` (`core/src/heap/`, `core/src/shape.rs`, `core/src/value.rs`): how values are represented, where records live, how shapes and validity cells keep inline caches valid, and how the mark-sweep collector finds its roots, when it runs, and what the memory cap does. [`core/README.md`](../core/README.md) is the core's design record and states the rooting rule in full. [Planned work](planned.md) extends this design with growth that stops at the cap and heap snapshots; [the memory plan](memory-plan.md) is the plan for peak memory against QuickJS.
+This page describes the heap of `tachyon-core` (`core/src/heap/`, `core/src/shape.rs`, `core/src/value.rs`): how values are represented, where records live, how shapes and validity cells keep inline caches valid, and how the mark-sweep collector finds its roots, when it runs, and what the memory cap does. [`core/README.md`](../core/README.md) is the core's design record and states the rooting rule in full.
 
 ## Values
 
@@ -153,7 +153,7 @@ The safepoint charges each allocation's nominal bytes (record sizes, value-heap 
 
 The defaults are a 1 MiB minimum heap and growth 2. Under `GcPolicy::Manual` of the embedding API the threshold and the room are unbounded: collections happen only at the cap and when the embedder calls `run_gc`.
 
-| Setting | `RuntimeOptions` | `qjs` |
+| Setting | `RuntimeOptions` | `tachyon` |
 | --- | --- | --- |
 | cap | `heap: HeapLimits { max_bytes }` (`usize::MAX`: none) | `--heap-cap-mib N` |
 | minimum heap | `min_heap` (1 MiB) | `--min-heap-mib N` |
@@ -163,11 +163,11 @@ The defaults are a 1 MiB minimum heap and growth 2. Under `GcPolicy::Manual` of 
 
 The cap limits `Heap::bytes()`: the bytes reserved by every arena (record storage, bitmaps, out-of-line bytes), the value heap (its backing vector, class lists and bitmap), flattened ropes, the ropes' halves table, the atom table, the inline caches, the live dynamic units and the regular-expression programs. Publishing a unit does not check the cap; the next safepoint collects or fails with `OutOfMemory` if the heap is over it. With a cap set every safepoint takes the slow path. If reserving what the allocation needs would cross the cap, the safepoint collects first (whatever the trigger says); if the heap would still cross it, the allocation fails with `HeapError::OutOfMemory` and allocates nothing. The loop and the natives turn that error into the realm's preallocated `%OutOfMemoryError%` intrinsic, an `InternalError: out of memory` created at realm initialization, so throwing it allocates nothing. The error is catchable.
 
-Under a cap the budget stops one growth step short of it: the churn ring of `core/examples/workloads.rs` (`churn 3000000 --ring 65536 --cap-mib 32`) settles at 18.9 MiB reserved. [Planned work](planned.md#3-the-heap-cap-as-a-policy) describes the growth step clamped to the cap.
+Under a cap the budget stops one growth step short of it: the churn ring of `core/examples/workloads.rs` (`churn 3000000 --ring 65536 --cap-mib 32`) settles at 18.9 MiB reserved.
 
 ### Stress mode
 
-The `gc-stress` cargo feature (on `quickjs-oxide-core`, forwarded by the root crate and by `quickjs-oxide-cli`) builds the stress collector. Under it:
+The `gc-stress` cargo feature (on `tachyon-core`, forwarded by the root crate and by `tachyon-cli`) builds the stress collector. Under it:
 
 - a safepoint collects before every N-th allocating call (`stress_interval`, 1 by default: every call);
 - arena slots freed by a sweep are quarantined in a second bitmap until the next sweep, and a shrink keeps them, so a stale index is not recycled into a live record before the liveness assertion can catch it;
@@ -175,23 +175,23 @@ The `gc-stress` cargo feature (on `quickjs-oxide-core`, forwarded by the root cr
 - after each collection `Heap::verify` re-marks from the roots and checks that live and reachable records agree, that no free slot is marked and every arena's free count and cursor agree with its bitmap, and that every value-heap slot is owned by exactly one live range or free range or run;
 - `Heap::verify` then reads every edge without the marking code (`heap/verify.rs`) and checks that none names a freed record: the fields of every live object, internal, function, bytecode record, dynamic unit, regular-expression program, shape, string and symbol, the side tables (ropes, holey arrays, prototype infos, shape roots, the atom table) and the roots. Weak edges obey the same rule, since the collection has removed or emptied every dead target. It also checks that an unflattened rope has its halves and a flat string none, that pinned and held atoms are flat atoms, that every running and suspended frame runs its function's bytecode in that bytecode's unit, and that a module record's requests, async parents and cycle root are module records.
 
-A heap built with the feature starts with stress on at interval 1. The embedding API's `Runtime::set_gc_stress(Some(n))` sets the interval and `None` turns stress off; `Runtime::GC_STRESS_AVAILABLE` says whether the build has it. `qjs --gc-stress=N` (`--gc-stress` alone is 1) needs a `qjs` built with the feature; without the option a stress build runs without stress. CI runs the core's tests, the lowering's tests, the two-core corpus and the fixed probes under stress, and the suite programs on a release `qjs`:
+A heap built with the feature starts with stress on at interval 1. The embedding API's `Runtime::set_gc_stress(Some(n))` sets the interval and `None` turns stress off; `Runtime::GC_STRESS_AVAILABLE` says whether the build has it. `tachyon --gc-stress=N` (`--gc-stress` alone is 1) needs a `tachyon` built with the feature; without the option a stress build runs without stress. CI runs the core's tests, the lowering's tests, the two-core corpus and the fixed probes under stress, and the suite programs on a release `tachyon`:
 
 ```sh
-cargo test -p quickjs-oxide-core --features gc-stress
-cargo build -p quickjs-oxide-cli --features gc-stress --bin qjs
-python3 scripts/checks/check-gc-stress.py --qjs target/debug/qjs
+cargo test -p tachyon-core --features gc-stress
+cargo build -p tachyon-cli --features gc-stress --bin tachyon
+python3 scripts/checks/check-gc-stress.py --tachyon target/debug/tachyon
 ```
 
 ## Statistics and the memory report
 
-`GcStats` counts collections, total and maximum pause, records and bytes freed, and the live bytes after the last collection. `qjs --gc-stats` records every pause and prints one line at exit:
+`GcStats` counts collections, total and maximum pause, records and bytes freed, and the live bytes after the last collection. `tachyon --gc-stats` records every pause and prints one line at exit:
 
 ```
 gc: 2 collections, total pause 2.7 ms, p50 1.846 ms, p99 1.846 ms, max 1.846 ms, live 8323 KiB, reserved 37266 KiB
 ```
 
-`MemoryReport` (`heap/report.rs`; `Runtime::memory_report` in the core and the embedding API, `qjs --memory-report` at exit) reads what every part of the runtime holds from the bitmaps, the value heap's free lists and runs and the capacities, without a collection:
+`MemoryReport` (`heap/report.rs`; `Runtime::memory_report` in the core and the embedding API, `tachyon --memory-report` at exit) reads what every part of the runtime holds from the bitmaps, the value heap's free lists and runs and the capacities, without a collection:
 
 - per arena: live records, slots, bytes used by live records, bytes reserved;
 - the value heap: slots in use, free ranges by size class and free runs, capacity, bytes reserved;

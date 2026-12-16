@@ -76,7 +76,7 @@ function run() {
 worker.onmessage = ({ data }) => {
   if (data.type === "ready") {
     worker.ready = true;
-    meta("engine").textContent = "quickjs-oxide " + data.version + " · wasm32";
+    meta("engine").textContent = "Tachyon " + data.version + " · wasm32";
     meta("commit").textContent = data.commit;
     meta("load").textContent = Math.round(data.loadMs) + " ms";
     setState("Computing");

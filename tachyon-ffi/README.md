@@ -1,6 +1,6 @@
 # tachyon-ffi
 
-C ABI over the quickjs-oxide embedding API, written with
+C ABI over the tachyon embedding API, written with
 [`safer-ffi`](https://github.com/getditto/safer_ffi).
 
 `include/tachyon.h` is generated from the exported items and checked in.

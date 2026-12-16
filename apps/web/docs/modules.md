@@ -41,7 +41,7 @@ An `import` of a module the embedder did not compile goes to the runtime's modul
 
 A loader implements the `ModuleLoader` trait:
 
-- `normalize(scope, referrer, specifier, attributes)` turns a specifier into a module name. `referrer` is the name of the importing module or script. The default follows QuickJS: a specifier starting with `.` resolves against the referrer's directory (`./math.mjs` imported by `lib/main.mjs` is `lib/math.mjs`), and any other specifier is the name unchanged.
+- `normalize(scope, referrer, specifier, attributes)` turns a specifier into a module name. `referrer` is the name of the importing module or script. By default, a specifier starting with `.` resolves against the referrer's directory (`./math.mjs` imported by `lib/main.mjs` is `lib/math.mjs`), and any other specifier is the name unchanged.
 - `load(scope, name, attributes)` returns the module with that normalized name as a `ModuleSource`.
 
 Each normalized name is loaded and evaluated once per runtime. Later imports of the same name share the module.
@@ -92,11 +92,11 @@ This loader overrides `normalize` to accept only `std:` specifiers and compiles 
 - `Absent` when the import has no `with` clause;
 - `Present(attributes)` when it has one, possibly empty. Each `ModuleImportAttribute` has a `key` and a `value`, both `JsString`.
 
-`ModuleImportAttributes::effective()` returns `None` for an absent or empty clause and the entries otherwise, matching what QuickJS passes to its loader. The engine does not interpret attributes. The loader decides which keys and values it accepts and what each one means. The `qjs` command, for example, accepts only `type`, loads `type: "json"` as JSON and `type: "json5"` as JSON5, and throws a `TypeError` for any other key.
+`ModuleImportAttributes::effective()` returns `None` for an absent or empty clause and the entries otherwise. The engine does not interpret attributes. The loader decides which keys and values it accepts and what each one means. The `tachyon` command, for example, accepts only `type`, loads `type: "json"` as JSON and `type: "json5"` as JSON5, and throws a `TypeError` for any other key.
 
 ## import.meta
 
-A module's `import.meta` object starts with the properties its source supplies: `import_meta` in `ModuleSource::Source`, in `ModuleScope::compile_module`, or in `Context::compile_module_bytes_with_import_meta`. Each property is a `(String, Value)` pair. The `qjs` command sets `url` to the module's `file://` URL and `main` to `true` for the main module and `false` for imported ones.
+A module's `import.meta` object starts with the properties its source supplies: `import_meta` in `ModuleSource::Source`, in `ModuleScope::compile_module`, or in `Context::compile_module_bytes_with_import_meta`. Each property is a `(String, Value)` pair. The `tachyon` command sets `url` to the module's `file://` URL and `main` to `true` for the main module and `false` for imported ones.
 
 <!-- include: examples/modules.rs#import-meta -->
 
@@ -108,9 +108,9 @@ A module's `import.meta` object starts with the properties its source supplies: 
 
 ## Choosing script or module
 
-`quickjs_detect_module_bytes(source)` applies QuickJS's heuristic for source that names no goal: it returns `true` when the first token after an optional `#!` line and comments is `export`, or `import` not followed by `.` or `(`. The `qjs` command runs a file as a module when its name ends in `.mjs` or this function returns `true`.
+`reference_detect_module_bytes(source)` chooses a parse mode for source that names no goal: it returns `true` when the first token after an optional `#!` line and comments is `export`, or `import` not followed by `.` or `(`. The `tachyon` command runs a file as a module when its name ends in `.mjs` or this function returns `true`.
 
-The complete program is [`examples/modules.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/examples/modules.rs); the loader the `qjs` command uses is `FileModuleLoader` in [`apps/cli/src/main.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/apps/cli/src/main.rs).
+The complete program is [`examples/modules.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/examples/modules.rs); the loader the `tachyon` command uses is `FileModuleLoader` in [`apps/cli/src/main.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/apps/cli/src/main.rs).
 
 ```sh
 cargo run --quiet --example modules

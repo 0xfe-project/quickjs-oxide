@@ -1,8 +1,8 @@
 # Values and calls
 
-Every value that crosses between Rust and JavaScript is a `Value`. Primitives are copied out of the engine as Rust data; objects and symbols stay in the engine's heap and Rust holds handles to them. This page shows each kind, then how to read and create objects, call functions and convert values. The code comes from [`examples/values.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/examples/values.rs), which asserts every result shown.
+Every value that crosses between Rust and JavaScript is a `Value`. Primitives are copied out of the engine as Rust data; objects and symbols stay in the engine's heap and Rust holds handles to them. This page shows each kind, then how to read and create objects, call functions and convert values. The code comes from [`examples/values.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/examples/values.rs), which asserts every result shown.
 
-All types on this page are in `quickjs_oxide::engine::api::core`.
+All types on this page are in `tachyon::engine::api::core`.
 
 ## The Value enum
 
@@ -115,7 +115,7 @@ Calls run synchronously to completion. A function that returns a promise returns
 
 `Context::to_js_string` and `Context::to_number` apply JavaScript's `ToString` and `ToNumber`. For objects they call `Symbol.toPrimitive`, `valueOf` or `toString`, so they run JavaScript and can throw. `Value::to_boolean` applies `ToBoolean`, which never runs JavaScript.
 
-`Runtime::print_value` formats a value the way QuickJS prints it, without running any JavaScript. `qjs` uses it for uncaught exceptions.
+`Runtime::print_value` formats a value for display, without running any JavaScript. `tachyon` uses it for uncaught exceptions.
 
 <!-- include: examples/values.rs#conversions -->
 

@@ -428,7 +428,7 @@ fn shortest_sequence(value: f64, radix: u32) -> DigitSequence {
         }
         digits -= 1;
     }
-    best.expect("the QuickJS maximum digit table guarantees a round trip")
+    best.expect("the Tachyon maximum digit table guarantees a round trip")
 }
 
 /// The `e` with `radix^(e-1) <= value < radix^e`.

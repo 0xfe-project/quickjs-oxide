@@ -63,10 +63,10 @@ pub enum DebugMetadataError {
 impl fmt::Display for DebugMetadataError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::SourceTooLarge => "source is too large for QuickJS debug metadata",
+            Self::SourceTooLarge => "source is too large for Tachyon debug metadata",
             Self::OffsetOutOfBounds => "source offset is out of bounds",
             Self::OffsetNotUtf8Boundary => "source offset is not a UTF-8 boundary",
-            Self::LineOrColumnOverflow => "QuickJS debug line or column overflowed",
+            Self::LineOrColumnOverflow => "Tachyon debug line or column overflowed",
         })
     }
 }

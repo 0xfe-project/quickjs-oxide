@@ -9,15 +9,15 @@
 
 ### The core (`core/`, `src/engine/compiler/register`, `src/engine/api/core`)
 
-Only for a pull request that changes code `quickjs-oxide-core` runs
+Only for a pull request that changes code `tachyon-core` runs
 (the gates in docs/performance/principles.md):
 
-- [ ] `cargo test -p quickjs-oxide-core --features gc-stress`, the two-core corpus under
+- [ ] `cargo test -p tachyon-core --features gc-stress`, the two-core corpus under
       `gc-stress`, and `scripts/checks/check-gc-stress.py`
-- [ ] **Loop size:** `nm --size-sort` of `qjs`, symbol
-      `oxide_core::vm::interp::run_at`: ____ bytes (gate: 16 KB)
+- [ ] **Loop size:** `nm --size-sort` of `tachyon`, symbol
+      `tachyon_core::vm::interp::run_at`: ____ bytes (gate: 16 KB)
 - [ ] **Instruction gate:** `instructions:u` of the eight V8 v7 programs at the
-      full fixed work, pinned, against the base branch's `qjs`;
+      full fixed work, pinned, against the base branch's `tachyon`;
       a program above +2% is explained by a profile or fixed
 
 | Program | Change |

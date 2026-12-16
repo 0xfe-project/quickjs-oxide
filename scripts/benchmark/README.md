@@ -40,12 +40,12 @@ python3 -m unittest discover -s scripts/benchmark -p 'test_*.py'
 
 ```sh
 python3 scripts/benchmark/bench.py build --jobs 2
-python3 scripts/benchmark/bench.py build --repo /tmp/oxide-base --plain-target /tmp/oxide-base-target
+python3 scripts/benchmark/bench.py build --repo /tmp/tachyon-base --plain-target /tmp/tachyon-base-target
 ```
 
-Builds the release CLI (`cargo build --locked --release -p quickjs-oxide-cli
+Builds the release CLI (`cargo build --locked --release -p tachyon-cli
 --no-default-features`) from a clean Git worktree and writes
-`qjs.build.json` beside the binary. The receipt records the source and tooling
+`tachyon.build.json` beside the binary. The receipt records the source and tooling
 identities, the release profile as written and as overridden by the
 environment or Cargo configuration, the `rustc` codegen flags Cargo actually
 ran, and paths and hashes of the complete build logs. It snapshots the build
@@ -110,8 +110,8 @@ eight loop iterations; `--oracle node` checks the declared outputs with Node.
 ## sweep
 
 ```sh
-python3 scripts/benchmark/bench.py sweep --base /tmp/oxide-base-target/release/qjs \
-  --candidate target/release/qjs --output /tmp/oxide-sweep
+python3 scripts/benchmark/bench.py sweep --base /tmp/tachyon-base-target/release/tachyon \
+  --candidate target/release/tachyon --output /tmp/tachyon-sweep
 ```
 
 The default check of a change. Runs `run --linux-counters` over the 20 fixed
@@ -129,8 +129,8 @@ under `--output`; exits 1 when a sample or a gate fails. Linux only.
 ```sh
 python3 scripts/benchmark/bench.py run \
   --manifest target/suite-matrix/manifest.json \
-  --engine base=/tmp/oxide-base-target/release/qjs --engine candidate="$PWD/target/release/qjs" \
-  --repeat 4 --order abba --cpu 2 --linux-counters --output /tmp/oxide-results
+  --engine base=/tmp/tachyon-base-target/release/tachyon --engine candidate="$PWD/target/release/tachyon" \
+  --repeat 4 --order abba --cpu 2 --linux-counters --output /tmp/tachyon-results
 ```
 
 Runs every manifest entry (or each `--case`) on every engine, one fresh process
@@ -163,8 +163,8 @@ A missing or unparsable counter fails the sample while keeping its output.
 
 ```sh
 python3 scripts/benchmark/bench.py paired \
-  --results /tmp/oxide-ab/results.json --baseline base --candidate candidate \
-  --aa-results /tmp/oxide-aa/results.json --gate net-gain --output /tmp/oxide-ab/paired.json
+  --results /tmp/tachyon-ab/results.json --baseline base --candidate candidate \
+  --aa-results /tmp/tachyon-aa/results.json --gate net-gain --output /tmp/tachyon-ab/paired.json
 ```
 
 Reads `run` wall-time results and reports, per case, the median of the
@@ -190,8 +190,8 @@ samples until a gate passes invalidates the result.
 ## memory
 
 ```sh
-python3 scripts/benchmark/bench.py memory --engine base=/tmp/oxide-base-target/release/qjs \
-  --engine candidate=target/release/qjs --markdown /tmp/oxide-memory.md
+python3 scripts/benchmark/bench.py memory --engine base=/tmp/tachyon-base-target/release/tachyon \
+  --engine candidate=target/release/tachyon --markdown /tmp/tachyon-memory.md
 ```
 
 Peak RSS of each `--engine NAME=PATH` over a `run` manifest (default
@@ -200,7 +200,7 @@ engine is the reference of every ratio. QuickJS takes part only when named,
 for example `--engine quickjs=target/oracle/quickjs-2026-06-04/qjs`. Each
 sample is one process started by a small C helper (`vfork`, `execvp`,
 `wait4`), so `ru_maxrss` is the measured process's own peak. Each engine that
-accepts `--gc-stats --memory-report` (`qjs`) runs once more per program for the
+accepts `--gc-stats --memory-report` (`tachyon`) runs once more per program for the
 collector's and the heap's figures at exit. `--compile-peak` adds the
 compile-phase heap peak through massif. The table ends with the geometric mean
 of each engine's RSS ratio to the reference.
@@ -209,7 +209,7 @@ of each engine's RSS ratio to the reference.
 
 ```sh
 python3 scripts/benchmark/bench.py scaling \
-  --engine before=/absolute/baseline/qjs --engine after=/absolute/changed/qjs \
+  --engine before=/absolute/baseline/tachyon --engine after=/absolute/changed/tachyon \
   --sizes 32 128 512 2048 --operations 32768 --repeat 5 --output target/scaling-comparison
 ```
 
@@ -242,7 +242,7 @@ python3 scripts/benchmark/bench.py compile corpus --output target/compile-corpus
 python3 scripts/benchmark/bench.py compile probes --repo . --output target/compile-probes \
   --quickjs-source target/oracle/quickjs-2026-06-04
 python3 scripts/benchmark/bench.py compile matrix --corpus target/compile-corpus --repeat 5 \
-  --engine oxide=target/compile-probes/oxide/target/release/oxide-compile-probe \
+  --engine tachyon=target/compile-probes/tachyon/target/release/tachyon-compile-probe \
   --engine quickjs=target/compile-probes/quickjs/quickjs-compile-probe \
   --output target/compile-matrix
 ```
@@ -260,7 +260,7 @@ python3 scripts/benchmark/bench.py compile matrix --corpus target/compile-corpus
   allocation diagnostic for the public Error channel). For a source export
   without Git metadata, `--source-manifest` names a JSON whose `files` map
   describes every exported file by SHA-256.
-- `compile probes` builds the Oxide probe through `compile probe` and a C probe
+- `compile probes` builds the Tachyon probe through `compile probe` and a C probe
   against the pinned QuickJS oracle's `libquickjs.a`.
 - `compile matrix` classifies each probe by its `--version` line, runs one
   fresh process per sample, requires exactly one `compile_ns:` line and empty
@@ -270,11 +270,11 @@ python3 scripts/benchmark/bench.py compile matrix --corpus target/compile-corpus
 
 For instruction and allocation counts, `compile_probe_thread` compiles on a
 thread with a declared 512 MiB stack, so the parser's stack guard holds under
-Valgrind. Its `--version` line is `oxide-compile-probe-thread 1`, which
+Valgrind. Its `--version` line is `tachyon-compile-probe-thread 1`, which
 `compile matrix` does not accept.
 
 ```sh
-cargo build --release -p quickjs-oxide-cli --example compile_probe_thread
+cargo build --release -p tachyon-cli --example compile_probe_thread
 valgrind --tool=callgrind --callgrind-out-file=target/cg.out \
   target/release/examples/compile_probe_thread target/compile-corpus/expressions-524288.js
 ```
@@ -282,7 +282,7 @@ valgrind --tool=callgrind --callgrind-out-file=target/cg.out \
 ## probes
 
 ```sh
-python3 scripts/benchmark/bench.py probes --qjs target/release/qjs --v8 "$V8_SOURCE" --output "$OUTPUT/probes"
+python3 scripts/benchmark/bench.py probes --tachyon target/release/tachyon --v8 "$V8_SOURCE" --output "$OUTPUT/probes"
 ```
 
 Callgrind at N, 2N and 4N over `work(n)` loops (empty loop, object literal,
@@ -298,9 +298,9 @@ simulation, and reports their Ir/Dw and per-function self Ir.
 ```sh
 cargo test --release --lib --no-run   # prints the test binary
 python3 scripts/benchmark/bench.py slopes instructions --binary "$TEST_BINARY" --cpu 2 --repeat 3
-cargo build --release -p quickjs-oxide-core --example workloads
+cargo build --release -p tachyon-core --example workloads
 python3 scripts/benchmark/bench.py slopes heap \
-  --workloads target/release/examples/workloads --qjs target/release/qjs --cpu 2 --repeat 5
+  --workloads target/release/examples/workloads --tachyon target/release/tachyon --cpu 2 --repeat 5
 ```
 
 `slopes instructions` runs the fixed probes, the heap workloads as JavaScript
@@ -319,10 +319,10 @@ JavaScript counterparts, subtracting each side's empty loop.
 # Build each clean source with RUSTFLAGS='-C save-temps --print link-args'
 # and bench.py build before measuring. No build/test jobs during the run.
 python3 scripts/benchmark/bench.py layout \
-  --base-log /tmp/base-target/release/qjs.build.stdout.log \
-  --candidate-log /tmp/candidate-target/release/qjs.build.stdout.log \
+  --base-log /tmp/base-target/release/tachyon.build.stdout.log \
+  --candidate-log /tmp/candidate-target/release/tachyon.build.stdout.log \
   --suite target/suite-matrix/manifest.json --repeat 4 --cpu 2 \
-  --max-spread-percent 3 --max-regression-percent 2 --output /tmp/oxide-layout
+  --max-spread-percent 3 --max-regression-percent 2 --output /tmp/tachyon-layout
 ```
 
 Relinks each build at offsets **0/16/32/48** from a fixed +64-byte origin
@@ -349,8 +349,8 @@ not replace paired A/A+A/B Claim gates or make a missed gate pass.
 
 ```sh
 RUSTFLAGS="-C save-temps --print link-args" cargo build --release \
-  -p quickjs-oxide-cli --bin qjs --target-dir /tmp/oxide-relink > /tmp/oxide-relink/build.log 2>&1
-python3 scripts/benchmark/bench.py relink /tmp/oxide-relink/build.log /tmp/oxide-relink/qjs 64 128 192
+  -p tachyon-cli --bin tachyon --target-dir /tmp/tachyon-relink > /tmp/tachyon-relink/build.log 2>&1
+python3 scripts/benchmark/bench.py relink /tmp/tachyon-relink/build.log /tmp/tachyon-relink/tachyon 64 128 192
 ```
 
 Relinks one saved LTO build with `.text` placed at each offset from the

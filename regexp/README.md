@@ -1,8 +1,8 @@
-# quickjs-oxide-regexp
+# tachyon-regexp
 
-The regular-expression engine of quickjs-oxide and the checksum-pinned
+The regular-expression engine of tachyon and the checksum-pinned
 Unicode 17 tables it and the String intrinsics use, as a workspace crate the
-root crate and `quickjs-oxide-core` depend on.
+root crate and `tachyon-core` depend on.
 
 The crate unconditionally uses `#![no_std]` with `alloc`, has
 `#![forbid(unsafe_code)]` and no dependencies. Hosts provide an allocator;
@@ -12,7 +12,7 @@ UTF-16 code units (`&[u16]`, or Latin-1 `&[u8]` where a function takes
 front end validates regular-expression literals through `compile`;
 `crate::source::unicode` (`src/source/unicode.rs`) in the root crate
 re-exports the Unicode functions with thin `JsString` wrappers. RegExp
-objects are `quickjs-oxide-core`'s (`core/src/builtins/regexp.rs`).
+objects are `tachyon-core`'s (`core/src/builtins/regexp.rs`).
 
 Every execution receives the caller's `ScratchCache`. The core keeps one cache
 per runtime and shares it across all compiled programs; standalone users retain
@@ -36,7 +36,7 @@ tests and this host-only feature link `std`; there is no production `std`
 feature or alternate engine implementation.
 
 ```sh
-cargo test -p quickjs-oxide-regexp
+cargo test -p tachyon-regexp
 ```
 
 Sources: [`src/`](src/README.md).

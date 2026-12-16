@@ -3,7 +3,7 @@
 regexp parses patterns, generates regular-expression instructions, runs
 matches and supports bounded interrupt callbacks.
 
-`quickjs-oxide-core`'s `core/src/builtins/regexp.rs` owns JS RegExp objects,
+`tachyon-core`'s `core/src/builtins/regexp.rs` owns JS RegExp objects,
 properties, coercions and user callbacks.
 
 The compiler derives a conservative search plan from the parsed expression:

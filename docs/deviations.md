@@ -1,7 +1,6 @@
 # Deviation ledger
 
-This ledger lists where quickjs-oxide departs from QuickJS 2026-06-04, as
-described in [compatibility](compatibility.md). ECMA-262 and Test262 are the
+This ledger lists where tachyon departs from QuickJS 2026-06-04. ECMA-262 and Test262 are the
 source of truth; QuickJS 2026-06-04 is the reference only where the
 specification leaves a behavior to the implementation or the host. A
 departure is therefore one of two kinds:
@@ -13,7 +12,7 @@ departure is therefore one of two kinds:
 - a **specification departure of QuickJS**, registered in
   [`quickjs-spec-departures.tsv`](../dev-support/quickjs-spec-departures.tsv)
   as `QUICKJS-SPEC-NNN` (see [below](#quickjs-specification-departures)):
-  quickjs-oxide follows the specification clause where QuickJS does not.
+  tachyon follows the specification clause where QuickJS does not.
 
 Each entry covers exactly the observable behavior and test variants it names;
 any other mismatch with QuickJS where the specification leaves the behavior
@@ -221,14 +220,14 @@ From the repository root:
 
 ```sh
 ./target/oracle/quickjs-2026-06-04/qjs -e 'try{Function("for (x => 0 in 1;;) break;");print("accepted")}catch(e){print(e.name)}'
-cargo run --quiet --locked --bin qjs -- -e 'try{Function("for (x => 0 in 1;;) break;");print("accepted")}catch(e){print(e.name)}'
+cargo run --quiet --locked --bin tachyon -- -e 'try{Function("for (x => 0 in 1;;) break;");print("accepted")}catch(e){print(e.name)}'
 ```
 
 Pinned QuickJS prints `accepted`; Rust prints `SyntaxError`.
 
 ## QuickJS specification departures
 
-Where pinned QuickJS departs from a clause of ECMA-262, quickjs-oxide follows
+Where pinned QuickJS departs from a clause of ECMA-262, tachyon follows
 the clause. Each such behavior is registered in
 [`quickjs-spec-departures.tsv`](../dev-support/quickjs-spec-departures.tsv)
 with an identifier `QUICKJS-SPEC-NNN`, the clause, a summary and, where one
@@ -258,7 +257,7 @@ counts, string length, nesting and recursion depths).
 
 ## Open specification departures
 
-quickjs-oxide still matches pinned QuickJS in these areas where QuickJS
+tachyon still matches pinned QuickJS in these areas where QuickJS
 departs from the specification. Each is a defect to be returned to its
 clause.
 
@@ -290,7 +289,7 @@ clause.
   class element and default-parameter heads) are the sum of their edge
   weights and can throw at a different depth than QuickJS. QuickJS also names
   the production where its check trips, for example
-  `missing formal parameter`, where Rust reports `stack overflow`. The `qjs`
+  `missing formal parameter`, where Rust reports `stack overflow`. The `tachyon`
   CLI evaluates on a 32 MiB (release) thread so that release builds reach
   these depths.
 - `JSON.parse`, its reviver walk and JSON modules throw a catchable

@@ -10,7 +10,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${repo_root}"
 
 mapfile -t examples < <(
-  sed -n 's|^<!-- include: examples/\([A-Za-z0-9_-]*\)\.rs.* -->$|\1|p' apps/web/docs/*.md | sort -u
+  sed -n 's|^<!-- include: examples/\([A-Za-z0-9_-]*\)\.rs.* -->$|\1|p' apps/web/docs/*.md docs/*.md | sort -u
 )
 if [[ ${#examples[@]} -eq 0 ]]; then
   echo "no docs page includes an example" >&2

@@ -1,9 +1,9 @@
-// worker.js: the browser host. It loads quickjs-oxide, runs mandelbrot.js
+// worker.js: the browser host. It loads tachyon, runs mandelbrot.js
 // inside it, and hands each finished band to the page, which paints it.
 /* global wasm_bindgen */
 "use strict";
 
-importScripts("./pkg/quickjs_oxide_web.js");
+importScripts("./pkg/tachyon_web.js");
 
 const STEPS = [8, 4, 2, 1];
 const BAND_POINTS = 8000;   // about the same work per message in every pass
@@ -12,7 +12,7 @@ let currentJob = 0;
 
 async function boot() {
   const start = performance.now();
-  await wasm_bindgen({ module_or_path: "./pkg/quickjs_oxide_web_bg.wasm" });
+  await wasm_bindgen({ module_or_path: "./pkg/tachyon_web_bg.wasm" });
   session = new wasm_bindgen.Session();          // one runtime, kept alive
   const source = await (await fetch("./mandelbrot.js")).text();
   check(session.eval(source));

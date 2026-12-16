@@ -152,7 +152,7 @@ pub(super) fn matching_capture_indices(units: &[u16], name: &[u16]) -> Vec<u8> {
                         if *candidate == *name {
                             captures.push(
                                 u8::try_from(capture_index)
-                                    .expect("capture prepass exceeded QuickJS's u8 limit"),
+                                    .expect("capture prepass exceeded the u8 limit"),
                             );
                         }
                         capture_index += 1;

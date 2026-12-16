@@ -303,7 +303,7 @@ fn case_conversion_entry(
                 );
             }
         }
-        _ => unreachable!("invalid QuickJS case-conversion run type"),
+        _ => unreachable!("invalid Tachyon case-conversion run type"),
     }
     CaseMapping::one(converted)
 }

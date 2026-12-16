@@ -1,10 +1,10 @@
 # Rust functions
 
-JavaScript calls Rust through host functions: JavaScript function objects whose body is a Rust closure. This page covers host functions, host objects that carry a Rust value, promises a Rust event settles, native modules whose exports Rust supplies, interrupts that stop a running script, and byte access to buffers. The complete program is [`examples/host.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/examples/host.rs).
+JavaScript calls Rust through host functions: JavaScript function objects whose body is a Rust closure. This page covers host functions, host objects that carry a Rust value, promises a Rust event settles, native modules whose exports Rust supplies, interrupts that stop a running script, and byte access to buffers. The complete program is [`examples/host.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/examples/host.rs).
 
 ## Define a function
 
-`Context::define_function(target, name, length, f)` defines a function on an object, writable and configurable but not enumerable, as QuickJS's `JS_SetPropertyFunctionList` defines a method. `new_function(options, f)` makes one without defining it. After the `Scope`, the closure takes up to eight arguments, each converted from JavaScript, and its result converts back:
+`Context::define_function(target, name, length, f)` defines a function on an object, writable and configurable but not enumerable. `new_function(options, f)` makes one without defining it. After the `Scope`, the closure takes up to eight arguments, each converted from JavaScript, and its result converts back:
 
 <!-- include: examples/host.rs#typed-function -->
 

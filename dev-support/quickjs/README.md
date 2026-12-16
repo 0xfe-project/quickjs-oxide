@@ -14,7 +14,7 @@ trace source directory. The same isolated extraction also produces
 callers should remove the build root when done.
 
 The patched runner is fail-closed. It enables tracing only when
-`QJS_OXIDE_DYNAMIC_IMPORT_TRACE=1` is present at process startup and descriptor
+`TACHYON_DYNAMIC_IMPORT_TRACE=1` is present at process startup and descriptor
 3 is already a regular file. It verifies and duplicates descriptor 3 before
 opening config or test inputs, requires an explicit `-T 1`, refuses
 `$262.agent`, and exits with status 74 if a trace write fails. These constraints
@@ -22,7 +22,7 @@ make the deliberately simple multi-write encoder deterministic:
 
 ```sh
 build=$(scripts/quickjs/build-quickjs-dynamic-import-trace.sh)
-QJS_OXIDE_DYNAMIC_IMPORT_TRACE=1 \
+TACHYON_DYNAMIC_IMPORT_TRACE=1 \
   "$build/run-test262" -T 1 -N --module test.js 3>trace.tsv
 ```
 

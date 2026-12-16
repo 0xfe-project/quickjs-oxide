@@ -1,21 +1,21 @@
 # Rust embedding API
 
-api is the boundary through which Rust callers use quickjs-oxide. `api::core`
-is the API over `quickjs-oxide-core`; `api::error` holds
+api is the boundary through which Rust callers use tachyon. `api::core`
+is the API over `tachyon-core`; `api::error` holds
 the front end's diagnostics (`Error`, `ErrorKind`, `NativeErrorKind`); the API
 root adds `declare_thread_stack`, `number_to_string` and
-`quickjs_detect_module_bytes`. The front end, the lowering and the core's
+`reference_detect_module_bytes`. The front end, the lowering and the core's
 internals stay private: `check-source-layout.py` checks that `api::core`
 re-exports only its own items, the API root's, the front end's errors,
-strings, compile options and import attributes, and `quickjs-oxide-core`'s host,
+strings, compile options and import attributes, and `tachyon-core`'s host,
 options and report types.
 
 ## Shape
 
 | Item | Content |
 | --- | --- |
-| `Runtime` | an `Rc` of the shared state (`oxide_core::Runtime` in a `RefCell`, the module loader, the preloaded modules); cloning shares it. `new()`, `with_options(RuntimeOptions)`, `with_host(impl Host, RuntimeOptions)`; jobs (`run_pending_job`, `run_jobs`, `with_execution_turn`), rejection tracking, collection (`run_gc`, `gc_stats`, `GcPolicy`, `set_gc_stress`), the reports (`memory_report`, `gc_report`, `ic_report`, `disassemble`), property keys, symbols, prototypes and own-property operations, `type_of` and the printer |
-| `Context` | the handle of the runtime's one realm: `eval*`, `compile*`, `execute`, `compile_module*`, `execute_module`, `call`, `construct`, objects, arrays and properties, the intrinsics, `new_native_error`, `throw_error`, host functions and host objects, promises (`new_promise`, `promise_then`), buffers, `define_module`, the `qjs` helpers; each method takes `&self` and is one engine entry |
+| `Runtime` | an `Rc` of the shared state (`tachyon_core::Runtime` in a `RefCell`, the module loader, the preloaded modules); cloning shares it. `new()`, `with_options(RuntimeOptions)`, `with_host(impl Host, RuntimeOptions)`; jobs (`run_pending_job`, `run_jobs`, `with_execution_turn`), rejection tracking, collection (`run_gc`, `gc_stats`, `GcPolicy`, `set_gc_stress`), the reports (`memory_report`, `gc_report`, `ic_report`, `disassemble`), property keys, symbols, prototypes and own-property operations, `type_of` and the printer |
+| `Context` | the handle of the runtime's one realm: `eval*`, `compile*`, `execute`, `compile_module*`, `execute_module`, `call`, `construct`, objects, arrays and properties, the intrinsics, `new_native_error`, `throw_error`, host functions and host objects, promises (`new_promise`, `promise_then`), buffers, `define_module`, the `tachyon` helpers; each method takes `&self` and is one engine entry |
 | `InterruptHandle` | interrupts the runtime's scripts from any thread |
 | `PromiseCapability` | a promise and its resolving functions, settled from Rust |
 | `FromJs`, `IntoJs` | conversions between JavaScript values and Rust types, and the typed host functions over them |
@@ -82,9 +82,9 @@ defaults remain available when a custom host overrides only some methods.
 `Runtime::new` uses this API's `SystemHost`; the adapters retain the native
 time-zone rules and the browser's clocks and random source.
 
-The portable `oxide_core::host::Host` has defaults requiring no OS services.
+The portable `tachyon_core::host::Host` has defaults requiring no OS services.
 For direct core embedding, a std host's `into_core()` provides the adapter:
-`oxide_core::Runtime::with_host(options, Box::new(host.into_core()))`.
+`tachyon_core::Runtime::with_host(options, Box::new(host.into_core()))`.
 Collection timing is installed before the initial realm allocations; the
 performance clock keeps its independent, process-shared origin. Blocking
 atomics and Test262 agents use separate host capabilities, installed by the
@@ -256,7 +256,7 @@ re-entry depth limit; `Default` is the behavior without options.
 `GcPolicy::Manual` disables the growth trigger. `memory_report` returns the
 core's `MemoryReport` (per arena, the value heap, the code store, the
 register file, the caches and the collector), read without a collection.
-`qjs --gc-stats`, `--memory-report`, `--ic-stats` and `--disassemble` print
+`tachyon --gc-stats`, `--memory-report`, `--ic-stats` and `--disassemble` print
 these reports.
 
 See [workspace architecture](../../../docs/architecture.md) for how the API

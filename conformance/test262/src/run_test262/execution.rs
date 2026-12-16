@@ -1197,7 +1197,7 @@ if (typeof $262 !== "object" ||
     typeof $262.codePointRange !== "function" ||
     typeof $262.gc !== "function" ||
     $262.global !== globalThis) {
-    throw new Error("QuickJS Test262 host surface is missing");
+    throw new Error("Tachyon Test262 host surface is missing");
 }
 var globalDescriptor = Object.getOwnPropertyDescriptor(globalThis, "$262");
 var createRealmDescriptor = Object.getOwnPropertyDescriptor($262, "createRealm");
@@ -1221,26 +1221,26 @@ if (!globalDescriptor.writable || !globalDescriptor.enumerable ||
     !gcDescriptor.writable || !gcDescriptor.enumerable ||
     !gcDescriptor.configurable || !hostGlobalDescriptor.writable ||
     !hostGlobalDescriptor.enumerable || !hostGlobalDescriptor.configurable) {
-    throw new Error("QuickJS host property flags changed");
+    throw new Error("Tachyon host property flags changed");
 }
 if ($262.createRealm.name !== "createRealm" ||
     $262.createRealm.length !== 0 ||
     Object.getPrototypeOf($262.createRealm) !== Function.prototype) {
-    throw new Error("QuickJS createRealm function metadata changed");
+    throw new Error("Tachyon createRealm function metadata changed");
 }
 if ($262.detachArrayBuffer.name !== "detachArrayBuffer" ||
     $262.detachArrayBuffer.length !== 1 ||
     Object.getPrototypeOf($262.detachArrayBuffer) !== Function.prototype) {
-    throw new Error("QuickJS detachArrayBuffer function metadata changed");
+    throw new Error("Tachyon detachArrayBuffer function metadata changed");
 }
 if ($262.evalScript.name !== "evalScript" || $262.evalScript.length !== 1 ||
     Object.getPrototypeOf($262.evalScript) !== Function.prototype) {
-    throw new Error("QuickJS evalScript function metadata changed");
+    throw new Error("Tachyon evalScript function metadata changed");
 }
 if ($262.codePointRange.name !== "codePointRange" ||
     $262.codePointRange.length !== 2 ||
     Object.getPrototypeOf($262.codePointRange) !== Function.prototype) {
-    throw new Error("QuickJS codePointRange function metadata changed");
+    throw new Error("Tachyon codePointRange function metadata changed");
 }
 var htmlDDA = isHTMLDDADescriptor.value;
 if (htmlDDA !== $262.IsHTMLDDA || htmlDDA.name !== "IsHTMLDDA" ||
@@ -1252,18 +1252,18 @@ if (htmlDDA !== $262.IsHTMLDDA || htmlDDA.name !== "IsHTMLDDA" ||
     htmlDDA === null || htmlDDA === undefined ||
     Object.is(htmlDDA, undefined) || htmlDDA !== htmlDDA ||
     (htmlDDA ?? 42) !== htmlDDA || htmlDDA() !== null) {
-    throw new Error("QuickJS IsHTMLDDA semantics changed");
+    throw new Error("Tachyon IsHTMLDDA semantics changed");
 }
 var boundHTMLDDA = htmlDDA.bind(null);
 var proxyHTMLDDA = new Proxy(htmlDDA, {});
 if (typeof boundHTMLDDA !== "function" || !Boolean(boundHTMLDDA) ||
     boundHTMLDDA() !== null || typeof proxyHTMLDDA !== "function" ||
     !Boolean(proxyHTMLDDA) || proxyHTMLDDA() !== null) {
-    throw new Error("QuickJS IsHTMLDDA marker propagated to a new object");
+    throw new Error("Tachyon IsHTMLDDA marker propagated to a new object");
 }
 if ($262.gc.name !== "gc" || $262.gc.length !== 0 ||
     Object.getPrototypeOf($262.gc) !== Function.prototype) {
-    throw new Error("QuickJS gc function metadata changed");
+    throw new Error("Tachyon gc function metadata changed");
 }
 var constructorThrew = false;
 try {
@@ -1272,7 +1272,7 @@ try {
     constructorThrew = error instanceof TypeError;
 }
 if (!constructorThrew) {
-    throw new Error("QuickJS createRealm became constructible");
+    throw new Error("Tachyon createRealm became constructible");
 }
 constructorThrew = false;
 try {
@@ -1281,7 +1281,7 @@ try {
     constructorThrew = error instanceof TypeError;
 }
 if (!constructorThrew) {
-    throw new Error("QuickJS codePointRange became constructible");
+    throw new Error("Tachyon codePointRange became constructible");
 }
 constructorThrew = false;
 try {
@@ -1290,7 +1290,7 @@ try {
     constructorThrew = error instanceof TypeError;
 }
 if (!constructorThrew) {
-    throw new Error("QuickJS detachArrayBuffer became constructible");
+    throw new Error("Tachyon detachArrayBuffer became constructible");
 }
 constructorThrew = false;
 try {
@@ -1299,7 +1299,7 @@ try {
     constructorThrew = error instanceof TypeError;
 }
 if (!constructorThrew) {
-    throw new Error("QuickJS evalScript became constructible");
+    throw new Error("Tachyon evalScript became constructible");
 }
 constructorThrew = false;
 try {
@@ -1308,7 +1308,7 @@ try {
     constructorThrew = error instanceof TypeError;
 }
 if (!constructorThrew) {
-    throw new Error("QuickJS IsHTMLDDA became constructible");
+    throw new Error("Tachyon IsHTMLDDA became constructible");
 }
 constructorThrew = false;
 try {
@@ -1317,19 +1317,19 @@ try {
     constructorThrew = error instanceof TypeError;
 }
 if (!constructorThrew) {
-    throw new Error("QuickJS gc became constructible");
+    throw new Error("Tachyon gc became constructible");
 }
 
 var activeResult = (function activeFrame() {
     var local = { answer: 42 };
     activeFrame = null;
     if ($262.gc.call(local, local, "ignored") !== undefined) {
-        throw new Error("QuickJS gc return value changed");
+        throw new Error("Tachyon gc return value changed");
     }
     return local.answer;
 })();
 if (activeResult !== 42) {
-    throw new Error("QuickJS gc released an active frame root");
+    throw new Error("Tachyon gc released an active frame root");
 }
 
 var parentJobRan = false;
@@ -1348,18 +1348,18 @@ if (parentJobRan) {
     throw new Error("createRealm drained the parent job queue");
 }
 if ($262.evalScript("21 * 2") !== 42 || $262.evalScript("globalThis") !== globalThis) {
-    throw new Error("QuickJS evalScript completion changed");
+    throw new Error("Tachyon evalScript completion changed");
 }
 $262.gc();
 if (parentJobRan) {
-    throw new Error("QuickJS host hooks drained active Promise jobs");
+    throw new Error("Tachyon host hooks drained active Promise jobs");
 }
 
 var ordinary = {};
 if ($262.detachArrayBuffer() !== undefined ||
     $262.detachArrayBuffer(ordinary, "ignored") !== undefined ||
     ordinary.detached !== undefined) {
-    throw new Error("QuickJS detachArrayBuffer non-buffer behavior changed");
+    throw new Error("Tachyon detachArrayBuffer non-buffer behavior changed");
 }
 var buffer = new ArrayBuffer(4, { maxByteLength: 8 });
 if (buffer.byteLength !== 4 || buffer.maxByteLength !== 8 ||
@@ -1370,10 +1370,10 @@ if (buffer.byteLength !== 4 || buffer.maxByteLength !== 8 ||
 // returns 0 as ECMAScript says, QuickJS keeps 8), not the host's concern.
 if ($262.detachArrayBuffer.call(ordinary, buffer) !== undefined ||
     buffer.byteLength !== 0 || !buffer.resizable || !buffer.detached) {
-    throw new Error("QuickJS detachArrayBuffer state transition changed");
+    throw new Error("Tachyon detachArrayBuffer state transition changed");
 }
 if ($262.detachArrayBuffer(buffer) !== undefined || !buffer.detached) {
-    throw new Error("QuickJS detachArrayBuffer is no longer idempotent");
+    throw new Error("Tachyon detachArrayBuffer is no longer idempotent");
 }
 
 var conversionLog = "";
@@ -1385,31 +1385,31 @@ var extra = Object();
 extra.valueOf = function() { conversionLog += "x"; throw new Error("extra coerced"); };
 if ($262.codePointRange.call(null, start, end, extra) !== "ABC" ||
     conversionLog !== "se") {
-    throw new Error("QuickJS codePointRange conversion order changed");
+    throw new Error("Tachyon codePointRange conversion order changed");
 }
 var marker = Object();
 start.valueOf = function() { conversionLog = "S"; throw marker; };
 end.valueOf = function() { conversionLog += "E"; return 68; };
 try {
     $262.codePointRange(start, end);
-    throw new Error("QuickJS codePointRange swallowed a conversion throw");
+    throw new Error("Tachyon codePointRange swallowed a conversion throw");
 } catch (error) {
     if (error !== marker || conversionLog !== "S") {
-        throw new Error("QuickJS codePointRange throw order changed");
+        throw new Error("Tachyon codePointRange throw order changed");
     }
 }
 if ($262.codePointRange(4294967361, 68) !== "ABC" ||
     $262.codePointRange(-1, 68) !== "") {
-    throw new Error("QuickJS codePointRange ToUint32 behavior changed");
+    throw new Error("Tachyon codePointRange ToUint32 behavior changed");
 }
 var surrogate = $262.codePointRange(0xD7FF, 0xD801);
 if (surrogate.length !== 2 || surrogate.charCodeAt(0) !== 0xD7FF ||
     surrogate.charCodeAt(1) !== 0xD800) {
-    throw new Error("QuickJS codePointRange surrogate behavior changed");
+    throw new Error("Tachyon codePointRange surrogate behavior changed");
 }
 var capped = $262.codePointRange(0x10FFFF, -1);
 if (capped.length !== 2 || capped.codePointAt(0) !== 0x10FFFF) {
-    throw new Error("QuickJS codePointRange Unicode cap changed");
+    throw new Error("Tachyon codePointRange Unicode cap changed");
 }
 "#,
         )

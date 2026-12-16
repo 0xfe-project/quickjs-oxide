@@ -25,7 +25,7 @@ When that happens, `run_pending_job` returns `Err(RuntimeError::Exception(value)
 
 <!-- include: examples/jobs.rs#throwing-job -->
 
-This is how the `qjs` command drains its queue: it prints each job's exception and continues.
+This is how the `tachyon` command drains its queue: it prints each job's exception and continues.
 
 ## Driving a promise to completion
 
@@ -43,7 +43,7 @@ When the queue is empty and the promise is still pending, no job can settle it. 
 
 ## Unhandled rejections
 
-A rejected promise with no handler is easy to lose. The runtime tracks such promises when `Runtime::set_track_rejections(true)` is set. That follows QuickJS's `js_std_promise_rejection_tracker`:
+A rejected promise with no handler is easy to lose. The runtime tracks such promises when `Runtime::set_track_rejections(true)` is set.:
 
 - a promise rejected without a handler is added to the list;
 - attaching a handler to it later removes it again;
@@ -53,7 +53,7 @@ A promise that gets its handler in a later job is not unhandled, so read the lis
 
 <!-- include: examples/jobs.rs#rejections -->
 
-The `qjs` command turns tracking on unless it is given `--no-unhandled-rejection`, and prints `Possibly unhandled promise rejection: ` and the reason for each entry once the queue is empty.
+The `tachyon` command turns tracking on unless it is given `--no-unhandled-rejection`, and prints `Possibly unhandled promise rejection: ` and the reason for each entry once the queue is empty.
 
 Independently of tracking, the runtime reports every rejection event to its host through `Host::promise_rejection` ([Host services](./host.md#promise-rejection-events)).
 
@@ -61,7 +61,7 @@ Independently of tracking, the runtime reports every rejection event to its host
 
 `Runtime::with_execution_turn(body)` runs `body` as one synchronous run of JavaScript: an object a `WeakRef` points to stays alive until the outermost turn ends, as ECMAScript's `ClearKeptObjects` requires. Jobs run between turns. Inside a turn, `run_pending_job` returns `Err(RuntimeError::Invariant(_))` and leaves the job queued.
 
-The complete program is [`examples/jobs.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/examples/jobs.rs):
+The complete program is [`examples/jobs.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/examples/jobs.rs):
 
 ```sh
 cargo run --quiet --example jobs

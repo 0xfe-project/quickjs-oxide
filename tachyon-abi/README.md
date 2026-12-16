@@ -1,10 +1,10 @@
 # tachyon-abi
 
-Internal `tachyon_abi_v1` C ABI over `oxide-core` for AOT-compiled JavaScript functions.
+Internal `tachyon_abi_v1` C ABI over `tachyon-core` for AOT-compiled JavaScript functions.
 
 Unlike `tachyon-ffi` (the external C embedder API with handle slot tables), `tachyon-abi`
-passes raw 64-bit NaN-boxed `oxide_core::Value` bit patterns directly and operates on
-`oxide_core::AotCx` (wrapping `NativeCx` / `Heap` + `Realm` + `RootStack`).
+passes raw 64-bit NaN-boxed `tachyon_core::Value` bit patterns directly and operates on
+`tachyon_core::AotCx` (wrapping `NativeCx` / `Heap` + `Realm` + `RootStack`).
 
 ## Build & Header
 

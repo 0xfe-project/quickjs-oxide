@@ -23,8 +23,8 @@ Every fallible API call returns `Result<_, RuntimeError>`. Most failures are Jav
 When JavaScript throws, the call returns `Err(RuntimeError::Exception(value))` with the thrown value:
 
 - `Runtime::is_error_object(&object)` tells whether an object is an `Error` instance.
-- `Runtime::print_value(&value)` formats any value as QuickJS's `JS_PrintValue` does, the output of `print` and of the `qjs` command's uncaught-exception report. For an error that is `Name: message` followed by its stack. It runs no JavaScript: no getters, proxy traps or `toString` calls.
-- `Runtime::qjs_print_value_bytes(&value)` returns the same text as bytes, with a lone surrogate encoded as WTF-8 instead of U+FFFD.
+- `Runtime::print_value(&value)` formats a value for `print` and of the `tachyon` command's uncaught-exception report. For an error that is `Name: message` followed by its stack. It runs no JavaScript: no getters, proxy traps or `toString` calls.
+- `Runtime::tachyon_print_value_bytes(&value)` returns the same text as bytes, with a lone surrogate encoded as WTF-8 instead of U+FFFD.
 
 <!-- include: examples/limits.rs#exceptions -->
 
@@ -32,13 +32,13 @@ A thrown value does not have to be an error object. `throw 7` returns `Exception
 
 ### Syntax errors
 
-Compiling a script or module with a syntax error does not return `RuntimeError::Compile`. As with QuickJS's `JS_Eval`, the error is thrown: the call returns `Err(RuntimeError::Exception(error))` with a `SyntaxError` whose stack gives the file, line and column.
+Compiling a script or module with a syntax error does not return `RuntimeError::Compile`. The error is thrown: the call returns `Err(RuntimeError::Exception(error))` with a `SyntaxError` whose stack gives the file, line and column.
 
 <!-- include: examples/limits.rs#syntax-errors -->
 
 ### Creating errors
 
-`Context::new_native_error(kind, message)` creates an error object without throwing it. A module loader creates one through its scope with `ModuleScope::new_native_error` ([Modules](./modules.md#the-modulescope)); a host function throws one with `Scope::throw_error` ([Rust functions](./functions.md)). `NativeErrorKind` lists QuickJS's native error types in their QuickJS order: `Eval`, `Range`, `Reference`, `Syntax`, `Type`, `Uri`, `Internal` and `Aggregate`. `NativeErrorKind::name()` gives the constructor name, such as `"RangeError"`.
+`Context::new_native_error(kind, message)` creates an error object without throwing it. A module loader creates one through its scope with `ModuleScope::new_native_error` ([Modules](./modules.md#the-modulescope)); a host function throws one with `Scope::throw_error` ([Rust functions](./functions.md)). `NativeErrorKind` lists the native error types: `Eval`, `Range`, `Reference`, `Syntax`, `Type`, `Uri`, `Internal` and `Aggregate`. `NativeErrorKind::name()` gives the constructor name, such as `"RangeError"`.
 
 <!-- include: examples/limits.rs#native-error -->
 
@@ -70,9 +70,9 @@ A re-entry happens when native code calls back into JavaScript, for example `Arr
 
 ### Declaring the thread's stack
 
-The parser charges each nested construct against a budget modeled on QuickJS's nesting depths. It also checks the host stack, so deeply nested source becomes a catchable `SyntaxError: stack overflow` rather than a crash. On a thread other than the main thread, the engine assumes it has at most 1 MiB of stack unless told otherwise.
+Parsing deeply nested input can exhaust the host stack. The OXC frontend does not guarantee a catchable exception at a particular nesting depth. Use process isolation for untrusted input.
 
-To give scripts more room, run the runtime on a thread with a large stack and call `declare_thread_stack(size)` first thing on that thread. The `qjs` command does this for its evaluation thread.
+To give scripts more room, run the runtime on a thread with a large stack and call `declare_thread_stack(size)` first thing on that thread. The `tachyon` command does this for its evaluation thread.
 
 <!-- include: examples/limits.rs#thread-stack -->
 
@@ -103,7 +103,7 @@ and the next collection runs when allocation reaches the budget. Two `RuntimeOpt
 
 A larger `min_heap` or `growth` means fewer collections and more memory. With `Runtime::set_gc_policy(GcPolicy::Manual)` the runtime collects only at the cap and when `Runtime::run_gc()` is called.
 
-`Runtime::run_gc()` runs a full collection and returns the collector's `GcStats`: `collections`, `total_pause`, `max_pause`, `freed_records`, `freed_bytes` and `live_bytes`. `Runtime::gc_stats()` returns them without collecting. After `Runtime::set_record_gc_pauses(true)`, `Runtime::gc_report()` returns the line `qjs --gc-stats` prints, with pause percentiles.
+`Runtime::run_gc()` runs a full collection and returns the collector's `GcStats`: `collections`, `total_pause`, `max_pause`, `freed_records`, `freed_bytes` and `live_bytes`. `Runtime::gc_stats()` returns them without collecting. After `Runtime::set_record_gc_pauses(true)`, `Runtime::gc_report()` returns the line `tachyon --gc-stats` prints, with pause percentiles.
 
 ## The memory report
 
@@ -115,13 +115,13 @@ A larger `min_heap` or `growth` means fewer collections and more memory. With `R
 - the atom table, the register file's capacity and high-water mark, and the inline caches;
 - `gc`, the collector's `GcStats`, with `allocated_since_gc`, `threshold`, `budget` and `cap`.
 
-`MemoryReport` implements `Display` as the table `qjs --memory-report` prints.
+`MemoryReport` implements `Display` as the table `tachyon --memory-report` prints.
 
 <!-- include: examples/limits.rs#collector -->
 
-[The heap and the collector](https://github.com/pocket-nexus/quickjs-oxide/blob/main/docs/heap.md) describes the arenas, the trigger and the cap in detail.
+[The heap and the collector](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/docs/heap.md) describes the arenas, the trigger and the cap in detail.
 
-The complete program is [`examples/limits.rs`](https://github.com/pocket-nexus/quickjs-oxide/blob/main/examples/limits.rs):
+The complete program is [`examples/limits.rs`](https://github.com/0xfe-project/quickjs-oxide/blob/tachyon/examples/limits.rs):
 
 ```sh
 cargo run --quiet --example limits
@@ -131,5 +131,3 @@ cargo run --quiet --example limits
 
 - [Host services](./host.md): create a runtime with a host and options.
 - [Promises and jobs](./jobs.md): exceptions thrown by jobs.
-- [Performance](./performance.md): what the collector settings cost and save.
-- [Architecture](./architecture.md): how the heap, the interpreter and the API fit together.

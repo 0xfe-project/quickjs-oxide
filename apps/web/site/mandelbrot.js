@@ -1,4 +1,4 @@
-// mandelbrot.js: the part quickjs-oxide runs.
+// mandelbrot.js: the part tachyon runs.
 // The host calls setView() once, then renderBand() pass by pass: first every
 // 8th pixel, then every 4th, 2nd and finally all of them. Each pixel is
 // computed exactly once; a coarse pass is painted as blocks until the finer

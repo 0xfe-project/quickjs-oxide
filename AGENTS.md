@@ -22,7 +22,7 @@ the tiers and how to prepare the two binaries and the suite programs;
 to change nothing:
 
 ```sh
-python3 scripts/benchmark/bench.py sweep --base $BASE --candidate $CANDIDATE --output /tmp/oxide-sweep
+python3 scripts/benchmark/bench.py sweep --base $BASE --candidate $CANDIDATE --output /tmp/tachyon-sweep
 ```
 
 It must exit 0: both [gates](docs/performance/principles.md#gates) pass and
@@ -38,7 +38,6 @@ every program whose instructions move by more than 1% in either direction.
 | `core/src/builtins/collection.rs`, `array.rs`, `typed_array.rs`, `string.rs`, `object.rs`, property storage | `scaling` with the cases for the changed structure |
 | `regexp/` | `run` on `v8-v7-regexp` and `octane-regexp` with `--linux-counters` |
 | `Cargo.toml` profile or dependencies, `Cargo.lock`, `rust-toolchain.toml` | `run` on all 37 suite programs and `memory`, base against candidate |
-| the README's or the site's QuickJS figures | the Publish run; QuickJS is measured only here |
 | anything, when the pull request says "faster" or "no slower" | the Claim run: A/A, A/B, `paired --gate net-gain` or `--gate noninferior` |
 
 The command line for each is in
@@ -47,7 +46,7 @@ The command line for each is in
 ### How to run them
 
 - Build both sides with `bench.py build`: the base from its own worktree
-  (`git worktree add --detach /tmp/oxide-base <base>`), the candidate from the
+  (`git worktree add --detach /tmp/tachyon-base <base>`), the candidate from the
   committed change. Same toolchain, same profile.
 - Measure serially. Nothing else runs during a measurement: no cargo builds or
   tests, no second benchmark, no parallel agents or background jobs.
