@@ -1171,7 +1171,7 @@ pub extern "C" fn tachyon_call(
 ) -> TachyonAbiStatus {
     let cx = unsafe { cx_mut(cx) };
     if let Some(obj_id) = Value::from_bits(callee).as_object()
-        && let Some((entry_fn, env_obj)) = cx.native().heap().aot_closure_parts(obj_id)
+        && let Some((entry_fn, env_obj)) = cx.native_mut().heap_mut().resolve_aot_closure(obj_id)
     {
         let prev_env = cx.set_env(env_obj);
         let st = unsafe {
@@ -1692,6 +1692,10 @@ typedef struct TachyonHeapView {
     uint32_t array_proto_id;
     uint32_t array_push_slot;
     uint64_t array_push_fn;
+    const struct TachyonClosureSlot {
+        uint32_t id, env;
+        TachyonAbiStatus_t (*entry)(void *, uint64_t, const uint64_t *, size_t, uint64_t *);
+    } *closures;
 } TachyonHeapView;
 
 typedef struct TachyonCxHead {

@@ -888,6 +888,7 @@ impl Heap {
     }
 
     fn sweep(&mut self) -> usize {
+        self.aot_view.clear_closures();
         let values = &mut self.values;
         values.begin_sweep();
         let mut freed = self.objects.sweep(|_, header| {

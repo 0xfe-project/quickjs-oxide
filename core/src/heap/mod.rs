@@ -341,6 +341,12 @@ impl Heap {
         }
     }
 
+    pub fn resolve_aot_closure(&mut self, object: ObjectId) -> Option<(crate::aot::AotEntryFn, Option<ObjectId>)> {
+        let (entry, env) = self.aot_closure_parts(object)?;
+        self.aot_view.cache_closure(object.index(), env.map_or(u32::MAX, ObjectId::index), entry);
+        Some((entry, env))
+    }
+
     pub fn handles(&mut self) -> &mut Handles {
         &mut self.roots.handles
     }

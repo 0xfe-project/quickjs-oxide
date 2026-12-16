@@ -286,6 +286,21 @@ impl<'a> CEmitter<'a> {
 #define TACHYON_TAG_INT32    0xFFF9000000000000ULL
 #define TACHYON_CANON_NAN    0x7FF8000000000000ULL
 
+static inline TachyonAbiStatus_t tachyon_call_cached(void *cx, uint64_t fn, uint64_t self,
+    const uint64_t *args, size_t argc, uint64_t *out) {
+    const struct TachyonClosureSlot *slots = tachyon_heap_view(cx)->closures;
+    if (slots && (fn >> 48) == 0xFFFBULL) {
+        const struct TachyonClosureSlot *hit = &slots[fn & 2047U];
+        if (__builtin_expect(hit->id == (uint32_t)fn, 1)) {
+            uint32_t prev = tachyon_swap_env_raw(cx, hit->env);
+            TachyonAbiStatus_t st = hit->entry(cx, self, args, argc, out);
+            tachyon_swap_env_raw(cx, prev);
+            return st;
+        }
+    }
+    return tachyon_call(cx, fn, self, args, argc, out);
+}
+
 static inline uint64_t tachyon_box_f64(double v) {
     uint64_t bits = 0;
     memcpy(&bits, &v, sizeof(bits));
@@ -2507,7 +2522,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     if *is_new {
                         writeln!(self.out, "{pad}_st = tachyon_construct(cx, {callee_box}, NULL, 0U, &{dst});")?;
                     } else {
-                        writeln!(self.out, "{pad}_st = tachyon_call(cx, {callee_box}, {this_box}, NULL, 0U, &{dst});")?;
+                        writeln!(self.out, "{pad}_st = tachyon_call_cached(cx, {callee_box}, {this_box}, NULL, 0U, &{dst});")?;
                     }
                 } else {
                     let arr_v = self.fresh_tmp("cargs");
@@ -2526,7 +2541,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     } else {
                         writeln!(
                             self.out,
-                            "{pad}_st = tachyon_call(cx, {callee_box}, {this_box}, {arr_v}, {}U, &{dst});",
+                            "{pad}_st = tachyon_call_cached(cx, {callee_box}, {this_box}, {arr_v}, {}U, &{dst});",
                             boxed_args.len()
                         )?;
                     }

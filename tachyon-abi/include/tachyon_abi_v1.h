@@ -628,6 +628,10 @@ typedef struct TachyonHeapView {
     uint32_t array_proto_id;
     uint32_t array_push_slot;
     uint64_t array_push_fn;
+    const struct TachyonClosureSlot {
+        uint32_t id, env;
+        TachyonAbiStatus_t (*entry)(void *, uint64_t, const uint64_t *, size_t, uint64_t *);
+    } *closures;
 } TachyonHeapView;
 
 typedef struct TachyonCxHead {

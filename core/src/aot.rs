@@ -131,16 +131,30 @@ pub struct AotHeapView {
     pub array_proto_id: u32,
     pub array_push_slot: u32,
     pub array_push_fn: u64,
+    closures: *const ClosureSlot,
 }
+
+// Weak, direct-mapped cache. A sweep clears it before any object ID can be reused.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ClosureSlot {
+    id: u32,
+    env: u32,
+    entry: Option<AotEntryFn>,
+}
+
+const EMPTY_SLOT: ClosureSlot = ClosureSlot { id: u32::MAX, env: u32::MAX, entry: None };
 
 /// Heap-owned stable storage for `AotHeapView`.
 pub struct AotHeapViewCell {
     view: Box<UnsafeCell<AotHeapView>>,
+    cache: Option<Box<[ClosureSlot; 2048]>>,
 }
 
 impl Default for AotHeapViewCell {
     fn default() -> Self {
         AotHeapViewCell {
+            cache: None,
             view: Box::new(UnsafeCell::new(AotHeapView {
                 objects_ptr: ptr::null_mut(),
                 objects_len: 0,
@@ -151,12 +165,26 @@ impl Default for AotHeapViewCell {
                 array_proto_id: u32::MAX,
                 array_push_slot: 0,
                 array_push_fn: 0,
+                closures: ptr::null(),
             })),
         }
     }
 }
 
 impl AotHeapViewCell {
+    pub(crate) fn cache_closure(&mut self, id: u32, env: u32, entry: AotEntryFn) {
+        let cache = self.cache.get_or_insert_with(|| Box::new([EMPTY_SLOT; 2048]));
+        cache[id as usize & 2047] = ClosureSlot { id, env, entry: Some(entry) };
+        unsafe { (*self.view.get()).closures = cache.as_ptr() };
+    }
+
+    pub(crate) fn clear_closures(&mut self) {
+        if let Some(cache) = &mut self.cache {
+            cache.fill(EMPTY_SLOT);
+            unsafe { (*self.view.get()).closures = cache.as_ptr() };
+        }
+    }
+
     #[inline]
     pub(crate) fn ptr(&self) -> *const AotHeapView {
         self.view.get().cast_const()
