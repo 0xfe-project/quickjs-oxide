@@ -2,7 +2,7 @@ use crate::object_graph_observation::object_property;
 use crate::runtime_observation::exception_object;
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_oracle::eval_object;
-use quickjs_oxide::engine::api::core::{Context, ObjectRef, Runtime, Value};
+use tachyon::engine::api::core::{Context, ObjectRef, Runtime, Value};
 
 // Pins QuickJS 2026-06-04's complete Proxy surface: all thirteen handler
 // traps, null/undefined forwarding, revocation, callable/constructor caching,

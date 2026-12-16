@@ -65,7 +65,7 @@ fn direct_function_body_declarations_hoist_into_argument_and_local_bindings() {
 }
 
 #[test]
-fn direct_function_body_declaration_conflicts_match_quickjs_order() {
+fn direct_function_body_declaration_conflicts_match_reference_order() {
     for (source, message) in [
         (
             "(function(){function conflict(){};let conflict})",
@@ -206,7 +206,7 @@ fn scoped_function_declarations_keep_entry_and_annex_closures_distinct() {
 }
 
 #[test]
-fn scoped_function_conflicts_and_global_annex_order_match_quickjs() {
+fn scoped_function_conflicts_and_global_annex_order_match_reference() {
     for (source, message) in [
         (
             "(function(){{let conflict;function conflict(){}}})",

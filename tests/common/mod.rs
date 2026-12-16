@@ -1,8 +1,8 @@
-use quickjs_oxide::engine::api::core::{Runtime, RuntimeError, Value};
+use tachyon::engine::api::core::{Runtime, RuntimeError, Value};
 
 #[allow(dead_code)]
 pub fn compile_syntax_error(source: &str) -> String {
-    let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+    let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
     let context = runtime.new_context().expect("create context");
     let error = match context.compile(source) {
         Err(RuntimeError::Exception(Value::Object(error))) => error,

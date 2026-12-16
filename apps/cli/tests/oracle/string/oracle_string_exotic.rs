@@ -2,7 +2,7 @@ use crate::object_graph_observation::data_descriptor;
 use crate::object_graph_observation::eval_callable;
 use crate::object_graph_observation::expect_object;
 use crate::runtime_observation::host_runtime;
-use quickjs_oxide::engine::api::core::{Context, JsString, ObjectRef, PropertyKey, Runtime, Value};
+use tachyon::engine::api::core::{Context, JsString, ObjectRef, PropertyKey, Runtime, Value};
 
 #[test]
 fn rooted_string_wrapper_preserves_payload_and_final_release_collects_the_graph() {

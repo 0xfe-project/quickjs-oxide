@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn kinds_select_the_same_utc_or_local_decomposition_as_quickjs_magic() {
+    fn kinds_select_the_same_utc_or_local_decomposition_as_reference_magic() {
         for kind in [DateStringMethod::UtcString, DateStringMethod::IsoString] {
             assert!(!kind.uses_local_time(), "{kind:?}");
         }
@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn all_utc_forms_match_quickjs_at_the_epoch() {
+    fn all_utc_forms_match_reference_at_the_epoch() {
         assert_eq!(
             format_utc(0.0, DateStringMethod::UtcString),
             "Thu, 01 Jan 1970 00:00:00 GMT"
@@ -283,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn local_string_date_and_time_parts_match_quickjs() {
+    fn local_string_date_and_time_parts_match_reference() {
         let fields = [2020.0, 6.0, 1.0, 18.0, 19.0, 56.0, 789.0, 3.0, 345.0];
         assert_eq!(
             format_date_string(Some(&fields), DateStringMethod::String).unwrap(),
@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn locale_methods_retain_quickjs_fixed_us_style() {
+    fn locale_methods_retain_reference_fixed_us_style() {
         let fields = [2020.0, 6.0, 1.0, 18.0, 19.0, 56.0, 789.0, 3.0, 345.0];
         assert_eq!(
             format_date_string(Some(&fields), DateStringMethod::LocaleString).unwrap(),
@@ -372,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn standard_and_iso_year_widths_match_quickjs() {
+    fn standard_and_iso_year_widths_match_reference() {
         let cases = [
             (-1, "-0001", "-000001"),
             (0, "0000", "0000"),

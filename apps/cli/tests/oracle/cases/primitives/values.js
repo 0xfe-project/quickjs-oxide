@@ -594,7 +594,7 @@ value; })()
 (typeof (1 / 0)
 )
 // case: typeof string
-(typeof 'oxide'
+(typeof 'tachyon'
 )
 // case: typeof global intrinsic
 (typeof Error
@@ -789,7 +789,7 @@ value; })()
 (((1n << 1048574n) + 0n) >> 1048574n
 )
 // case: bigint string concatenation
-(1n + ' oxide'
+(1n + ' tachyon'
 )
 // case: bigint number abstract equality
 (1n == 1

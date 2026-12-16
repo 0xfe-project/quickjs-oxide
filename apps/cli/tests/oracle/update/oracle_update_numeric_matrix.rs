@@ -1,5 +1,5 @@
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{Value, number_to_string};
+use tachyon::engine::api::core::{Value, number_to_string};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::process::Command;
@@ -23,8 +23,8 @@ struct UpdateCase {
 }
 
 #[test]
-fn update_numeric_matrix_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("update numeric oracle differential");
+fn update_numeric_matrix_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("update numeric oracle differential");
 
     let cases = update_cases();
     assert_eq!(
@@ -213,21 +213,21 @@ for (var __qjo_index = 0; __qjo_index < __qjo_update_cases.length; __qjo_index++
         .arg("-e")
         .arg(script)
         .output()
-        .unwrap_or_else(|error| panic!("could not execute QJS_ORACLE update batch: {error}"));
+        .unwrap_or_else(|error| panic!("could not execute REFERENCE_ORACLE update batch: {error}"));
     assert!(
         output.status.success(),
-        "QJS_ORACLE update batch failed with {}:\n{}",
+        "REFERENCE_ORACLE update batch failed with {}:\n{}",
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
 
     let stdout =
-        String::from_utf8(output.stdout).expect("QJS_ORACLE update batch emitted non-UTF-8 output");
+        String::from_utf8(output.stdout).expect("REFERENCE_ORACLE update batch emitted non-UTF-8 output");
     let lines = stdout.lines().collect::<Vec<_>>();
     assert_eq!(
         lines.len(),
         cases.len(),
-        "QJS_ORACLE update batch emitted the wrong number of observations"
+        "REFERENCE_ORACLE update batch emitted the wrong number of observations"
     );
     lines
         .iter()
@@ -235,7 +235,7 @@ for (var __qjo_index = 0; __qjo_index < __qjo_update_cases.length; __qjo_index++
         .map(|(index, line)| {
             line.strip_prefix(&format!("{index}|"))
                 .unwrap_or_else(|| {
-                    panic!("QJS_ORACLE update observation {index} was malformed: {line:?}")
+                    panic!("REFERENCE_ORACLE update observation {index} was malformed: {line:?}")
                 })
                 .to_owned()
         })

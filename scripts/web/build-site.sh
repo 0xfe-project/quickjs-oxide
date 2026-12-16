@@ -6,9 +6,9 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 wasm_bindgen_version="0.2.126"
 wasm_target="wasm32-unknown-unknown"
-wasm_package="quickjs-oxide-web"
-wasm_stem="quickjs_oxide_web"
-build_commit="${QUICKJS_OXIDE_COMMIT:-${GITHUB_SHA:-local}}"
+wasm_package="tachyon-web"
+wasm_stem="tachyon_web"
+build_commit="${TACHYON_COMMIT:-${GITHUB_SHA:-local}}"
 pages_dir="${repo_root}/target/pages"
 cargo_target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 if [[ "${cargo_target_dir}" != /* ]]; then
@@ -50,7 +50,7 @@ if [[ "${actual_wasm_bindgen_version}" != "${wasm_bindgen_version}" ]]; then
 fi
 
 cd "${repo_root}"
-QUICKJS_OXIDE_COMMIT="${build_commit}" \
+TACHYON_COMMIT="${build_commit}" \
   RUSTC="${toolchain_rustc}" \
   RUSTDOC="${toolchain_rustdoc}" \
   rustup run "${toolchain}" cargo build \
@@ -73,7 +73,7 @@ if [[ ! -d "${repo_root}/node_modules/marked" || ! -d "${repo_root}/node_modules
   echo "missing the docs renderer; run: npm ci --ignore-scripts" >&2
   exit 1
 fi
-QUICKJS_OXIDE_COMMIT="${build_commit}" node "${repo_root}/scripts/web/build-site.mjs" "${pages_dir}"
+TACHYON_COMMIT="${build_commit}" node "${repo_root}/scripts/web/build-site.mjs" "${pages_dir}"
 
 test -f "${pages_dir}/index.html"
 test -f "${pages_dir}/docs/index.html"

@@ -5,13 +5,13 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use oxide_core::heap::string::StringRepr;
-use oxide_core::{Intrinsic, NativeCx, RootMark};
+use tachyon_core::heap::string::StringRepr;
+use tachyon_core::{Intrinsic, NativeCx, RootMark};
 
 use super::RuntimeError;
 use super::buffer::{TypedArrayKind, TypedArrayView};
 use super::compile::{ScriptCompileError, compile_script, syntax_location};
-use super::context::{Context, EvalOptions, FunctionBytecodeRef, ModuleBytecodeRef, QjsHelpers};
+use super::context::{Context, EvalOptions, FunctionBytecodeRef, ModuleBytecodeRef, CliHelpers};
 use super::function::{FunctionOptions, HostFunction, Raw, Scope, host_body};
 use super::promise::PromiseCapability;
 use super::property::{
@@ -55,8 +55,8 @@ impl View<'_> {
 
     /// Copies a core value out: primitives as data, objects and symbols as
     /// new handles. `value` must still be live (just returned or rooted).
-    pub(crate) fn lift(&mut self, value: oxide_core::Value) -> JsResult<Value> {
-        use oxide_core::value::Kind;
+    pub(crate) fn lift(&mut self, value: tachyon_core::Value) -> JsResult<Value> {
+        use tachyon_core::value::Kind;
         Ok(match value.kind() {
             Kind::Undefined => Value::Undefined,
             Kind::Null => Value::Null,
@@ -85,21 +85,21 @@ impl View<'_> {
         })
     }
 
-    pub(crate) fn lift_object(&mut self, object: oxide_core::ObjectId) -> ObjectRef {
-        let value = oxide_core::Value::object(object);
+    pub(crate) fn lift_object(&mut self, object: tachyon_core::ObjectId) -> ObjectRef {
+        let value = tachyon_core::Value::object(object);
         ObjectRef {
             slot: slot(self.shared, self.core.hold(value), value),
         }
     }
 
     /// The core value of `value`, rooted until the view drops.
-    pub(crate) fn lower(&mut self, value: &Value) -> JsResult<oxide_core::Value> {
+    pub(crate) fn lower(&mut self, value: &Value) -> JsResult<tachyon_core::Value> {
         let lowered = match value {
-            Value::Undefined => oxide_core::Value::UNDEFINED,
-            Value::Null => oxide_core::Value::NULL,
-            Value::Bool(value) => oxide_core::Value::bool(*value),
-            Value::Int(value) => oxide_core::Value::int32(*value),
-            Value::Float(value) => oxide_core::Value::number(*value),
+            Value::Undefined => tachyon_core::Value::UNDEFINED,
+            Value::Null => tachyon_core::Value::NULL,
+            Value::Bool(value) => tachyon_core::Value::bool(*value),
+            Value::Int(value) => tachyon_core::Value::int32(*value),
+            Value::Float(value) => tachyon_core::Value::number(*value),
             Value::String(text) => {
                 let value = match (text.flat_latin1(), text.flat_utf16()) {
                     (Some(units), _) => {
@@ -130,12 +130,12 @@ impl View<'_> {
         Ok(lowered)
     }
 
-    pub(crate) fn lower_all(&mut self, values: &[Value]) -> JsResult<Vec<oxide_core::Value>> {
+    pub(crate) fn lower_all(&mut self, values: &[Value]) -> JsResult<Vec<tachyon_core::Value>> {
         values.iter().map(|value| self.lower(value)).collect()
     }
 
     /// The value a handle of this runtime holds.
-    pub(crate) fn own(&self, slot: &Slot) -> JsResult<oxide_core::Value> {
+    pub(crate) fn own(&self, slot: &Slot) -> JsResult<tachyon_core::Value> {
         if slot.of(self.shared) {
             Ok(slot.value)
         } else if slot.shared.strong_count() == 0 {
@@ -145,26 +145,26 @@ impl View<'_> {
         }
     }
 
-    pub(crate) fn object(&self, object: &ObjectRef) -> JsResult<oxide_core::ObjectId> {
+    pub(crate) fn object(&self, object: &ObjectRef) -> JsResult<tachyon_core::ObjectId> {
         self.own(&object.slot)?
             .as_object()
             .ok_or(RuntimeError::Invariant("an object reference"))
     }
 
-    fn function(&mut self, callable: &CallableRef) -> JsResult<oxide_core::Value> {
-        Ok(oxide_core::Value::object(
+    fn function(&mut self, callable: &CallableRef) -> JsResult<tachyon_core::Value> {
+        Ok(tachyon_core::Value::object(
             self.object(callable.as_object())?,
         ))
     }
 
-    fn temp(&mut self, value: oxide_core::Value) {
+    fn temp(&mut self, value: tachyon_core::Value) {
         self.core.heap_mut().roots().push(value);
     }
 
     /// The core key of `key`, rooted until the view drops.
-    pub(crate) fn key(&mut self, key: &PropertyKey) -> JsResult<oxide_core::PropertyKey> {
+    pub(crate) fn key(&mut self, key: &PropertyKey) -> JsResult<tachyon_core::PropertyKey> {
         let key = match &key.0 {
-            Key::Index(index) => oxide_core::PropertyKey::index(*index).map_or_else(
+            Key::Index(index) => tachyon_core::PropertyKey::index(*index).map_or_else(
                 || {
                     let units: Vec<u16> = index.to_string().encode_utf16().collect();
                     self.core.key_from_units(&units)
@@ -192,13 +192,13 @@ impl View<'_> {
     }
 
     /// The API key of a core key.
-    pub(crate) fn lift_key(&mut self, key: oxide_core::PropertyKey) -> JsResult<PropertyKey> {
+    pub(crate) fn lift_key(&mut self, key: tachyon_core::PropertyKey) -> JsResult<PropertyKey> {
         Ok(match self.core.key_name(key) {
-            oxide_core::KeyName::Index(index) => PropertyKey(Key::Index(index)),
-            oxide_core::KeyName::String(units) => {
+            tachyon_core::KeyName::Index(index) => PropertyKey(Key::Index(index)),
+            tachyon_core::KeyName::String(units) => {
                 PropertyKey(Key::String(JsString::try_from_utf16(units)?))
             }
-            oxide_core::KeyName::Symbol(symbol) => match self.lift(symbol)? {
+            tachyon_core::KeyName::Symbol(symbol) => match self.lift(symbol)? {
                 Value::Symbol(symbol) => PropertyKey(Key::Symbol(symbol)),
                 _ => return Err(RuntimeError::Invariant("a symbol key")),
             },
@@ -207,7 +207,7 @@ impl View<'_> {
 
     /// The error a throw returns: the thrown value, lifted. An interrupt is
     /// `Interrupted`, and the outermost entry ends its unwinding.
-    pub(crate) fn thrown(&mut self, thrown: oxide_core::Throw) -> RuntimeError {
+    pub(crate) fn thrown(&mut self, thrown: tachyon_core::Throw) -> RuntimeError {
         if self.core.is_interrupted() {
             if self.core.owns_code() {
                 self.core.clear_interrupted();
@@ -227,7 +227,7 @@ impl View<'_> {
     /// Converts a core result, lifting a throw.
     pub(crate) fn complete(
         &mut self,
-        result: Result<oxide_core::Value, oxide_core::Throw>,
+        result: Result<tachyon_core::Value, tachyon_core::Throw>,
     ) -> JsResult<Value> {
         match result {
             Ok(value) => self.lift(value),
@@ -235,7 +235,7 @@ impl View<'_> {
         }
     }
 
-    pub(crate) fn complete_with<T>(&mut self, result: Result<T, oxide_core::Throw>) -> JsResult<T> {
+    pub(crate) fn complete_with<T>(&mut self, result: Result<T, tachyon_core::Throw>) -> JsResult<T> {
         result.map_err(|thrown| self.thrown(thrown))
     }
 
@@ -245,17 +245,17 @@ impl View<'_> {
     fn lower_descriptor(
         &mut self,
         descriptor: &OrdinaryPropertyDescriptor,
-    ) -> JsResult<oxide_core::PropertyDescriptor> {
+    ) -> JsResult<tachyon_core::PropertyDescriptor> {
         let accessor = |view: &mut Self, field: &DescriptorField<AccessorValue>| match field {
             DescriptorField::Absent => Ok(None),
             DescriptorField::Present(AccessorValue::Undefined) => {
-                Ok(Some(oxide_core::Value::UNDEFINED))
+                Ok(Some(tachyon_core::Value::UNDEFINED))
             }
             DescriptorField::Present(AccessorValue::Callable(function)) => {
                 view.own(&function.0.slot).map(Some)
             }
         };
-        Ok(oxide_core::PropertyDescriptor {
+        Ok(tachyon_core::PropertyDescriptor {
             value: match &descriptor.value {
                 DescriptorField::Absent => None,
                 DescriptorField::Present(value) => Some(self.lower(value)?),
@@ -270,10 +270,10 @@ impl View<'_> {
 
     fn lift_descriptor(
         &mut self,
-        descriptor: oxide_core::PropertyDescriptor,
+        descriptor: tachyon_core::PropertyDescriptor,
     ) -> JsResult<CompleteOrdinaryPropertyDescriptor> {
         if descriptor.is_accessor() {
-            let callable = |view: &mut Self, value: Option<oxide_core::Value>| {
+            let callable = |view: &mut Self, value: Option<tachyon_core::Value>| {
                 Ok::<_, RuntimeError>(match value {
                     Some(value) if !value.is_undefined() => match view.lift(value)? {
                         Value::Object(object) => Some(CallableRef(object)),
@@ -289,7 +289,7 @@ impl View<'_> {
                 configurable: descriptor.configurable.unwrap_or(false),
             })
         } else {
-            let value = descriptor.value.unwrap_or(oxide_core::Value::UNDEFINED);
+            let value = descriptor.value.unwrap_or(tachyon_core::Value::UNDEFINED);
             Ok(CompleteOrdinaryPropertyDescriptor::Data {
                 value: self.lift(value)?,
                 writable: descriptor.writable.unwrap_or(false),
@@ -436,11 +436,11 @@ impl View<'_> {
     ) -> RuntimeError {
         use crate::engine::api::error::ErrorKind;
         let kind = match error.kind() {
-            ErrorKind::Syntax => oxide_core::ErrorKind::Syntax,
-            ErrorKind::Type => oxide_core::ErrorKind::Type,
-            ErrorKind::Reference => oxide_core::ErrorKind::Reference,
-            ErrorKind::Range => oxide_core::ErrorKind::Range,
-            ErrorKind::JsInternal => oxide_core::ErrorKind::Internal,
+            ErrorKind::Syntax => tachyon_core::ErrorKind::Syntax,
+            ErrorKind::Type => tachyon_core::ErrorKind::Type,
+            ErrorKind::Reference => tachyon_core::ErrorKind::Reference,
+            ErrorKind::Range => tachyon_core::ErrorKind::Range,
+            ErrorKind::JsInternal => tachyon_core::ErrorKind::Internal,
             ErrorKind::Unsupported => {
                 return RuntimeError::Unsupported("constructs of this source");
             }
@@ -454,7 +454,7 @@ impl View<'_> {
             None => self.core.new_error(kind, error.message()),
         };
         match created {
-            Ok(thrown) => self.thrown(oxide_core::Throw(thrown)),
+            Ok(thrown) => self.thrown(tachyon_core::Throw(thrown)),
             Err(error) => error.into(),
         }
     }
@@ -516,7 +516,7 @@ impl View<'_> {
         };
         match compiled {
             Ok((
-                oxide_core::vm::module::ModuleSource::Compiled {
+                tachyon_core::vm::module::ModuleSource::Compiled {
                     function, tables, ..
                 },
                 _,
@@ -541,7 +541,7 @@ impl View<'_> {
             }
             Err(super::compile::ModuleCompileError::Core(failure)) => {
                 let thrown = self.core.new_error(failure.kind, &failure.message)?;
-                Err(self.thrown(oxide_core::Throw(thrown)))
+                Err(self.thrown(tachyon_core::Throw(thrown)))
             }
         }
     }
@@ -587,8 +587,8 @@ impl View<'_> {
         if !self.core.is_constructor(function) {
             let error = self
                 .core
-                .new_error(oxide_core::ErrorKind::Type, "not a constructor")?;
-            return Err(self.thrown(oxide_core::Throw(error)));
+                .new_error(tachyon_core::ErrorKind::Type, "not a constructor")?;
+            return Err(self.thrown(tachyon_core::Throw(error)));
         }
         let result = self.core.construct(function, &args, target);
         self.complete(result)
@@ -806,7 +806,7 @@ impl View<'_> {
         Ok(self.core.print_value(value))
     }
 
-    pub(crate) fn qjs_print_value_bytes(&mut self, value: &Value) -> JsResult<Vec<u8>> {
+    pub(crate) fn tachyon_print_value_bytes(&mut self, value: &Value) -> JsResult<Vec<u8>> {
         let value = self.lower(value)?;
         Ok(self.core.print_value_bytes(value))
     }
@@ -848,7 +848,7 @@ impl View<'_> {
         &mut self,
         promise: &ObjectRef,
     ) -> JsResult<Option<PromiseSnapshot>> {
-        let value = oxide_core::Value::object(self.object(promise)?);
+        let value = tachyon_core::Value::object(self.object(promise)?);
         let Some((state, result)) = self.core.promise_state(value) else {
             return Ok(None);
         };
@@ -1106,9 +1106,9 @@ impl View<'_> {
 
     // ---- hosts ----
 
-    pub(crate) fn install_qjs_helpers(&mut self, helpers: &QjsHelpers) -> JsResult<()> {
+    pub(crate) fn install_tachyon_helpers(&mut self, helpers: &CliHelpers) -> JsResult<()> {
         self.core
-            .install_qjs_helpers(helpers.script_args.as_deref())?;
+            .install_tachyon_helpers(helpers.script_args.as_deref())?;
         if helpers.std {
             self.core.install_std()?;
         }
@@ -1192,16 +1192,16 @@ fn typed_array_constructor(kind: TypedArrayKind) -> Intrinsic {
     }
 }
 
-pub(crate) fn native_kind(kind: NativeErrorKind) -> oxide_core::ErrorKind {
+pub(crate) fn native_kind(kind: NativeErrorKind) -> tachyon_core::ErrorKind {
     match kind {
-        NativeErrorKind::Eval => oxide_core::ErrorKind::Eval,
-        NativeErrorKind::Range => oxide_core::ErrorKind::Range,
-        NativeErrorKind::Reference => oxide_core::ErrorKind::Reference,
-        NativeErrorKind::Syntax => oxide_core::ErrorKind::Syntax,
-        NativeErrorKind::Type => oxide_core::ErrorKind::Type,
-        NativeErrorKind::Uri => oxide_core::ErrorKind::Uri,
-        NativeErrorKind::Internal => oxide_core::ErrorKind::Internal,
-        NativeErrorKind::Aggregate => oxide_core::ErrorKind::Aggregate,
+        NativeErrorKind::Eval => tachyon_core::ErrorKind::Eval,
+        NativeErrorKind::Range => tachyon_core::ErrorKind::Range,
+        NativeErrorKind::Reference => tachyon_core::ErrorKind::Reference,
+        NativeErrorKind::Syntax => tachyon_core::ErrorKind::Syntax,
+        NativeErrorKind::Type => tachyon_core::ErrorKind::Type,
+        NativeErrorKind::Uri => tachyon_core::ErrorKind::Uri,
+        NativeErrorKind::Internal => tachyon_core::ErrorKind::Internal,
+        NativeErrorKind::Aggregate => tachyon_core::ErrorKind::Aggregate,
     }
 }
 
@@ -1424,7 +1424,7 @@ js_ops! {
     fn compile_module_bytes_with_options(&mut self, source: &[u8], options: &CompileOptions) -> JsResult<ModuleBytecodeRef>;
     fn compile_module_bytes_with_filename(&mut self, source: &[u8], filename: &str) -> JsResult<ModuleBytecodeRef>;
     /// Compiles `source` as the module `filename`, whose `import.meta`
-    /// starts with `import_meta` (qjs's `url` and `main`). A syntax error is
+    /// starts with `import_meta` (tachyon's `url` and `main`). A syntax error is
     /// thrown.
     fn compile_module_bytes_with_import_meta(&mut self, source: &[u8], filename: &str, import_meta: Vec<(String, Value)>) -> JsResult<ModuleBytecodeRef>;
     /// Links and evaluates a compiled module and what it imports; the
@@ -1479,7 +1479,7 @@ js_ops! {
     /// `print_value` as the bytes QuickJS writes: a lone surrogate of a raw
     /// name, message or stack as its own three bytes (WTF-8) instead of
     /// U+FFFD.
-    fn qjs_print_value_bytes(&mut self, value: &Value) -> JsResult<Vec<u8>>;
+    fn tachyon_print_value_bytes(&mut self, value: &Value) -> JsResult<Vec<u8>>;
 
     // ---- symbols ----
 
@@ -1544,9 +1544,9 @@ js_ops! {
 
     // ---- hosts ----
 
-    /// qjs's `print` and `console.log`, `scriptArgs`, and under `std` its
+    /// tachyon's `print` and `console.log`, `scriptArgs`, and under `std` its
     /// `load` and `read`.
-    fn install_qjs_helpers(&mut self, helpers: &QjsHelpers) -> JsResult<()>;
+    fn install_tachyon_helpers(&mut self, helpers: &CliHelpers) -> JsResult<()>;
 
     // ---- host functions and host objects ----
 

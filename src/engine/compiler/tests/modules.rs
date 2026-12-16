@@ -83,7 +83,7 @@ fn module_export_duplicate_and_missing_binding_are_early_errors() {
 }
 
 #[test]
-fn module_normal_bindings_follow_quickjs_lexical_scope_overlap() {
+fn module_normal_bindings_follow_reference_lexical_scope_overlap() {
     for source in [
         "var value; { let value; }",
         "for (var value; false;) {} for (let value; false;) {}",
@@ -158,7 +158,7 @@ fn module_inner_lexical_shadow_keeps_the_exported_module_cell() {
 }
 
 #[test]
-fn module_string_export_names_reject_unpaired_surrogates_like_quickjs() {
+fn module_string_export_names_reject_unpaired_surrogates_like_reference() {
     for source in [
         r#"const value = 42; export { value as "\ud800" };"#,
         r#"import { "\udfff" as value } from "dependency.js"; void value;"#,
@@ -175,7 +175,7 @@ fn module_string_export_names_reject_unpaired_surrogates_like_quickjs() {
 }
 
 #[test]
-fn module_function_redeclarations_follow_quickjs_source_order() {
+fn module_function_redeclarations_follow_reference_source_order() {
     // QuickJS 2026-06-04 retains the function initializer when a later `var`
     // reuses its module cell.
     let allowed = compile_unlinked_module_with_filename(
@@ -267,7 +267,7 @@ fn module_function_redeclarations_follow_quickjs_source_order() {
 }
 
 #[test]
-fn module_function_redeclaration_diagnostics_match_quickjs_header_position() {
+fn module_function_redeclaration_diagnostics_match_reference_header_position() {
     for (source, expected_column) in [
         ("var value; function value(){}", 26),
         ("var value; function* value(){}", 27),
@@ -366,7 +366,7 @@ fn module_import_attributes_preserve_authored_state_order_and_decoded_strings() 
 }
 
 #[test]
-fn module_import_attribute_early_errors_match_pinned_quickjs() {
+fn module_import_attribute_early_errors_match_pinned_reference() {
     for source in [
         r#"import "x" with { type: "json", "typ\u0065": "" };"#,
         r#"import value from "x" with { type: "json", 'typ\u0065': "" };"#,
@@ -828,7 +828,7 @@ fn module_new_export_forms_share_the_duplicate_export_table() {
 }
 
 #[test]
-fn module_default_function_declarations_keep_quickjs_link_hoists_and_name_inference() {
+fn module_default_function_declarations_keep_reference_link_hoists_and_name_inference() {
     for (source, expected_kind, expected_name) in [
         (
             "export default function () {}",
@@ -1111,7 +1111,7 @@ fn module_import_attributes_and_invalid_clauses_preserve_binding_errors() {
 }
 
 #[test]
-fn module_import_eval_and_arguments_follow_quickjs_binding_diagnostics() {
+fn module_import_eval_and_arguments_follow_reference_binding_diagnostics() {
     for (source, expected_column) in [
         ("import { eval } from './dependency.js';", 15),
         ("import { arguments } from './dependency.js';", 20),
@@ -1291,7 +1291,7 @@ fn module_function_collision_hoists_follow_declaration_not_import_order() {
 }
 
 #[test]
-fn module_parse_negative_diagnostics_precede_unsupported_frontiers_like_quickjs() {
+fn module_parse_negative_diagnostics_precede_unsupported_frontiers_like_reference() {
     for (source, message, column) in [
         (
             "export default var x = null; export default var x = null;",

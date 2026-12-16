@@ -1,8 +1,8 @@
 use crate::oracle_cases::ExpectedMatchCase as MatchCase;
 use crate::runtime_completion_oracle::compile;
 use crate::runtime_observation::from_char_code_source as js_utf16;
-use oxide_regexp::{CompileErrorKind, execute};
-use quickjs_oxide::engine::api::core::JsString;
+use tachyon_regexp::{CompileErrorKind, execute};
+use tachyon::engine::api::core::JsString;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 
@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 fn regexp_v_character_classes_match_expected_semantics() {
     for case in match_cases() {
         assert_eq!(
-            observe_oxide(&case),
+            observe_tachyon(&case),
             case.expected,
             "unexpected Unicode Sets result for {}",
             case.label,
@@ -22,24 +22,24 @@ fn regexp_v_character_classes_match_expected_semantics() {
 }
 
 #[test]
-fn regexp_v_character_classes_match_pinned_quickjs() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP RegExp v CharacterClassEscape differential: set QJS_ORACLE");
+fn regexp_v_character_classes_match_pinned_reference() {
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP RegExp v CharacterClassEscape differential: set REFERENCE_ORACLE");
         return;
     };
 
     let cases = match_cases();
-    let oracle_observations = observe_quickjs(&oracle, &cases);
+    let oracle_observations = observe_reference(&oracle, &cases);
     for (case, oracle_observation) in cases.iter().zip(oracle_observations) {
-        let oxide_observation = observe_oxide(case);
+        let tachyon_observation = observe_tachyon(case);
         assert_eq!(
             oracle_observation, case.expected,
             "pinned QuickJS vector changed for {}",
             case.label,
         );
         assert_eq!(
-            oxide_observation, oracle_observation,
-            "quickjs-oxide differs from pinned QuickJS for {}",
+            tachyon_observation, oracle_observation,
+            "tachyon differs from pinned QuickJS for {}",
             case.label,
         );
     }
@@ -289,20 +289,20 @@ fn units(
 fn compile_ascii(
     pattern: &str,
     flags: &str,
-) -> Result<oxide_regexp::CompiledRegExp, oxide_regexp::CompileError> {
+) -> Result<tachyon_regexp::CompiledRegExp, tachyon_regexp::CompileError> {
     compile(
         &JsString::try_from_utf8(pattern).unwrap(),
         &JsString::try_from_utf8(flags).unwrap(),
     )
 }
 
-fn observe_oxide(case: &MatchCase) -> String {
+fn observe_tachyon(case: &MatchCase) -> String {
     let pattern = JsString::try_from_utf16(case.pattern.iter().copied()).unwrap();
     let flags = JsString::try_from_utf8(case.flags).unwrap();
     let compiled = compile(&pattern, &flags)
         .unwrap_or_else(|error| panic!("compile failed for {}: {error}", case.label));
     match execute(
-        &oxide_regexp::ScratchCache::new(),
+        &tachyon_regexp::ScratchCache::new(),
         &compiled,
         &case.input,
         0,
@@ -317,7 +317,7 @@ fn observe_oxide(case: &MatchCase) -> String {
     }
 }
 
-fn observe_quickjs(oracle: &OsStr, cases: &[MatchCase]) -> Vec<String> {
+fn observe_reference(oracle: &OsStr, cases: &[MatchCase]) -> Vec<String> {
     let mut source = String::new();
     for (index, case) in cases.iter().enumerate() {
         writeln!(
@@ -332,7 +332,7 @@ fn observe_quickjs(oracle: &OsStr, cases: &[MatchCase]) -> Vec<String> {
         .unwrap();
     }
 
-    super::quickjs_indexed_oracle::eval_indexed_plain_lines(
+    super::reference_indexed_oracle::eval_indexed_plain_lines(
         oracle,
         &source,
         cases.len(),

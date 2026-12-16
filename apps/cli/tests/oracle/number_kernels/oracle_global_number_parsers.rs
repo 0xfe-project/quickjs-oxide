@@ -1,5 +1,5 @@
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{EvalOptions, RuntimeError, Value};
+use tachyon::engine::api::core::{EvalOptions, RuntimeError, Value};
 use std::ffi::OsStr;
 use std::process::Command;
 
@@ -31,8 +31,8 @@ const EXPRESSIONS: &[&str] = &[
 ];
 
 #[test]
-fn global_number_parsers_match_pinned_quickjs_through_source_execution() {
-    let oracle = require_qjs_oracle!("global numeric parser differential");
+fn global_number_parsers_match_pinned_reference_through_source_execution() {
+    let oracle = require_reference_oracle!("global numeric parser differential");
 
     let expression = format!("'' + {}", EXPRESSIONS.join(" + '|' + "));
     let (_runtime, context) = host_runtime_context();
@@ -66,7 +66,7 @@ fn oracle_observation(oracle: &OsStr, expression: &str) -> String {
 
 #[test]
 fn parser_function_names_are_stable_in_native_error_stacks() {
-    let oracle = require_qjs_oracle!("numeric parser stack differential");
+    let oracle = require_reference_oracle!("numeric parser stack differential");
     let source = "parseInt('10', 1n)";
     let (runtime, context) = host_runtime_context();
     let Err(RuntimeError::Exception(Value::Object(error))) =

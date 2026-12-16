@@ -3,7 +3,7 @@
 use super::value::ObjectRef;
 
 /// A typed array's element type.
-pub use oxide_core::heap::buffer::ElementKind as TypedArrayKind;
+pub use tachyon_core::heap::buffer::ElementKind as TypedArrayKind;
 
 /// A typed array's window on its buffer ([`Js::typed_array_view`](super::Js::typed_array_view)).
 #[derive(Clone, Debug, PartialEq)]

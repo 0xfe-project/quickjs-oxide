@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
-const DOMAIN = Buffer.from("quickjs-oxide-test262-engine-semantics-v1\0", "utf8");
+const DOMAIN = Buffer.from("tachyon-test262-engine-semantics-v1\0", "utf8");
 
 function die(message) {
   process.stderr.write(`test262-engine-fingerprint: ${message}\n`);

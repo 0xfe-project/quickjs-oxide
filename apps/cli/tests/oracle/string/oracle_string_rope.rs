@@ -1,6 +1,6 @@
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::property_callable;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     DescriptorField, JsString, ObjectRef, OrdinaryPropertyDescriptor, Runtime, Value,
 };
 

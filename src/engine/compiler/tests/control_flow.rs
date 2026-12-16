@@ -11,7 +11,7 @@ fn script_completion_obeys_semicolons_and_asi() {
 }
 
 #[test]
-fn block_and_if_statements_use_the_quickjs_eval_completion_slot() {
+fn block_and_if_statements_use_the_reference_eval_completion_slot() {
     assert_eq!(evaluate(""), Value::Undefined);
     assert_eq!(evaluate("1; {}"), Value::Int(1));
     assert_eq!(evaluate("1; {;;}"), Value::Int(1));
@@ -104,7 +104,7 @@ fn block_and_if_statements_use_the_quickjs_eval_completion_slot() {
 }
 
 #[test]
-fn while_and_do_while_use_per_function_quickjs_loop_controls() {
+fn while_and_do_while_use_per_function_reference_loop_controls() {
     assert_eq!(evaluate("1; while (false) 2"), Value::Undefined);
     assert_eq!(evaluate("while (true) { 3; break; }"), Value::Int(3));
     assert_eq!(evaluate("do 4; while (false)"), Value::Int(4));
@@ -154,7 +154,7 @@ fn while_and_do_while_use_per_function_quickjs_loop_controls() {
 }
 
 #[test]
-fn classic_for_uses_quickjs_test_update_and_loop_targets() {
+fn classic_for_uses_reference_test_update_and_loop_targets() {
     assert_eq!(evaluate("1; for(;false;) 2"), Value::Undefined);
     assert_eq!(evaluate("for(;;){ 3; break; }"), Value::Int(3));
     assert_eq!(
@@ -260,7 +260,7 @@ fn classic_for_uses_quickjs_test_update_and_loop_targets() {
 }
 
 #[test]
-fn classic_for_lexicals_close_captured_cells_at_quickjs_boundaries() {
+fn classic_for_lexicals_close_captured_cells_at_reference_boundaries() {
     let script = compile_unlinked_script(
         "(function(){var read;for(let value=0;value<1;value++){read=function(){return value}}return read;})",
     )
@@ -429,7 +429,7 @@ fn classic_for_lexicals_match_tdz_const_shadow_and_conflict_rules() {
 }
 
 #[test]
-fn labels_use_per_function_quickjs_break_control_search() {
+fn labels_use_per_function_reference_break_control_search() {
     assert_eq!(evaluate("plain: 6;"), Value::Int(6));
     assert_eq!(evaluate("7; empty: ;"), Value::Int(7));
     assert_eq!(evaluate("outer: { 2; break outer; 3; }"), Value::Int(2));
@@ -472,7 +472,7 @@ fn labels_use_per_function_quickjs_break_control_search() {
 }
 
 #[test]
-fn switch_uses_quickjs_case_fallthrough_and_abrupt_cleanup() {
+fn switch_uses_reference_case_fallthrough_and_abrupt_cleanup() {
     assert_eq!(evaluate("1; switch(0){}"), Value::Undefined);
     assert_eq!(
         evaluate("switch(2){case 1: 1; case 2: 2; case 3: 3;}"),

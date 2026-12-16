@@ -31,7 +31,7 @@ pub struct NativeBuildConfig {
 }
 
 impl NativeBuildConfig {
-    /// Builds default configuration pointing at a quickjs-oxide workspace root.
+    /// Builds default configuration pointing at a tachyon workspace root.
     #[must_use]
     pub fn for_workspace(workspace_root: &Path, release: bool) -> Self {
         let cc = if Path::new("/usr/bin/clang").exists() {

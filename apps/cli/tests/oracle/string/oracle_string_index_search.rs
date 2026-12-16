@@ -5,7 +5,7 @@ use crate::object_graph_observation::{
     eval_source_callable as eval_callable, intrinsic_prototype,
 };
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     Context, JsString, ObjectRef, Runtime, RuntimeError, Value,
 };
 

@@ -70,13 +70,13 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             log = root / "build.log"
-            log.write_text('"cc" "input.o" "-o" "/tmp/qjs-hash"\n')
+            log.write_text('"cc" "input.o" "-o" "/tmp/tachyon-hash"\n')
             with mock.patch.object(relink.subprocess, "run"), \
                     mock.patch.object(relink, "text_info", side_effect=[(0x1000, 10, "default"),
                                                                        (0x1000, 10, "same"),
                                                                        (0x1010, 10, "changed")]):
                 with self.assertRaisesRegex(ValueError, "text differs"):
-                    relink.placements(log, root / "qjs", [0, 16], binary="qjs",
+                    relink.placements(log, root / "tachyon", [0, 16], binary="tachyon",
                                       require_identical=True)
 
 

@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use oxide_core::Runtime;
-use oxide_core::bytecode::Opcode;
-use oxide_core::heap::gc::HeapLimits;
+use tachyon_core::Runtime;
+use tachyon_core::bytecode::Opcode;
+use tachyon_core::heap::gc::HeapLimits;
 
 use super::lower_script;
 use crate::engine::compiler::compile_unlinked_script;
@@ -27,11 +27,11 @@ fn run_with(source: &str, setup: impl FnOnce(&mut Runtime)) -> (String, u64) {
     runtime.install_print().unwrap();
     runtime.capture_output();
     let lowered = lower_script(&mut runtime, &script).unwrap_or_else(|error| panic!("{error}"));
-    let handle = runtime.hold(oxide_core::Value::object(lowered.function));
+    let handle = runtime.hold(tachyon_core::Value::object(lowered.function));
     let mut result = runtime.run_script(lowered.function);
     runtime.release(handle);
     if result.is_ok() {
-        result = runtime.run_jobs().map(|()| oxide_core::Value::UNDEFINED);
+        result = runtime.run_jobs().map(|()| tachyon_core::Value::UNDEFINED);
     }
     let mut output = runtime.take_output();
     if let Err(thrown) = result {
@@ -337,8 +337,8 @@ struct Census {
 /// Lowers every function of `script` on its own (children stand in as a
 /// placeholder unit).
 fn census(script: &crate::engine::code::function::UnlinkedFunction) -> Census {
-    use oxide_core::bytecode::CodeBuilder;
-    use oxide_core::bytecode::builder::UnitLayout;
+    use tachyon_core::bytecode::CodeBuilder;
+    use tachyon_core::bytecode::builder::UnitLayout;
 
     use super::{LowerError, lower_function};
     use crate::engine::code::function::UnlinkedFunction;

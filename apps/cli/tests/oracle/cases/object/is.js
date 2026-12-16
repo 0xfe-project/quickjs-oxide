@@ -22,11 +22,11 @@
 // case: strings BigInts and Symbols use primitive value or identity semantics
 (function(){
             var prefix="ox",shared=Symbol("shared"),other=Symbol("shared");
-            var registeredA=Symbol.for("quickjs-oxide-object-is");
-            var registeredB=Symbol.for("quickjs-oxide-object-is");
+            var registeredA=Symbol.for("tachyon-object-is");
+            var registeredB=Symbol.for("tachyon-object-is");
             var large=900719925474099312345678901234567890n;
             return [
-                Object.is("oxide",prefix+"ide"),Object.is("oxide","Oxide"),
+                Object.is("tachyon",prefix+"ide"),Object.is("tachyon","Tachyon"),
                 Object.is("",""+""),Object.is(0n,-0n),Object.is(7n,3n+4n),
                 Object.is(large,900719925474099312345678901234567890n),
                 Object.is(large,large+1n),Object.is(shared,shared),Object.is(shared,other),

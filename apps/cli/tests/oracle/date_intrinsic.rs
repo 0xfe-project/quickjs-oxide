@@ -1,10 +1,10 @@
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::property_callable_with_read_context as property_callable;
 use crate::runtime_oracle::eval_object;
-use quickjs_oxide::engine::api::core::{CallableRef, Context, Runtime, Value};
+use tachyon::engine::api::core::{CallableRef, Context, Runtime, Value};
 
 // Differential lock for the complete observable Date slice in pinned QuickJS
-// 2026-06-04. Every JavaScript vector stays inside quickjs-oxide's currently
+// 2026-06-04. Every JavaScript vector stays inside tachyon's currently
 // implemented grammar; in particular it avoids classes, arrow functions,
 // destructuring, regular expressions, and async/module syntax.
 

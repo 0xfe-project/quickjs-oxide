@@ -1,10 +1,10 @@
-use crate::quickjs_argv_completion_oracle;
+use crate::reference_argv_completion_oracle;
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::primitive_value_text;
 use crate::runtime_oracle::value_type;
-use quickjs_argv_completion_oracle::observe_completion_argv_trim_end as observe_oracle;
+use reference_argv_completion_oracle::observe_completion_argv_trim_end as observe_oracle;
 
-use quickjs_oxide::engine::api::core::{Context, Runtime};
+use tachyon::engine::api::core::{Context, Runtime};
 
 // This target pins QuickJS 2026-06-04 `js_array_unscopables_funcs` and the
 // Symbol.unscopables-specific null-prototype `JS_DEF_OBJECT` autoinit path.
@@ -71,8 +71,8 @@ const VALUE_CASES: &[(&str, &str)] = &[
 ];
 
 #[test]
-fn array_unscopables_values_identity_and_mutation_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("Array unscopables values");
+fn array_unscopables_values_identity_and_mutation_match_pinned_reference() {
+    let oracle = require_reference_oracle!("Array unscopables values");
     for &(description, source) in VALUE_CASES {
         let (runtime, mut context) = host_runtime_context();
         assert_eq!(

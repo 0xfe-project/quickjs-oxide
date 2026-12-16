@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Archives one release build of `qjs` under the name that
+# Archives one release build of `tachyon` under the name that
 # apps/cli/Cargo.toml's cargo-binstall metadata resolves.
 [[ $# -eq 3 ]] || {
   echo 'usage: package-cli.sh <version> <target-triple> <out-dir>' >&2
@@ -19,10 +19,10 @@ fi
 
 exe_suffix=""
 [[ "${target}" != *-windows-* ]] || exe_suffix=".exe"
-binary="${cargo_target_dir}/${target}/release/qjs${exe_suffix}"
+binary="${cargo_target_dir}/${target}/release/tachyon${exe_suffix}"
 [[ -f "${binary}" ]] || { echo "missing release binary: ${binary}" >&2; exit 1; }
 
-stem="qjs-v${version}-${target}"
+stem="tachyon-v${version}-${target}"
 mkdir -p "${out_dir}"
 out_dir="$(cd "${out_dir}" && pwd)"
 staging="$(mktemp -d)"

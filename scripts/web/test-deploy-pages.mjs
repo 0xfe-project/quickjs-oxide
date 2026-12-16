@@ -50,12 +50,12 @@ async function startMockPages({ deploymentId = "77", statuses }) {
     }
     if (
       request.method === "POST" &&
-      url.pathname === "/repos/pocket-nexus/quickjs-oxide/pages/deployments"
+      url.pathname === "/repos/0xfe-project/quickjs-oxide/pages/deployments"
     ) {
       json(response, 200, {
-        page_url: "https://pocket-nexus.github.io/quickjs-oxide/",
+        page_url: "https://pocket-nexus.github.io/tachyon/",
         status_url:
-          `${baseUrl}/repos/pocket-nexus/quickjs-oxide/pages/deployments/` +
+          `${baseUrl}/repos/0xfe-project/quickjs-oxide/pages/deployments/` +
           `${deploymentId}/status`,
       });
       return;
@@ -63,7 +63,7 @@ async function startMockPages({ deploymentId = "77", statuses }) {
     if (
       request.method === "GET" &&
       url.pathname ===
-        `/repos/pocket-nexus/quickjs-oxide/pages/deployments/${deploymentId}`
+        `/repos/0xfe-project/quickjs-oxide/pages/deployments/${deploymentId}`
     ) {
       const status = statuses[Math.min(statusIndex, statuses.length - 1)];
       statusIndex += 1;
@@ -99,13 +99,13 @@ function scenarioEnvironment(baseUrl) {
     ACTIONS_ID_TOKEN_REQUEST_TOKEN: OIDC_REQUEST_TOKEN,
     ACTIONS_ID_TOKEN_REQUEST_URL: `${baseUrl}/oidc?api-version=2.0`,
     GITHUB_API_URL: baseUrl,
-    GITHUB_REPOSITORY: "pocket-nexus/quickjs-oxide",
+    GITHUB_REPOSITORY: "0xfe-project/quickjs-oxide",
     GITHUB_SHA: BUILD_SHA,
     GITHUB_TOKEN,
-    QUICKJS_OXIDE_PAGES_ARTIFACT_ID: String(ARTIFACT_ID),
-    QUICKJS_OXIDE_PAGES_POLL_INTERVAL_MS: "5",
-    QUICKJS_OXIDE_PAGES_POLL_TIMEOUT_MS: "20",
-    QUICKJS_OXIDE_PAGES_REQUEST_TIMEOUT_MS: "1000",
+    TACHYON_PAGES_ARTIFACT_ID: String(ARTIFACT_ID),
+    TACHYON_PAGES_POLL_INTERVAL_MS: "5",
+    TACHYON_PAGES_POLL_TIMEOUT_MS: "20",
+    TACHYON_PAGES_REQUEST_TIMEOUT_MS: "1000",
   };
 }
 
@@ -158,7 +158,7 @@ function assertCreateContract(requests) {
   assert.equal(requests[1].method, "POST");
   assert.equal(
     requests[1].pathname,
-    "/repos/pocket-nexus/quickjs-oxide/pages/deployments",
+    "/repos/0xfe-project/quickjs-oxide/pages/deployments",
   );
   assert.equal(requests[1].authorization, `token ${GITHUB_TOKEN}`);
   assert.deepEqual(JSON.parse(requests[1].body), {
@@ -171,7 +171,7 @@ function assertCreateContract(requests) {
     assert.equal(request.authorization, `token ${GITHUB_TOKEN}`);
     assert.match(
       request.pathname,
-      /^\/repos\/pocket-nexus\/quickjs-oxide\/pages\/deployments\/[0-9A-Za-z._-]+$/u,
+      /^\/repos\/pocket-nexus\/tachyon\/pages\/deployments\/[0-9A-Za-z._-]+$/u,
     );
   }
 }
@@ -273,7 +273,7 @@ for (const status of [400, 401, 403]) {
   const mock = await startMockPages({ statuses: ["succeed"] });
   try {
     const environment = scenarioEnvironment(mock.baseUrl);
-    environment.QUICKJS_OXIDE_PAGES_ARTIFACT_ID = "not-an-artifact";
+    environment.TACHYON_PAGES_ARTIFACT_ID = "not-an-artifact";
     await assert.rejects(
       deployPages({ environment }),
       /PAGES_ARTIFACT_ID must be a positive safe integer/,

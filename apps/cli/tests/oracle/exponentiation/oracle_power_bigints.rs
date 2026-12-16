@@ -1,5 +1,5 @@
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::Value;
+use tachyon::engine::api::core::Value;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -13,8 +13,8 @@ struct PowerCase {
 }
 
 #[test]
-fn bigint_power_matrix_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("BigInt power oracle differential");
+fn bigint_power_matrix_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("BigInt power oracle differential");
 
     let cases = power_cases();
     assert_eq!(
@@ -175,21 +175,21 @@ for (var __qjo_index = 0; __qjo_index < __qjo_power_cases.length; __qjo_index++)
         .arg("-e")
         .arg(script)
         .output()
-        .unwrap_or_else(|error| panic!("could not execute QJS_ORACLE BigInt power batch: {error}"));
+        .unwrap_or_else(|error| panic!("could not execute REFERENCE_ORACLE BigInt power batch: {error}"));
     assert!(
         output.status.success(),
-        "QJS_ORACLE BigInt power batch failed with {}:\n{}",
+        "REFERENCE_ORACLE BigInt power batch failed with {}:\n{}",
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
 
     let stdout = String::from_utf8(output.stdout)
-        .expect("QJS_ORACLE BigInt power batch emitted non-UTF-8 output");
+        .expect("REFERENCE_ORACLE BigInt power batch emitted non-UTF-8 output");
     let lines = stdout.lines().collect::<Vec<_>>();
     assert_eq!(
         lines.len(),
         cases.len(),
-        "QJS_ORACLE BigInt power batch emitted the wrong number of observations"
+        "REFERENCE_ORACLE BigInt power batch emitted the wrong number of observations"
     );
     lines
         .iter()
@@ -197,7 +197,7 @@ for (var __qjo_index = 0; __qjo_index < __qjo_power_cases.length; __qjo_index++)
         .map(|(index, line)| {
             line.strip_prefix(&format!("{index}|"))
                 .unwrap_or_else(|| {
-                    panic!("QJS_ORACLE BigInt power observation {index} was malformed: {line:?}")
+                    panic!("REFERENCE_ORACLE BigInt power observation {index} was malformed: {line:?}")
                 })
                 .to_owned()
         })

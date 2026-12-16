@@ -2,7 +2,7 @@ use crate::object_graph_observation::{eval_object, global_callable, intrinsic_pr
 use crate::runtime_observation::host_runtime;
 
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::Value;
+use tachyon::engine::api::core::Value;
 
 // Pins QuickJS 2026-06-04 `js_object_seal` and `js_object_isSealed` for
 // Object.seal/freeze/isSealed/isFrozen. Proxy trap invariants and non-empty

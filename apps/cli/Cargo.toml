@@ -1,50 +1,50 @@
 [package]
-name = "quickjs-oxide-cli"
+name = "tachyon-cli"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "The qjs command-line interpreter for the quickjs-oxide JavaScript engine"
+description = "The tachyon command-line interpreter for the tachyon JavaScript engine"
 homepage.workspace = true
 # The project README, which Cargo copies in as this package's README.md.
 readme = "../../README.md"
-include = ["/src", "/build.rs", "/qjs.order", "/qjs-layout.ld", "/LICENSE", "/NOTICE", "/LICENSES"]
-keywords = ["javascript", "quickjs", "interpreter", "runtime", "cli"]
+include = ["/src", "/build.rs", "/tachyon.order", "/tachyon-layout.ld", "/LICENSE", "/NOTICE", "/LICENSES"]
+keywords = ["javascript", "tachyon", "interpreter", "runtime", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 
 [lints]
 workspace = true
 
 [dependencies]
-quickjs-oxide-host = { workspace = true }
-quickjs-oxide = { workspace = true }
+tachyon-host = { workspace = true }
+tachyon = { workspace = true }
 
 [[bin]]
-name = "qjs"
+name = "tachyon"
 path = "src/main.rs"
 
 [features]
 default = []
-test262-host = ["quickjs-oxide/test262-host"]
-# `qjs --gc-stress=N`: the stress collector.
-gc-stress = ["quickjs-oxide/gc-stress"]
-# `qjs --ic-stats`: the inline-cache report at exit.
-ic-stats = ["quickjs-oxide/ic-stats"]
+test262-host = ["tachyon/test262-host"]
+# `tachyon --gc-stress=N`: the stress collector.
+gc-stress = ["tachyon/gc-stress"]
+# `tachyon --ic-stats`: the inline-cache report at exit.
+ic-stats = ["tachyon/ic-stats"]
 # Every function lowered with its temporaries in spill slots past the second.
-register-stress = ["quickjs-oxide/register-stress"]
+register-stress = ["tachyon/register-stress"]
 
 # `cargo binstall` fetches the archives that .github/workflows/release.yml
 # attaches to each `v*` GitHub Release.
 [package.metadata.binstall]
-pkg-url = "{ repo }/releases/download/v{ version }/qjs-v{ version }-{ target }{ archive-suffix }"
-bin-dir = "qjs-v{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-url = "{ repo }/releases/download/v{ version }/tachyon-v{ version }-{ target }{ archive-suffix }"
+bin-dir = "tachyon-v{ version }-{ target }/{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
 
 [package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
 pkg-fmt = "zip"
 
 [dev-dependencies]
-quickjs-oxide = { workspace = true, features = ["test-support"] }
-oxide-regexp = { workspace = true }
+tachyon = { workspace = true, features = ["test-support"] }
+tachyon-regexp = { workspace = true }

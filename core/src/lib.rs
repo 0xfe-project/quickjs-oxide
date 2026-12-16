@@ -1,4 +1,4 @@
-//! The quickjs-oxide core: 8-byte NaN-boxed values, typed arenas, a value heap
+//! The tachyon core: 8-byte NaN-boxed values, typed arenas, a value heap
 //! with range allocation and a non-moving mark-sweep collector; register
 //! bytecode and the loop that runs it; the builtins, the host boundary and the
 //! embedder's entries. See `core/README.md`.

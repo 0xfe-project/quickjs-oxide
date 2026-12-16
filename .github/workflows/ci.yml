@@ -68,8 +68,8 @@ jobs:
       - name: Check the no_std core dependency closure
         run: |
           rustup target add --toolchain "${RUST_VERSION}" thumbv7em-none-eabi
-          cargo check --locked -p quickjs-oxide-core --lib --target thumbv7em-none-eabi
-          cargo check --locked -p quickjs-oxide-core --lib --all-features --target thumbv7em-none-eabi
+          cargo check --locked -p tachyon-core --lib --target thumbv7em-none-eabi
+          cargo check --locked -p tachyon-core --lib --all-features --target thumbv7em-none-eabi
 
       - name: Check formatting and architecture gates
         run: |
@@ -115,12 +115,12 @@ jobs:
             --test oracle test262_
           ./scripts/checks/check-oracle-registry.sh --compiled
           # The core's whole suite again with a collection at every allocation.
-          cargo test --locked -p quickjs-oxide-core --features gc-stress
+          cargo test --locked -p tachyon-core --features gc-stress
           # The lowering and the corpus under stress.
-          cargo test --locked -p quickjs-oxide --features gc-stress --lib compiler::register
+          cargo test --locked -p tachyon --features gc-stress --lib compiler::register
           # The driver under stress: the fixed probes at smoke size and the corpus.
-          cargo build --locked -p quickjs-oxide-cli --features gc-stress --bin qjs
-          python3 scripts/checks/check-gc-stress.py --qjs target/debug/qjs
+          cargo build --locked -p tachyon-cli --features gc-stress --bin tachyon
+          python3 scripts/checks/check-gc-stress.py --tachyon target/debug/tachyon
 
       # The release workflow publishes these; each must build from its
       # packaged sources alone.
@@ -227,9 +227,9 @@ jobs:
 
       - name: Run the suite programs under the stress collector
         run: |
-          cargo build --locked --release -p quickjs-oxide-cli --features gc-stress --bin qjs
+          cargo build --locked --release -p tachyon-cli --features gc-stress --bin tachyon
           python3 scripts/checks/check-suite-gc-stress.py \
-            --qjs target/release/qjs --suite "$RUNNER_TEMP/suite"
+            --tachyon target/release/tachyon --suite "$RUNNER_TEMP/suite"
 
   quickjs-differential:
     if: >-
@@ -298,7 +298,7 @@ jobs:
           node scripts/test262/audit-negative-diagnostics.mjs \
             --contracts dev-support/test262/negative-diagnostics.tsv \
             --rules dev-support/test262/negative-diagnostic-rules.tsv \
-            --suite "$suite" --qjs "$oracle"
+            --suite "$suite" --oracle "$oracle"
           node scripts/test262/test-generate-test262-module-import-attributes-a.mjs \
             --suite "$suite" \
             --quickjs-runner "$oracle_source/run-test262" \
@@ -317,12 +317,12 @@ jobs:
             --quickjs-runner "$oracle_source/run-test262" \
             --quickjs-config "$oracle_source/test262.conf" \
             --check-current
-          cargo build --locked --bin qjs
+          cargo build --locked --bin tachyon
           node scripts/test262/test-negative-diagnostic-generator.mjs \
-            --suite "$suite" --qjs "$oracle" --oxide ./target/debug/qjs
-          ./scripts/quickjs/test-quickjs-fixtures.sh --all --oxide ./target/debug/qjs
+            --suite "$suite" --oracle "$oracle" --tachyon ./target/debug/tachyon
+          ./scripts/quickjs/test-quickjs-fixtures.sh --all --tachyon ./target/debug/tachyon
           ./scripts/quickjs/test-quickjs-c-oracles.sh --check
-          QJS_ORACLE="$oracle" cargo test --locked --workspace --all-targets \
+          REFERENCE_ORACLE="$oracle" cargo test --locked --workspace --all-targets \
             --features test262-host
 
   test262-full:
@@ -549,7 +549,7 @@ jobs:
           const tsv = utf8(tsvBytes, "full TSV receipt");
           const json = utf8(jsonBytes, "full JSONL receipt");
           const tsvIdentity =
-            `# quickjs-oxide Test262 outcome vector v5 ` +
+            `# tachyon Test262 outcome vector v5 ` +
             `engine_semantics_sha256=${current}\n`;
           if (!tsv.startsWith(tsvIdentity)) {
             fail("full TSV identity line drifted");

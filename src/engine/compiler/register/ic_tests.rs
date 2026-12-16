@@ -4,10 +4,10 @@
 //! the program printed and the entries it left; a release test run (no
 //! counters) checks the latter two.
 
-use oxide_core::bytecode::Opcode;
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::vm::ic::{IcEntry, IcKind, IcStats, MEGA_TAG};
-use oxide_core::{Intrinsic, PropertyFlags, Runtime, Value};
+use tachyon_core::bytecode::Opcode;
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::vm::ic::{IcEntry, IcKind, IcStats, MEGA_TAG};
+use tachyon_core::{Intrinsic, PropertyFlags, Runtime, Value};
 
 use super::lower_script;
 use crate::engine::compiler::compile_unlinked_script;

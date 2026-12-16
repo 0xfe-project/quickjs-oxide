@@ -28,7 +28,7 @@ if [[ "$actual_sha256" != "$expected_sha256" ]]; then
     exit 1
 fi
 
-tmp_file=$(mktemp "${TMPDIR:-/tmp}/quickjs-oxide-unicode-ident.XXXXXX")
+tmp_file=$(mktemp "${TMPDIR:-/tmp}/tachyon-unicode-ident.XXXXXX")
 trap 'rm -f -- "$tmp_file"' EXIT HUP INT TERM
 
 awk -f "$tool_dir/ident-tables.awk" "$source_file" >"$tmp_file"

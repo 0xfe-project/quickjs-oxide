@@ -1,5 +1,5 @@
 {
-  "name": "quickjs-oxide-site",
+  "name": "tachyon-site",
   "private": true,
   "engines": {
     "node": ">=20.11"

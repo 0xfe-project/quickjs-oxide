@@ -173,12 +173,12 @@ fn run_script_args_case(program: &OsStr, case: &ScriptArgsCliCase) -> Output {
 }
 
 #[test]
-fn script_args_follow_pinned_quickjs_cli_and_descriptor_contract() {
+fn script_args_follow_pinned_reference_cli_and_descriptor_contract() {
     let fixture = ModuleFixture::new();
     let entry = fixture.write("script-args.js", SCRIPT_ARGS_PROBE_SOURCE);
 
     for case in script_args_cli_cases(&entry) {
-        let output = run_script_args_case(OsStr::new(env!("CARGO_BIN_EXE_qjs")), &case);
+        let output = run_script_args_case(OsStr::new(env!("CARGO_BIN_EXE_tachyon")), &case);
         assert_eq!(
             output.status.code(),
             Some(0),
@@ -197,9 +197,9 @@ fn script_args_follow_pinned_quickjs_cli_and_descriptor_contract() {
 }
 
 #[test]
-fn script_args_cli_matches_quickjs_oracle() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP scriptArgs CLI differential: set QJS_ORACLE to upstream qjs");
+fn script_args_cli_matches_reference_oracle() {
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP scriptArgs CLI differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
     let fixture = ModuleFixture::new();
@@ -207,29 +207,29 @@ fn script_args_cli_matches_quickjs_oracle() {
 
     for case in script_args_cli_cases(&entry) {
         let expected = expected_script_args_probe(&case.expected_values);
-        let quickjs = run_script_args_case(&oracle, &case);
+        let reference = run_script_args_case(&oracle, &case);
         assert_eq!(
-            quickjs.status.code(),
+            reference.status.code(),
             Some(0),
             "pinned QuickJS failed for {}: {}",
             case.description,
-            String::from_utf8_lossy(&quickjs.stderr),
+            String::from_utf8_lossy(&reference.stderr),
         );
         assert_eq!(
-            quickjs.stdout, expected,
+            reference.stdout, expected,
             "pinned QuickJS scriptArgs contract drifted for {}",
             case.description,
         );
-        assert!(quickjs.stderr.is_empty(), "{}", case.description);
+        assert!(reference.stderr.is_empty(), "{}", case.description);
 
-        let oxide = run_script_args_case(OsStr::new(env!("CARGO_BIN_EXE_qjs")), &case);
+        let tachyon = run_script_args_case(OsStr::new(env!("CARGO_BIN_EXE_tachyon")), &case);
         assert_eq!(
-            oxide.status.code(),
-            quickjs.status.code(),
+            tachyon.status.code(),
+            reference.status.code(),
             "{}",
             case.description
         );
-        assert_eq!(oxide.stdout, quickjs.stdout, "{}", case.description);
-        assert_eq!(oxide.stderr, quickjs.stderr, "{}", case.description);
+        assert_eq!(tachyon.stdout, reference.stdout, "{}", case.description);
+        assert_eq!(tachyon.stderr, reference.stderr, "{}", case.description);
     }
 }

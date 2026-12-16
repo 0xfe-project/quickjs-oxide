@@ -8,19 +8,19 @@ tool_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 script_dir=$(CDPATH= cd -- "$tool_dir/.." && pwd)
 root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 registry=$root/dev-support/quickjs-fixture-gates.tsv
-oxide=
-oxide_was_set=false
+tachyon=
+tachyon_was_set=false
 selection=all
 case_id=
 validate_only=false
 selection_was_set=false
 
 usage() {
-    printf 'usage: %s [--all | --case ID] [--oxide PATH]\n' "${0##*/}"
+    printf 'usage: %s [--all | --case ID] [--tachyon PATH]\n' "${0##*/}"
     printf '       %s --validate\n' "${0##*/}"
     printf '  --all         run every registered fixture (default)\n'
     printf '  --case ID     run one registered fixture\n'
-    printf '  --oxide PATH  also require byte-for-byte quickjs-oxide parity\n'
+    printf '  --tachyon PATH  also require byte-for-byte tachyon parity\n'
     printf '  --validate    validate registry schema and authenticated inputs only\n'
 }
 
@@ -50,10 +50,10 @@ while [[ $# -gt 0 ]]; do
             selection_was_set=true
             shift 2
             ;;
-        --oxide)
+        --tachyon)
             [[ $# -ge 2 ]] || usage_error
-            oxide=$2
-            oxide_was_set=true
+            tachyon=$2
+            tachyon_was_set=true
             shift 2
             ;;
         --validate)
@@ -69,11 +69,11 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if $validate_only && { $oxide_was_set || [[ "$selection" == case ]]; }; then
+if $validate_only && { $tachyon_was_set || [[ "$selection" == case ]]; }; then
     usage_error
 fi
-if ! $validate_only && ! $oxide_was_set; then
-    oxide=${OXIDE_QJS:-}
+if ! $validate_only && ! $tachyon_was_set; then
+    tachyon=${TACHYON_BIN:-}
 fi
 if [[ "$selection" == case && ! "$case_id" =~ ^r3[a-z0-9]+$ ]]; then
     usage_error
@@ -104,7 +104,7 @@ verify_hash() {
     fi
 }
 
-tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-fixture-gates.XXXXXX")
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-fixture-gates.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT HUP INT TERM
 rows=$tmp_dir/rows.tsv
 
@@ -204,7 +204,7 @@ prepare_case() {
                 printf '\nprint(%s.join("\\n"));\n' "$fixture_transcript"
             } >"$engine_fixture"
             quickjs_args=(--script "$engine_fixture")
-            oxide_args=(--print-result "$fixture_path")
+            tachyon_args=(--print-result "$fixture_path")
             ;;
         promise)
             engine_fixture=$tmp_dir/$fixture_case_id.js
@@ -216,11 +216,11 @@ prepare_case() {
                 printf ');\n'
             } >"$engine_fixture"
             quickjs_args=(--std --script "$engine_fixture")
-            oxide_args=("$engine_fixture")
+            tachyon_args=("$engine_fixture")
             ;;
         direct)
             quickjs_args=(--std --script "$fixture_path")
-            oxide_args=("$fixture_path")
+            tachyon_args=("$fixture_path")
             ;;
     esac
     verify_hash "$engine_fixture" "$fixture_prepared_sha"
@@ -236,8 +236,8 @@ fi
 
 oracle=$("$script_dir/quickjs/build-quickjs-oracle.sh")
 [[ -x "$oracle" ]] || die "pinned QuickJS oracle is not executable: $oracle"
-if [[ -n "$oxide" && ! -x "$oxide" ]]; then
-    echo "error: quickjs-oxide qjs is not executable: $oxide" >&2
+if [[ -n "$tachyon" && ! -x "$tachyon" ]]; then
+    echo "error: Tachyon CLI is not executable: $tachyon" >&2
     exit 2
 fi
 
@@ -272,7 +272,7 @@ compare_transcript() {
 
 run_case() {
     local row=$1
-    local quickjs_out quickjs_err oxide_out oxide_err
+    local quickjs_out quickjs_err tachyon_out tachyon_err
     prepare_case "$row"
     quickjs_out=$tmp_dir/$fixture_case_id.quickjs.out
     quickjs_err=$tmp_dir/$fixture_case_id.quickjs.err
@@ -280,26 +280,26 @@ run_case() {
         "$quickjs_out" "$quickjs_err" "${quickjs_args[@]}"
     compare_transcript "pinned QuickJS 2026-06-04 ($fixture_case_id)" "$expected_path" "$quickjs_out"
 
-    if [[ -n "$oxide" && "$fixture_deviation" != - ]]; then
+    if [[ -n "$tachyon" && "$fixture_deviation" != - ]]; then
         # Attributed to a dropped feature of the deviation ledger:
-        # quickjs-oxide must still differ.
-        oxide_out=$tmp_dir/$fixture_case_id.oxide.out
-        oxide_err=$tmp_dir/$fixture_case_id.oxide.err
-        if "$oxide" "${oxide_args[@]}" >"$oxide_out" 2>"$oxide_err" \
-            && [[ ! -s "$oxide_err" ]] && cmp -s -- "$quickjs_out" "$oxide_out"; then
+        # tachyon must still differ.
+        tachyon_out=$tmp_dir/$fixture_case_id.tachyon.out
+        tachyon_err=$tmp_dir/$fixture_case_id.tachyon.err
+        if "$tachyon" "${tachyon_args[@]}" >"$tachyon_out" 2>"$tachyon_err" \
+            && [[ ! -s "$tachyon_err" ]] && cmp -s -- "$quickjs_out" "$tachyon_out"; then
             echo "error: $fixture_case_id is attributed to $fixture_deviation but matches pinned QuickJS" >&2
             exit 1
         fi
         echo "$fixture_case_id $fixture_label differs by $fixture_deviation"
-    elif [[ -n "$oxide" ]]; then
-        oxide_out=$tmp_dir/$fixture_case_id.oxide.out
-        oxide_err=$tmp_dir/$fixture_case_id.oxide.err
-        run_engine "quickjs-oxide ($fixture_case_id)" "$oxide" \
-            "$oxide_out" "$oxide_err" "${oxide_args[@]}"
-        compare_transcript "quickjs-oxide ($fixture_case_id)" "$expected_path" "$oxide_out"
-        if ! cmp -s -- "$quickjs_out" "$oxide_out"; then
-            echo "error: quickjs-oxide differs from pinned QuickJS 2026-06-04 ($fixture_case_id)" >&2
-            diff -u -- "$quickjs_out" "$oxide_out" >&2 || true
+    elif [[ -n "$tachyon" ]]; then
+        tachyon_out=$tmp_dir/$fixture_case_id.tachyon.out
+        tachyon_err=$tmp_dir/$fixture_case_id.tachyon.err
+        run_engine "tachyon ($fixture_case_id)" "$tachyon" \
+            "$tachyon_out" "$tachyon_err" "${tachyon_args[@]}"
+        compare_transcript "tachyon ($fixture_case_id)" "$expected_path" "$tachyon_out"
+        if ! cmp -s -- "$quickjs_out" "$tachyon_out"; then
+            echo "error: tachyon differs from pinned QuickJS 2026-06-04 ($fixture_case_id)" >&2
+            diff -u -- "$quickjs_out" "$tachyon_out" >&2 || true
             exit 1
         fi
         echo "$fixture_case_id $fixture_label differential passed"
@@ -317,7 +317,7 @@ while IFS= read -r row; do
     fi
 done <"$rows"
 
-if [[ -n "$oxide" ]]; then
+if [[ -n "$tachyon" ]]; then
     echo "QuickJS fixture differential passed: $ran/$selected_count selected cases match or differ only by their attributed deviation."
 else
     echo "QuickJS fixture oracle passed: $ran/$selected_count selected cases are stable."

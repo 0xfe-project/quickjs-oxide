@@ -9,7 +9,7 @@ out_dir="$2"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 wasm_bindgen_version="0.2.126"
-wasm_stem="quickjs_oxide_web"
+wasm_stem="tachyon_web"
 cargo_target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 if [[ "${cargo_target_dir}" != /* ]]; then
   cargo_target_dir="${repo_root}/${cargo_target_dir}"
@@ -31,7 +31,7 @@ out_dir="$(cd "${out_dir}" && pwd)"
 staging="$(mktemp -d)"
 trap 'rm -rf "${staging}"' EXIT
 
-wasm="quickjs-oxide-wasm-v${version}"
+wasm="tachyon-wasm-v${version}"
 mkdir "${staging}/${wasm}"
 for bindgen_target in web nodejs; do
   wasm-bindgen \

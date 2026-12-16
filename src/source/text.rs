@@ -7,7 +7,7 @@
 //! malformed bytes use marked one-byte DEL scalars. Side tables distinguish
 //! those substitutions from genuine source PUA and DEL characters.
 
-use crate::engine::value::{JsString, JsStringError, decode_quickjs_utf8};
+use crate::engine::value::{JsString, JsStringError, decode_reference_utf8};
 use std::collections::TryReserveError;
 use std::iter::FusedIterator;
 use std::ops::Range;
@@ -143,7 +143,7 @@ impl SourceText {
                 continue;
             }
 
-            match decode_quickjs_utf8(&source[offset..]) {
+            match decode_reference_utf8(&source[offset..]) {
                 Some((code_point, consumed)) if code_point <= 0x10_ffff => {
                     if let Ok(unit) = u16::try_from(code_point)
                         && is_surrogate(unit)
@@ -364,7 +364,7 @@ impl SourceText {
                     .get(offset..)
                     .and_then(|tail| tail.chars().next())
                     == Some(surrogate_carrier(marker.unit))
-                && decode_quickjs_utf8(&self.raw_bytes()[offset..])
+                && decode_reference_utf8(&self.raw_bytes()[offset..])
                     == Some((u32::from(marker.unit), CARRIER_UTF8_LEN))
         });
         let invalid_hold = self.invalid_bytes.windows(2).all(|pair| pair[0] < pair[1])
@@ -698,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn raw_slices_preserve_malformed_bytes_and_quickjs_string_decode() {
+    fn raw_slices_preserve_malformed_bytes_and_reference_string_decode() {
         let source = SourceText::try_from_raw_bytes(b"a/*\x80X*/z").unwrap();
         let slice = source.slice(1..7).unwrap();
 

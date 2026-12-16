@@ -64,28 +64,28 @@ release(40);
         "true,true,true,true,true|undefined:true\n",
     );
 
-    let oxide = run(env!("CARGO_BIN_EXE_qjs").as_ref(), SOURCE);
+    let tachyon = run(env!("CARGO_BIN_EXE_tachyon").as_ref(), SOURCE);
     assert!(
-        oxide.status.success(),
-        "quickjs-oxide rejected completed-state queue probe: {}\nsource:\n{}",
-        String::from_utf8_lossy(&oxide.stderr),
+        tachyon.status.success(),
+        "tachyon rejected completed-state queue probe: {}\nsource:\n{}",
+        String::from_utf8_lossy(&tachyon.stderr),
         SOURCE
     );
     assert_eq!(
-        String::from_utf8_lossy(&oxide.stdout),
+        String::from_utf8_lossy(&tachyon.stdout),
         EXPECTED_STDOUT,
-        "quickjs-oxide completed-state drain drifted"
+        "tachyon completed-state drain drifted"
     );
 
-    if let Some(oracle) = std::env::var_os("QJS_ORACLE") {
-        let quickjs = run(&oracle, SOURCE);
+    if let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") {
+        let reference = run(&oracle, SOURCE);
         assert!(
-            quickjs.status.success(),
+            reference.status.success(),
             "pinned QuickJS rejected completed-state queue probe: {}",
-            String::from_utf8_lossy(&quickjs.stderr)
+            String::from_utf8_lossy(&reference.stderr)
         );
         assert_ne!(
-            quickjs.stdout, oxide.stdout,
+            reference.stdout, tachyon.stdout,
             "QUICKJS-SPEC-017 no longer differs"
         );
     }
@@ -113,11 +113,11 @@ repeated().next().then(function (result) {
     print(result.value + ":" + result.done);
 });
 "#;
-    let oxide = run(env!("CARGO_BIN_EXE_qjs").as_ref(), SOURCE);
+    let tachyon = run(env!("CARGO_BIN_EXE_tachyon").as_ref(), SOURCE);
     assert!(
-        oxide.status.success(),
-        "quickjs-oxide overflowed or rejected repeated immediate await rejection: {}",
-        String::from_utf8_lossy(&oxide.stderr)
+        tachyon.status.success(),
+        "tachyon overflowed or rejected repeated immediate await rejection: {}",
+        String::from_utf8_lossy(&tachyon.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&oxide.stdout), "20000:false\n");
+    assert_eq!(String::from_utf8_lossy(&tachyon.stdout), "20000:false\n");
 }

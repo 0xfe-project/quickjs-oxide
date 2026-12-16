@@ -1,7 +1,7 @@
 """Per-iteration instruction slopes of the heap workloads.
 
 Runs each Rust heap workload (core/examples/workloads.rs) and its
-JavaScript counterpart on `qjs` at N and 2N under `perf stat -e
+JavaScript counterpart on `tachyon` at N and 2N under `perf stat -e
 instructions:u`, pinned to one CPU, and reports the per-iteration slope
 (I(2N) - I(N)) / N, the median over the repeats. Setup cost cancels in the
 slope. Each side's empty loop is subtracted, so the JavaScript numbers
@@ -11,7 +11,7 @@ the Rust workload and `old` its JavaScript counterpart.
 
     python3 scripts/benchmark/bench.py slopes heap \
         --workloads target/core/release/examples/workloads \
-        --qjs target/release/qjs --cpu 2 --repeat 5 --output OUT.json
+        --tachyon target/release/tachyon --cpu 2 --repeat 5 --output OUT.json
 """
 import argparse
 import json
@@ -72,7 +72,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="bench.py slopes heap", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--workloads", required=True)
-    parser.add_argument("--qjs", required=True)
+    parser.add_argument("--tachyon", required=True)
     parser.add_argument("--cpu", type=int, default=2)
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--new-n", type=int, default=1_000_000)
@@ -86,7 +86,7 @@ def main(argv=None):
             def make(n):
                 path = scratch / f"{name}-{n}.js"
                 path.write_text(JS[name].replace("N", str(n)))
-                return [args.qjs, str(path)]
+                return [args.tachyon, str(path)]
             return make
 
         def rust(name):

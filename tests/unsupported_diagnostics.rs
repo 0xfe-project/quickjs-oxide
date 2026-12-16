@@ -1,4 +1,4 @@
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     JsString, ModuleImportAttributes, ModuleLoader, ModuleScope, ModuleSource, NativeErrorKind,
     PromiseState, Runtime, Value,
 };
@@ -40,7 +40,7 @@ impl ModuleLoader for RecordingModuleLoader {
 }
 
 fn assert_dynamic_import_jobs(source: &str, install_test262_host: bool) {
-    let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+    let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
     let loads = Rc::new(RefCell::new(Vec::new()));
     runtime
         .set_module_loader(RecordingModuleLoader {
@@ -115,7 +115,7 @@ fn assert_dynamic_import_jobs(source: &str, install_test262_host: bool) {
 
 #[test]
 fn public_entrypoints_execute_dynamic_import_promise_jobs() {
-    let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+    let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
     let context = runtime.new_context().expect("create context");
 
     context
@@ -151,7 +151,7 @@ fn public_module_entrypoint_executes_top_level_await_jobs() {
         "globalThis.__tlaPublic = await 42;",
         "for await (const value of [42]) { globalThis.__tlaPublic = value; }",
     ] {
-        let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+        let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
         let context = runtime.new_context().expect("create context");
         let module = context
             .compile_module(source)
@@ -192,7 +192,7 @@ fn conformance_eval_script_executes_dynamic_import_promise_jobs() {
 
 #[test]
 fn context_compiles_and_executes_catch_destructuring_bindings() {
-    let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+    let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
     let context = runtime.new_context().expect("create context");
     let bytecode = context
         .compile("try { throw {value: 42}; } catch ({value}) { value }")

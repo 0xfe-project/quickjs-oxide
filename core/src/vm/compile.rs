@@ -649,13 +649,13 @@ fn wtf8_units(bytes: &[u8]) -> Vec<u16> {
     units
 }
 
-/// `$262.evalScript(source)`: the source as a separate script. qjs's
-/// `load(path)` (`qjs --std`): the file, run as a script.
+/// `$262.evalScript(source)`: the source as a separate script. tachyon's
+/// `load(path)` (`tachyon --std`): the file, run as a script.
 pub(crate) fn load(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw> {
     load_script(cx, site).map(|_| Value::UNDEFINED)
 }
 
-/// qjs's `__loadScript(path)`: the file, run as a script; its completion
+/// tachyon's `__loadScript(path)`: the file, run as a script; its completion
 /// value.
 pub(crate) fn load_script(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw> {
     let path = site.arg(cx, 0);
@@ -675,7 +675,7 @@ pub(crate) fn load_script(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Thro
     result
 }
 
-/// qjs's `read(path)` (`qjs --std`): the file's text.
+/// tachyon's `read(path)` (`tachyon --std`): the file's text.
 pub(crate) fn read(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw> {
     let path = site.arg(cx, 0);
     let path = ops::to_string(cx, path)?;

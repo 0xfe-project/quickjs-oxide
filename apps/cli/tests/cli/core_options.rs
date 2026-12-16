@@ -1,4 +1,4 @@
-//! The core's options of `qjs` beyond QuickJS's: disassembly, the heap cap,
+//! The core's options of `tachyon` beyond QuickJS's: disassembly, the heap cap,
 //! the stress collector and the reports.
 
 use std::path::PathBuf;
@@ -6,15 +6,15 @@ use std::process::{Command, Output};
 
 fn script(name: &str, source: &str) -> PathBuf {
     let directory =
-        std::env::temp_dir().join(format!("qjs-core-options-test-{}", std::process::id()));
+        std::env::temp_dir().join(format!("tachyon-core-options-test-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join(name);
     std::fs::write(&path, source).unwrap();
     path
 }
 
-fn qjs(options: &[&str], name: &str, source: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_qjs"))
+fn tachyon(options: &[&str], name: &str, source: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tachyon"))
         .args(options)
         .arg(script(name, source))
         .output()
@@ -27,7 +27,7 @@ fn text(bytes: &[u8]) -> &str {
 
 #[test]
 fn a_dropped_feature_is_an_early_syntax_error() {
-    let output = qjs(&[], "with.js", "print('before'); with ({}) {}");
+    let output = tachyon(&[], "with.js", "print('before'); with ({}) {}");
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(text(&output.stdout), "");
     assert!(
@@ -39,7 +39,7 @@ fn a_dropped_feature_is_an_early_syntax_error() {
 
 #[test]
 fn disassemble_prints_every_unit() {
-    let output = qjs(
+    let output = tachyon(
         &["--disassemble"],
         "dis.js",
         "function f(a) { return a + 1; }",
@@ -52,7 +52,7 @@ fn disassemble_prints_every_unit() {
 
 #[test]
 fn the_heap_cap_turns_into_an_out_of_memory_error() {
-    let output = qjs(
+    let output = tachyon(
         &["--heap-cap-mib", "8"],
         "cap.js",
         "var keep = []; for (var i = 0; ; i++) keep[i] = { i: i };",
@@ -63,7 +63,7 @@ fn the_heap_cap_turns_into_an_out_of_memory_error() {
 
 #[test]
 fn gc_stress_needs_the_feature() {
-    let output = qjs(&["--gc-stress=1"], "stress.js", "print(1)");
+    let output = tachyon(&["--gc-stress=1"], "stress.js", "print(1)");
     if cfg!(feature = "gc-stress") {
         assert!(output.status.success());
         assert_eq!(text(&output.stdout), "1\n");
@@ -75,7 +75,7 @@ fn gc_stress_needs_the_feature() {
 
 #[test]
 fn the_reports_go_to_stderr_at_exit() {
-    let output = qjs(
+    let output = tachyon(
         &[
             "--gc-stats",
             "--memory-report",
@@ -97,7 +97,7 @@ fn the_reports_go_to_stderr_at_exit() {
 
 #[test]
 fn ic_stats_needs_the_feature() {
-    let output = qjs(&["--ic-stats"], "ic.js", "print(1)");
+    let output = tachyon(&["--ic-stats"], "ic.js", "print(1)");
     if cfg!(feature = "ic-stats") {
         assert!(output.status.success());
         assert!(text(&output.stderr).contains("mono hits"));

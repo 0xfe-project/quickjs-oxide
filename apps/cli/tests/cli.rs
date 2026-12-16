@@ -28,7 +28,7 @@ impl ModuleFixture {
     fn new() -> Self {
         let id = NEXT_MODULE_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "quickjs-oxide-cli-module-{}-{id}",
+            "tachyon-cli-module-{}-{id}",
             std::process::id()
         ));
         if root.exists() {
@@ -58,8 +58,8 @@ impl Drop for ModuleFixture {
     }
 }
 
-fn qjs() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_qjs"))
+fn tachyon() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_tachyon"))
 }
 
 fn cli_path(path: &Path) -> String {

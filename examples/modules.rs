@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     Context, JsString, ModuleImportAttributes, ModuleLoader, ModuleScope, ModuleSource,
     NativeErrorKind, PromiseState, Runtime, RuntimeError, Value,
 };

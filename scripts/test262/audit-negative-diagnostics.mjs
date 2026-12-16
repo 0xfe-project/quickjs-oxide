@@ -40,9 +40,9 @@ const QUICKJS_NON_JS_DIAGNOSTIC_ANCHORS = new Set([
 function usage() {
   console.error(
     "usage: audit-negative-diagnostics.mjs [--check] [--contracts FILE] " +
-      "[--rules FILE] [--suite DIR --qjs FILE] [--workers N]\n" +
+      "[--rules FILE] [--suite DIR --oracle FILE] [--workers N]\n" +
       "       audit-negative-diagnostics.mjs --generate FILE --output FILE " +
-      "--suite DIR --qjs FILE --oxide FILE [--rules FILE] [--workers N]",
+      "--suite DIR --oracle FILE --tachyon FILE [--rules FILE] [--workers N]",
   );
 }
 
@@ -53,8 +53,8 @@ function parseArguments(arguments_) {
     contractsSpecified: false,
     generate: undefined,
     output: undefined,
-    oxide: undefined,
-    qjs: undefined,
+    tachyon: undefined,
+    oracle: undefined,
     rules: DEFAULT_RULES,
     suite: undefined,
     workers: Math.max(1, Math.min(availableParallelism(), 12)),
@@ -73,10 +73,10 @@ function parseArguments(arguments_) {
     }
     else if (argument === "--generate") options.generate = takeValue();
     else if (argument === "--output") options.output = takeValue();
-    else if (argument === "--oxide") options.oxide = takeValue();
+    else if (argument === "--tachyon") options.tachyon = takeValue();
     else if (argument === "--rules") options.rules = takeValue();
     else if (argument === "--suite") options.suite = takeValue();
-    else if (argument === "--qjs") options.qjs = takeValue();
+    else if (argument === "--oracle") options.oracle = takeValue();
     else if (argument === "--workers") {
       const value = takeValue();
       if (!/^[1-9][0-9]*$/.test(value) || Number(value) > 64) {
@@ -93,20 +93,20 @@ function parseArguments(arguments_) {
   if (options.check && options.generate) {
     throw new Error("--check and --generate are mutually exclusive");
   }
-  if (options.generate && (!options.output || !options.oxide)) {
-    throw new Error("--generate requires both --output and --oxide");
+  if (options.generate && (!options.output || !options.tachyon)) {
+    throw new Error("--generate requires both --output and --tachyon");
   }
-  if (options.generate && (!options.suite || !options.qjs)) {
-    throw new Error("--generate requires both --suite and --qjs");
+  if (options.generate && (!options.suite || !options.oracle)) {
+    throw new Error("--generate requires both --suite and --oracle");
   }
   if (options.generate && options.contractsSpecified) {
     throw new Error("--contracts is not valid with --generate");
   }
-  if (!options.generate && (options.output || options.oxide)) {
-    throw new Error("--output and --oxide are valid only with --generate");
+  if (!options.generate && (options.output || options.tachyon)) {
+    throw new Error("--output and --tachyon are valid only with --generate");
   }
-  if (!options.check && !options.generate && (!options.suite || !options.qjs)) {
-    throw new Error("replay requires both --suite and --qjs");
+  if (!options.check && !options.generate && (!options.suite || !options.oracle)) {
+    throw new Error("replay requires both --suite and --oracle");
   }
   return options;
 }
@@ -435,7 +435,7 @@ function parsePhaseProbe(source, variant, module) {
     );
   }
   return authoredSource(
-    `throw "__quickjs_oxide_parse_phase_probe__";\n${source}`,
+    `throw "__quickjs_tachyon_parse_phase_probe__";\n${source}`,
     variant,
     module,
   );
@@ -642,7 +642,7 @@ async function replayContract(options, contract) {
         { cwd: options.quickJsRoot },
       )
     : await runEngine(
-        options.qjs,
+        options.oracle,
         [module ? "--module" : "--script", "-e", authored],
         DEFAULT_TIMEOUT_MS,
         "QuickJS",
@@ -699,39 +699,39 @@ async function generateContract(options, candidate) {
   assertParseNegativeMetadata(metadata, candidate);
   const module = metadata.flags.has("module");
   if (module) {
-    throw new Error(`${candidate.relative} is a module; Oxide CLI generation is script-only`);
+    throw new Error(`${candidate.relative} is a module; Tachyon CLI generation is script-only`);
   }
   const authored = authoredSource(source, candidate.variant, module);
   const probed = parsePhaseProbe(source, candidate.variant, module);
-  const [quickJsProbeResult, oxideProbeResult] = await Promise.all([
+  const [quickJsProbeResult, tachyonProbeResult] = await Promise.all([
     runEngine(
-      options.qjs,
+      options.oracle,
       ["--script", "-e", probed],
       DEFAULT_TIMEOUT_MS,
       "QuickJS parse probe",
     ),
-    runEngine(options.oxide, ["-e", probed], DEFAULT_TIMEOUT_MS, "Oxide parse probe"),
+    runEngine(options.tachyon, ["-e", probed], DEFAULT_TIMEOUT_MS, "Tachyon parse probe"),
   ]);
   const quickJsProbe = parseEngineDiagnostic(quickJsProbeResult, "QuickJS parse probe");
-  const oxideProbe = parseEngineDiagnostic(oxideProbeResult, "Oxide parse probe");
-  const [quickJsResult, oxideResult] = await Promise.all([
-    runEngine(options.qjs, ["--script", "-e", authored], DEFAULT_TIMEOUT_MS, "QuickJS"),
-    runEngine(options.oxide, ["-e", authored], DEFAULT_TIMEOUT_MS, "Oxide"),
+  const tachyonProbe = parseEngineDiagnostic(tachyonProbeResult, "Tachyon parse probe");
+  const [quickJsResult, tachyonResult] = await Promise.all([
+    runEngine(options.oracle, ["--script", "-e", authored], DEFAULT_TIMEOUT_MS, "QuickJS"),
+    runEngine(options.tachyon, ["-e", authored], DEFAULT_TIMEOUT_MS, "Tachyon"),
   ]);
   const quickJs = parseEngineDiagnostic(quickJsResult, "QuickJS");
-  const oxide = parseEngineDiagnostic(oxideResult, "Oxide");
+  const tachyon = parseEngineDiagnostic(tachyonResult, "Tachyon");
   assertParsePhaseProbe(candidate, quickJs, quickJsProbe, "QuickJS");
-  assertParsePhaseProbe(candidate, oxide, oxideProbe, "Oxide");
+  assertParsePhaseProbe(candidate, tachyon, tachyonProbe, "Tachyon");
   if (
     quickJs.errorType !== metadata.negative.errorType ||
-    quickJs.errorType !== oxide.errorType ||
-    quickJs.message !== oxide.message ||
-    quickJs.line !== oxide.line ||
-    quickJs.column !== oxide.column
+    quickJs.errorType !== tachyon.errorType ||
+    quickJs.message !== tachyon.message ||
+    quickJs.line !== tachyon.line ||
+    quickJs.column !== tachyon.column
   ) {
     throw new Error(
       `${candidate.relative} ${candidate.variant} ${candidate.rule} differential mismatch:\n` +
-        `QuickJS ${JSON.stringify(quickJs)}\nOxide   ${JSON.stringify(oxide)}`,
+        `QuickJS ${JSON.stringify(quickJs)}\nTachyon   ${JSON.stringify(tachyon)}`,
     );
   }
   const hasLocation = quickJs.line !== undefined && quickJs.column !== undefined;
@@ -829,9 +829,9 @@ async function generateAll(options, candidates, rules) {
   options.realSuite = await realpath(options.suite);
   const suite = await stat(options.realSuite);
   if (!suite.isDirectory()) throw new Error("suite is not a directory");
-  const [qjs, oxide, candidateFile, ruleFile, contractFile] = await Promise.all([
-    executableIdentity(options.qjs, "QuickJS"),
-    executableIdentity(options.oxide, "Oxide"),
+  const [oracle, tachyon, candidateFile, ruleFile, contractFile] = await Promise.all([
+    executableIdentity(options.oracle, "QuickJS"),
+    executableIdentity(options.tachyon, "Tachyon"),
     realpath(options.generate).then(async (resolved) => ({
       info: await stat(resolved),
       resolved,
@@ -845,14 +845,14 @@ async function generateAll(options, candidates, rules) {
       resolved,
     })),
   ]);
-  if (sameFile(qjs.info, oxide.info) || qjs.sha256 === oxide.sha256) {
-    throw new Error("QuickJS and Oxide must be distinct executables");
+  if (sameFile(oracle.info, tachyon.info) || oracle.sha256 === tachyon.sha256) {
+    throw new Error("QuickJS and Tachyon must be distinct executables");
   }
-  options.qjs = qjs.resolved;
-  options.oxide = oxide.resolved;
+  options.oracle = oracle.resolved;
+  options.tachyon = tachyon.resolved;
   const output = await generationOutput(options, [
-    qjs,
-    oxide,
+    oracle,
+    tachyon,
     candidateFile,
     ruleFile,
     contractFile,
@@ -885,11 +885,11 @@ async function generateAll(options, candidates, rules) {
 async function replayAll(options, contracts) {
   options.realSuite = await realpath(options.suite);
   const suite = await stat(options.realSuite);
-  const qjs = await executableIdentity(options.qjs, "QuickJS");
+  const oracle = await executableIdentity(options.oracle, "QuickJS");
   if (!suite.isDirectory()) throw new Error("suite is not a directory");
-  options.qjs = qjs.resolved;
+  options.oracle = oracle.resolved;
   if (contracts.some((contract) => /^(?:resolution|runtime)$/.test(contract.phase))) {
-    const quickJsRoot = path.dirname(qjs.resolved);
+    const quickJsRoot = path.dirname(oracle.resolved);
     const runner = await executableIdentity(
       path.join(quickJsRoot, "run-test262"),
       "QuickJS run-test262",
@@ -922,7 +922,7 @@ async function main() {
     const candidates = await loadCandidates(options.generate, rules);
       await generateAll(options, candidates, rules);
     console.log(
-      `Generated ${candidates.length} exact contracts after QuickJS/Oxide differential validation.`,
+      `Generated ${candidates.length} exact contracts after QuickJS/Tachyon differential validation.`,
     );
     return;
   }

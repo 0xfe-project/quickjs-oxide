@@ -1,5 +1,5 @@
 //! The API's runtime: one `Rc<RefCell<…>>` at the
-//! boundary around `oxide_core::Runtime`. Every method borrows the cell for
+//! boundary around `tachyon_core::Runtime`. Every method borrows the cell for
 //! one engine entry; a host function or callback that calls back in through
 //! a `Context` or `Runtime` instead of its scope gets
 //! [`RuntimeError::Reentered`].
@@ -10,9 +10,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use oxide_core::Handle;
-use oxide_core::vm::module::ModuleTables;
-use oxide_core::{MemoryReport, NativeCx, RuntimeOptions};
+use tachyon_core::Handle;
+use tachyon_core::vm::module::ModuleTables;
+use tachyon_core::{MemoryReport, NativeCx, RuntimeOptions};
 
 use super::RuntimeError;
 use super::context::Context;
@@ -103,7 +103,7 @@ impl Shared {
 }
 
 pub(crate) struct Inner {
-    pub(crate) core: oxide_core::Runtime,
+    pub(crate) core: tachyon_core::Runtime,
 }
 
 /// Host stack an outermost entry keeps below the loop's re-entry budget for
@@ -163,7 +163,7 @@ impl std::ops::DerefMut for Entry<'_> {
 }
 
 /// Makes a handle-owning reference from a held handle.
-pub(crate) fn slot(shared: &Rc<Shared>, handle: Handle, value: oxide_core::Value) -> Rc<Slot> {
+pub(crate) fn slot(shared: &Rc<Shared>, handle: Handle, value: tachyon_core::Value) -> Rc<Slot> {
     Rc::new(Slot {
         shared: Rc::downgrade(shared),
         handle,
@@ -232,7 +232,7 @@ pub enum GcPolicy {
 }
 
 /// The collector's statistics.
-pub use oxide_core::heap::gc::GcStats;
+pub use tachyon_core::heap::gc::GcStats;
 
 impl Default for Runtime {
     fn default() -> Self {
@@ -252,11 +252,11 @@ impl Runtime {
 
     /// A runtime over `host` (the clock, the time zone, output, files).
     pub fn with_host(host: impl Host + 'static, options: RuntimeOptions) -> Self {
-        let mut core = oxide_core::Runtime::with_host(options, Box::new(Hosted(host)))
+        let mut core = tachyon_core::Runtime::with_host(options, Box::new(Hosted(host)))
             .expect("the initial realm fits any heap cap the options allow");
         core.set_waiter(super::waiter::ProcessWaiter::shared());
         core.set_compiler(super::compile::compile_for_core);
-        core.set_module_host(oxide_core::vm::module::ModuleHost {
+        core.set_module_host(tachyon_core::vm::module::ModuleHost {
             normalize: super::module::normalize_shim,
             load: super::module::load_shim,
         });
@@ -307,7 +307,7 @@ impl Runtime {
             let budget = if declared {
                 budget
             } else {
-                budget.min(oxide_core::vm::NATIVE_STACK_BUDGET)
+                budget.min(tachyon_core::vm::NATIVE_STACK_BUDGET)
             };
             inner.core.set_native_stack_budget(budget);
         }
@@ -341,7 +341,7 @@ impl Runtime {
     pub fn set_function_aot_entry(
         &self,
         function: &Value,
-        entry: Option<oxide_core::AotEntry>,
+        entry: Option<tachyon_core::AotEntry>,
     ) -> Result<bool, RuntimeError> {
         let Some(object) = function.as_object() else {
             return Ok(false);
@@ -359,11 +359,11 @@ impl Runtime {
         Ok(guard.core.set_aot_entry(unit_id, entry))
     }
 
-    /// Runs a closure with direct mutable access to the underlying `oxide_core::Runtime`.
+    /// Runs a closure with direct mutable access to the underlying `tachyon_core::Runtime`.
     #[doc(hidden)]
     pub fn with_core_mut<R>(
         &self,
-        f: impl FnOnce(&mut oxide_core::Runtime) -> R,
+        f: impl FnOnce(&mut tachyon_core::Runtime) -> R,
     ) -> Result<R, RuntimeError> {
         let mut guard = self.enter()?;
         Ok(f(&mut guard.core))
@@ -485,7 +485,7 @@ impl Runtime {
             let reason = view
                 .core
                 .promise_state(promise)
-                .map_or(oxide_core::Value::UNDEFINED, |(_, reason)| reason);
+                .map_or(tachyon_core::Value::UNDEFINED, |(_, reason)| reason);
             let promise = view.lift(promise)?;
             let reason = view.lift(reason)?;
             if let Value::Object(promise) = promise {
@@ -533,7 +533,7 @@ impl Runtime {
         })
     }
 
-    /// Collects before every `interval`-th allocating operation (`qjs
+    /// Collects before every `interval`-th allocating operation (`tachyon
     /// --gc-stress=N`), or stops (`None`); only in a build with the stress
     /// collector ([`Runtime::GC_STRESS_AVAILABLE`]).
     pub fn set_gc_stress(&self, interval: Option<u32>) -> Result<(), RuntimeError> {
@@ -755,7 +755,7 @@ impl Runtime {
     /// [`Runtime::print_value`] as the bytes QuickJS writes: a lone
     /// surrogate of a raw name, message or stack as its own three bytes
     /// (WTF-8) instead of U+FFFD.
-    pub fn qjs_print_value_bytes(&self, value: &Value) -> Result<Vec<u8>, RuntimeError> {
-        self.enter()?.view().qjs_print_value_bytes(value)
+    pub fn tachyon_print_value_bytes(&self, value: &Value) -> Result<Vec<u8>, RuntimeError> {
+        self.enter()?.view().tachyon_print_value_bytes(value)
     }
 }

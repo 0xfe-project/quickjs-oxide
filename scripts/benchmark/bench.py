@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""quickjs-oxide benchmark tools: one entry point, one command per question.
+"""tachyon benchmark tools: one entry point, one command per question.
 
     python3 scripts/benchmark/bench.py <command> [options]
     python3 scripts/benchmark/bench.py <command> --help
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # (command, module, summary), grouped as the help prints them.
 COMMANDS = {
     "Binaries and workloads": [
-        ("build", "build", "release qjs from a clean worktree, with a provenance receipt"),
+        ("build", "build", "release tachyon from a clean worktree, with a provenance receipt"),
         ("suite", "suite", "the 37 V8 v7/Octane/AWFY programs (build) and their table (table)"),
         ("fixed-matrix", "fixed_matrix", "regenerate or --check the 20 fixed VM diagnostics"),
     ],
@@ -28,7 +28,7 @@ COMMANDS = {
         ("scaling", "scaling", "data-structure scaling workloads across sizes"),
         ("compile corpus", "compile_corpus", "generate the front-end compile corpus"),
         ("compile probe", "compile_probe", "build one compile probe against a checkout"),
-        ("compile probes", "compile_probes", "build the Oxide and QuickJS compile probes"),
+        ("compile probes", "compile_probes", "build the Tachyon and QuickJS compile probes"),
         ("compile matrix", "compile_matrix", "compile-only time across probes"),
     ],
     "Explain": [

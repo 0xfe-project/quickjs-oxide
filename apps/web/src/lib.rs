@@ -1,10 +1,10 @@
 use js_sys::{Object, Reflect};
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     CompleteOrdinaryPropertyDescriptor, Context, Runtime, RuntimeError, RuntimeOptions, Value,
 };
-use quickjs_oxide::engine::api::number_to_string;
-use quickjs_oxide::{QUICKJS_COMPAT_VERSION, QUICKJS_OXIDE_VERSION};
-use quickjs_oxide_web_host::WebHost;
+use tachyon::engine::api::number_to_string;
+use tachyon::{REFERENCE_VERSION, TACHYON_VERSION};
+use tachyon_web_host::WebHost;
 
 use wasm_bindgen::prelude::*;
 
@@ -18,7 +18,7 @@ const WEB_NATIVE_DEPTH_LIMIT: u32 = 600;
 /// frame never runs past it before the check trips.
 const WEB_NATIVE_STACK_BUDGET: usize = 512 << 10;
 
-const BUILD_COMMIT: &str = match option_env!("QUICKJS_OXIDE_COMMIT") {
+const BUILD_COMMIT: &str = match option_env!("TACHYON_COMMIT") {
     Some(commit) => commit,
     None => "local",
 };
@@ -64,7 +64,7 @@ impl EvalResult {
     }
 }
 
-/// Evaluate one isolated script with quickjs-oxide's Rust compiler and runtime.
+/// Evaluate one isolated script with tachyon's Rust compiler and runtime.
 ///
 /// A fresh runtime and realm are used for every call. The completion is returned
 /// as a plain JavaScript object with stable `ok`, `kind`, and `text` fields.
@@ -77,16 +77,16 @@ pub fn evaluate(source: &str) -> JsValue {
 #[wasm_bindgen]
 pub fn engine_metadata() -> JsValue {
     let object = Object::new();
-    set_result_field(&object, "engine", &JsValue::from_str("quickjs-oxide"));
+    set_result_field(&object, "engine", &JsValue::from_str("tachyon"));
     set_result_field(
         &object,
         "crateVersion",
-        &JsValue::from_str(QUICKJS_OXIDE_VERSION),
+        &JsValue::from_str(TACHYON_VERSION),
     );
     set_result_field(
         &object,
-        "quickjsTarget",
-        &JsValue::from_str(&format!("QuickJS {QUICKJS_COMPAT_VERSION}")),
+        "referenceVersion",
+        &JsValue::from_str(&format!("{REFERENCE_VERSION}")),
     );
     set_result_field(&object, "buildCommit", &JsValue::from_str(BUILD_COMMIT));
     set_result_field(&object, "canBlock", &JsValue::from_bool(WEB_CAN_BLOCK));

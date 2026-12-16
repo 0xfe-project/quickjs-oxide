@@ -1140,7 +1140,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_limb_width_matches_quickjs_twos_complement_normalization() {
+    fn signed_limb_width_matches_reference_twos_complement_normalization() {
         assert_eq!(JsBigInt::from(i64::MAX).signed_limb_len(), 1);
         assert_eq!(JsBigInt::from(i64::MIN).signed_limb_len(), 1);
         assert_eq!(bigint("9223372036854775808").signed_limb_len(), 2);
@@ -1493,7 +1493,7 @@ mod tests {
     }
 
     #[test]
-    fn shift_preserves_quickjs_unguarded_sign_limb_extension() {
+    fn shift_preserves_reference_unguarded_sign_limb_extension() {
         let boundary_count = JsBigInt::from(MAX_BIGINT_BITS - 1);
         let boundary = JsBigInt::one().shl(&boundary_count).unwrap();
         assert_eq!(boundary.signed_limb_len(), MAX_BIGINT_LIMBS + 1);
@@ -1595,7 +1595,7 @@ mod tests {
     }
 
     #[test]
-    fn conversion_to_f64_rounds_ties_to_even_and_overflows_like_quickjs() {
+    fn conversion_to_f64_rounds_ties_to_even_and_overflows_like_reference() {
         assert_eq!(JsBigInt::from(42).to_f64(), 42.0);
         assert_eq!(bigint("9007199254740993").to_f64(), 9_007_199_254_740_992.0);
         assert_eq!(bigint("9007199254740995").to_f64(), 9_007_199_254_740_996.0);
@@ -1634,8 +1634,8 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_2026_as_uint_n_preserves_signed_limb_quirks() {
-        // These results were verified against qjs 2026-06-04. They differ from
+    fn reference_2026_as_uint_n_preserves_signed_limb_quirks() {
+        // These results were verified against tachyon 2026-06-04. They differ from
         // ECMA-262/Node, but observable baseline parity takes precedence here.
         assert_eq!(
             JsBigInt::from(-1).as_uint_n(64).unwrap(),

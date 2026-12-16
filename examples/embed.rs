@@ -1,4 +1,4 @@
-//! The walk-through of the "Embed quickjs-oxide" docs page; every value the
+//! The walk-through of the "Embed tachyon" docs page; every value the
 //! page shows is asserted here.
 //!
 //! ```sh
@@ -6,8 +6,8 @@
 //! ```
 
 // docs:start imports
-use quickjs_oxide::engine::api::core::{JsString, QjsHelpers, Runtime, RuntimeError, Value};
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::{JsString, CliHelpers, Runtime, RuntimeError, Value};
+use tachyon_host::SystemHost;
 // docs:end imports
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -111,8 +111,8 @@ fn console() -> Result<(), Box<dyn std::error::Error>> {
         Value::String(JsString::from_static("undefined"))
     );
 
-    // Add qjs's print and console.log; they write through the host (stdout here).
-    context.install_qjs_helpers(&QjsHelpers::default())?;
+    // Add tachyon's print and console.log; they write through the host (stdout here).
+    context.install_tachyon_helpers(&CliHelpers::default())?;
     context.eval("console.log('hello from JavaScript')")?;
     // docs:end console
     Ok(())

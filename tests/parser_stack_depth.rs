@@ -4,14 +4,14 @@
 //! overflow` instead of overflowing the host stack. The parser charges each
 //! recursive production against a weighted budget whose depths approximate
 //! QuickJS 2026-06-04, and backs it with a physical host-stack check. The
-//! tests run on an explicitly sized thread, as the `qjs` CLI does.
+//! tests run on an explicitly sized thread, as the `tachyon` CLI does.
 //!
 //! QuickJS's own first-throw depths depend on the C compiler that built it,
-//! so the differential test against `QJS_ORACLE` checks agreement within a
+//! so the differential test against `REFERENCE_ORACLE` checks agreement within a
 //! tolerance band rather than at one exact depth.
 
-use quickjs_oxide::engine::api::core::{Context, Runtime, RuntimeError, Value};
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::{Context, Runtime, RuntimeError, Value};
+use tachyon_host::SystemHost;
 
 /// Host stack for the evaluation thread. Rust parser frames are larger than
 /// the C engine's, so reaching the reference nesting depths for the heaviest
@@ -258,7 +258,7 @@ fn run_on_parser_stack<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'sta
         .name("parser-stack-depth".to_owned())
         .stack_size(TEST_STACK_SIZE)
         .spawn(|| {
-            quickjs_oxide::engine::api::core::declare_thread_stack(TEST_STACK_SIZE);
+            tachyon::engine::api::core::declare_thread_stack(TEST_STACK_SIZE);
             task()
         })
         .unwrap()
@@ -412,8 +412,8 @@ const ORACLE_TOLERANCE_PERCENT: usize = 10;
 
 #[test]
 fn pinned_oracle_agrees_outside_the_tolerance_band() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP parser-depth differential: set QJS_ORACLE to the pinned qjs");
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP parser-depth differential: set REFERENCE_ORACLE to the pinned qjs");
         return;
     };
     run_on_parser_stack(move || {
@@ -476,7 +476,7 @@ fn oracle_program(form: &Form, depth: usize) -> String {
 #[cfg(target_os = "linux")]
 #[test]
 fn unlimited_stack_limit_accepts_shallow_source() {
-    const CHILD_ENV: &str = "QJS_OXIDE_UNLIMITED_STACK_CHILD";
+    const CHILD_ENV: &str = "CLI_TACHYON_UNLIMITED_STACK_CHILD";
     if std::env::var_os(CHILD_ENV).is_some() {
         let runtime = Runtime::new_with_host_services(SystemHost::default());
         let mut context = runtime.new_context().expect("create context");

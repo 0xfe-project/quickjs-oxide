@@ -7,8 +7,8 @@
 //! rejects it. Output is `compile_ns:<ns>` followed by one line per counter;
 //! byte counters are requested sizes, `peak_live_bytes` is the high-water mark
 //! of outstanding allocations observed during the compile call.
-use quickjs_oxide::engine::api::core::Runtime;
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::Runtime;
+use tachyon_host::SystemHost;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{env, fs, time::Instant};
@@ -92,7 +92,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 fn main() {
     let path = env::args().nth(1).expect("source path");
     if path == "--version" {
-        println!("oxide-compile-alloc-probe 1");
+        println!("tachyon-compile-alloc-probe 1");
         return;
     }
     let source = fs::read_to_string(&path).expect("UTF-8 benchmark source");

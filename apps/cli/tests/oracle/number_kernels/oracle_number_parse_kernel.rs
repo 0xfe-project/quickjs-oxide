@@ -1,10 +1,10 @@
 use std::process::Command;
 
-use quickjs_oxide::engine::api::core::JsString;
+use tachyon::engine::api::core::JsString;
 
 #[test]
-fn number_parse_kernel_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("Number parser differential");
+fn number_parse_kernel_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("Number parser differential");
 
     let mut inputs = [
         "",
@@ -108,7 +108,7 @@ for (var i = 0; i < inputs.length; i++) print(bits(parseFloat(inputs[i])));
     // Keep the generated corpus out of argv: Linux CI has a substantially
     // smaller ARG_MAX than macOS.
     let path = std::env::temp_dir().join(format!(
-        "quickjs-oxide-number-parse-{}.js",
+        "tachyon-number-parse-{}.js",
         std::process::id()
     ));
     std::fs::write(&path, &source).expect("write the Number parser script");
@@ -124,10 +124,10 @@ for (var i = 0; i < inputs.length; i++) print(bits(parseFloat(inputs[i])));
         );
         output.stdout
     };
-    let (oxide, quickjs) = (run(env!("CARGO_BIN_EXE_qjs").as_ref()), run(&oracle));
+    let (tachyon, reference) = (run(env!("CARGO_BIN_EXE_tachyon").as_ref()), run(&oracle));
     let _ = std::fs::remove_file(&path);
     assert!(
-        oxide == quickjs,
+        tachyon == reference,
         "parseInt/parseFloat differ from pinned QuickJS"
     );
 }

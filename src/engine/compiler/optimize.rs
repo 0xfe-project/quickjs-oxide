@@ -12,7 +12,7 @@ use crate::source::SourceOffset;
 /// QuickJS `resolve_labels` folds this deliberately narrow constant set before
 /// `compute_stack_size`. Keep instruction slots stable with Nops so existing
 /// IR-index jump remapping and debug PCs remain valid.
-pub(super) fn fold_quickjs_constant_branches(code: &mut [Instruction]) {
+pub(super) fn fold_reference_constant_branches(code: &mut [Instruction]) {
     // Most functions contain no foldable constant/conditional pair. Materialize
     // the original entry map only when the first such pair needs it, before any
     // rewrite; subsequent folds must use those same original structural entries.
@@ -55,7 +55,7 @@ pub(super) fn fold_quickjs_constant_branches(code: &mut [Instruction]) {
     }
 }
 
-pub(super) fn apply_quickjs_late_throw_sites(
+pub(super) fn apply_reference_late_throw_sites(
     code: &[Instruction],
     pc_sites: &mut [Option<SourceOffset>],
 ) -> Result<(), Error> {
@@ -234,7 +234,7 @@ pub(super) fn apply_quickjs_late_throw_sites(
         }
 
         // `resolve_labels` folds the same adjacent constant-condition forms
-        // as `fold_quickjs_constant_branches`. A non-taken branch releases its
+        // as `fold_reference_constant_branches`. A non-taken branch releases its
         // forward label before a following late throw is visited; a taken one
         // becomes a terminal Goto whose target reference remains live.
         let constant_truthy = match code[index] {
@@ -387,7 +387,7 @@ pub(super) fn apply_quickjs_late_throw_sites(
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_quickjs_late_throw_sites, fold_quickjs_constant_branches};
+    use super::{apply_reference_late_throw_sites, fold_reference_constant_branches};
     use crate::engine::code::bytecode::Instruction;
 
     #[test]
@@ -396,7 +396,7 @@ mod tests {
         // The first rewrite removes the only branch to PC 4. The second
         // candidate must still see the original entry map and remain intact.
         let mut code = [Nop, PushFalse, IfTrue(4), PushTrue, IfTrue(6), Nop, Return];
-        fold_quickjs_constant_branches(&mut code);
+        fold_reference_constant_branches(&mut code);
         assert!(matches!(code[1], Nop));
         assert!(matches!(code[2], Nop));
         assert!(matches!(code[3], PushTrue));
@@ -412,10 +412,10 @@ mod tests {
         let code = [PushI32(1), Return, Nop];
         let original = [start, None, dead];
         let mut sites = original;
-        apply_quickjs_late_throw_sites(&code, &mut sites).unwrap();
+        apply_reference_late_throw_sites(&code, &mut sites).unwrap();
         assert_eq!(sites, original);
         assert_eq!(
-            apply_quickjs_late_throw_sites(&code, &mut [])
+            apply_reference_late_throw_sites(&code, &mut [])
                 .unwrap_err()
                 .message(),
             "lowered instructions and source markers have different lengths"
@@ -425,7 +425,7 @@ mod tests {
         for target in [Goto(9), IfTrue(9), IfFalse(9), Catch(9), Gosub(9)] {
             let code = [Return, target];
             assert_eq!(
-                apply_quickjs_late_throw_sites(&code, &mut [start, dead])
+                apply_reference_late_throw_sites(&code, &mut [start, dead])
                     .unwrap_err()
                     .message(),
                 "jump target is out of bounds"
@@ -434,7 +434,7 @@ mod tests {
         // A late throw with no labels still requires the ordered dead-source
         // projection: it inherits the final source marker after its terminal.
         let mut sites = [start, dead];
-        apply_quickjs_late_throw_sites(&[ThrowReadOnly(0), Nop], &mut sites).unwrap();
+        apply_reference_late_throw_sites(&[ThrowReadOnly(0), Nop], &mut sites).unwrap();
         assert_eq!(sites, [dead, dead]);
     }
 }

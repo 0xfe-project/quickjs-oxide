@@ -3,8 +3,8 @@ use crate::runtime_completion_oracle::compile;
 use crate::runtime_completion_oracle::observe_rust_result;
 use crate::runtime_observation::utf16;
 use crate::support::regexp_probe_oracle::{MatchProbe, run_compile_probes, run_match_probes};
-use oxide_regexp::{CompileErrorKind, execute};
-use quickjs_oxide::engine::api::core::JsString;
+use tachyon_regexp::{CompileErrorKind, execute};
+use tachyon::engine::api::core::JsString;
 use std::ffi::OsStr;
 
 // Differential lock for pinned QuickJS 2026-06-04 Unicode property escapes.
@@ -190,7 +190,7 @@ const COMPILE_CASES: &[CompileCase] = &[
 
 #[test]
 fn regexp_unicode_property_oracle_vectors_self_check() {
-    let oracle = require_qjs_oracle!("RegExp Unicode property oracle self-check");
+    let oracle = require_reference_oracle!("RegExp Unicode property oracle self-check");
 
     let cases = match_cases();
     let observations = run_match_oracle(&oracle, &cases);
@@ -215,8 +215,8 @@ fn regexp_unicode_property_oracle_vectors_self_check() {
 }
 
 #[test]
-fn regexp_unicode_properties_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("RegExp Unicode property differential");
+fn regexp_unicode_properties_match_pinned_reference() {
+    let oracle = require_reference_oracle!("RegExp Unicode property differential");
 
     let cases = match_cases();
     let oracle_observations = run_match_oracle(&oracle, &cases);
@@ -227,7 +227,7 @@ fn regexp_unicode_properties_match_pinned_quickjs() {
         let actual = observe_rust_match(case);
         if actual != *expected {
             failures.push(format!(
-                "match case {index}: {}\npattern: {:?}\nflags: {:?}\ninput: {:?}\noxide: {actual:?}\noracle: {expected:?}",
+                "match case {index}: {}\npattern: {:?}\nflags: {:?}\ninput: {:?}\ntachyon: {actual:?}\noracle: {expected:?}",
                 case.label, case.pattern, case.flags, case.input,
             ));
         }
@@ -238,7 +238,7 @@ fn regexp_unicode_properties_match_pinned_quickjs() {
         let actual = observe_rust_compile(case);
         if actual != *expected {
             failures.push(format!(
-                "compile case {index}: {}\npattern: {:?}\nflags: {:?}\noxide: {actual:?}\noracle: {expected:?}",
+                "compile case {index}: {}\npattern: {:?}\nflags: {:?}\ntachyon: {actual:?}\noracle: {expected:?}",
                 case.label, case.pattern, case.flags,
             ));
         }
@@ -546,7 +546,7 @@ fn observe_rust_match(case: &MatchCase) -> String {
             );
         }
     };
-    match execute(&oxide_regexp::ScratchCache::new(), &program, &case.input, 0) {
+    match execute(&tachyon_regexp::ScratchCache::new(), &program, &case.input, 0) {
         Ok(result) => observe_rust_result(result.as_ref(), &case.input),
         Err(error) => format!("ExecError|{error}"),
     }

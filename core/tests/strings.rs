@@ -1,6 +1,6 @@
 //! Interning, property keys, symbols and BigInt records.
 
-use oxide_core::{AtomMode, Heap, KeyKind, ObjectKind, PropertyFlags, PropertyKey, Value};
+use tachyon_core::{AtomMode, Heap, KeyKind, ObjectKind, PropertyFlags, PropertyKey, Value};
 
 #[test]
 fn interning_is_by_content() {

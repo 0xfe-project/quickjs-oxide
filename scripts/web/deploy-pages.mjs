@@ -180,11 +180,11 @@ function configuration(environment) {
     throw new TypeError("GITHUB_SHA must be an exact lowercase commit SHA");
   }
   const artifactId = Number(
-    requiredString(environment, "QUICKJS_OXIDE_PAGES_ARTIFACT_ID"),
+    requiredString(environment, "TACHYON_PAGES_ARTIFACT_ID"),
   );
   if (!Number.isSafeInteger(artifactId) || artifactId <= 0) {
     throw new TypeError(
-      "QUICKJS_OXIDE_PAGES_ARTIFACT_ID must be a positive safe integer",
+      "TACHYON_PAGES_ARTIFACT_ID must be a positive safe integer",
     );
   }
 
@@ -198,14 +198,14 @@ function configuration(environment) {
     owner,
     pollIntervalMs: optionalInteger(
       environment,
-      "QUICKJS_OXIDE_PAGES_POLL_INTERVAL_MS",
+      "TACHYON_PAGES_POLL_INTERVAL_MS",
       DEFAULT_POLL_INTERVAL_MS,
       1,
       60_000,
     ),
     pollTimeoutMs: optionalInteger(
       environment,
-      "QUICKJS_OXIDE_PAGES_POLL_TIMEOUT_MS",
+      "TACHYON_PAGES_POLL_TIMEOUT_MS",
       DEFAULT_POLL_TIMEOUT_MS,
       1,
       MAX_POLL_TIMEOUT_MS,
@@ -213,7 +213,7 @@ function configuration(environment) {
     repository,
     requestTimeoutMs: optionalInteger(
       environment,
-      "QUICKJS_OXIDE_PAGES_REQUEST_TIMEOUT_MS",
+      "TACHYON_PAGES_REQUEST_TIMEOUT_MS",
       DEFAULT_REQUEST_TIMEOUT_MS,
       100,
       120_000,
@@ -235,7 +235,7 @@ async function requestOidcToken(config, fetchImpl) {
     headers: {
       accept: "application/json",
       authorization: `Bearer ${config.oidcRequestToken}`,
-      "user-agent": "quickjs-oxide-pages-deployer",
+      "user-agent": "tachyon-pages-deployer",
     },
     label: "Actions OIDC endpoint",
     method: "GET",
@@ -257,7 +257,7 @@ function githubHeaders(config) {
     accept: "application/vnd.github+json",
     authorization: `${authorizationScheme} ${config.githubToken}`,
     "content-type": "application/json",
-    "user-agent": "quickjs-oxide-pages-deployer",
+    "user-agent": "tachyon-pages-deployer",
     "x-github-api-version": "2022-11-28",
   };
 }

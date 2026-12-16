@@ -272,7 +272,7 @@ impl<'a> CEmitter<'a> {
         writeln!(self.out, "#define TACHYON_GC_STRESS_INTERVAL {}U", self.config.gc_stress_interval)?;
         writeln!(self.out, "#endif\n")?;
 
-        // Fast inline NaN-boxing & JS numeric helpers matching oxide_core::Value
+        // Fast inline NaN-boxing & JS numeric helpers matching tachyon_core::Value
         self.out.push_str(r#"
 #if defined(__GNUC__) || defined(__clang__)
 #define TACHYON_ALWAYS_INLINE static inline __attribute__((always_inline))

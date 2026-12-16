@@ -204,7 +204,7 @@ def paired_report(results, baseline, candidate, *, aa_results=None,
         elif gate == "noninferior":
             row["gate_passed"] = row["gain_ci95_percent"][0] > -NONINFERIORITY_PERCENT
     return {
-        "schema": "oxide-paired-gains-v2", "metric": "fixed-time",
+        "schema": "tachyon-paired-gains-v2", "metric": "fixed-time",
         "baseline": baseline, "candidate": candidate,
         "statistics": {
             "estimator": "median of paired percent gains; positive means faster",

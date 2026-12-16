@@ -108,7 +108,7 @@ pub struct FunctionMetadata {
     pub strict: bool,
     /// QuickJS `strip_var_debug`: this function sampled StripDebug and has no
     /// syntactic direct eval, so ordinary local/closure names are hidden from
-    /// TDZ diagnostics even when Oxide retains them as semantic metadata.
+    /// TDZ diagnostics even when Tachyon retains them as semantic metadata.
     pub strip_variable_debug: bool,
     /// Authenticates the parentless callable owned by one Module record. A
     /// nested function may never carry this bit.
@@ -189,7 +189,7 @@ pub enum ConstructorKind {
 ///
 /// QuickJS compiles public instance fields and the ordered static element
 /// sequence into hidden functions, with every static block represented by a
-/// nested hidden child.  Oxide preserves those three distinct authorities in
+/// nested hidden child.  Tachyon preserves those three distinct authorities in
 /// typed metadata even though all three execute as ordinary synchronous
 /// bytecode call frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -423,7 +423,7 @@ pub struct EvalRootBinding<Name> {
     pub is_lexical: bool,
     pub is_const: bool,
     pub kind: ClosureVariableKind,
-    /// Catch parameters are represented as lexical locals by the Oxide IR,
+    /// Catch parameters are represented as lexical locals by the Tachyon IR,
     /// but pinned QuickJS permits sloppy eval `var` to reuse their live cell.
     /// Retain that declaration-only distinction without weakening ordinary
     /// lexical reads, TDZ checks, or closure metadata.

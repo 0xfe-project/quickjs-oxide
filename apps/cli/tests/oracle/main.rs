@@ -5,9 +5,9 @@ mod common;
 mod support;
 use common::runtime as runtime_oracle;
 use support::{
-    object_graph_observation, oracle_cases, quickjs_argv_completion_oracle,
-    quickjs_array_completion_oracle, quickjs_oracle, quickjs_raw_source_oracle,
-    quickjs_syntax_diagnostic_oracle, runtime_completion_oracle, runtime_observation,
+    object_graph_observation, oracle_cases, reference_argv_completion_oracle,
+    reference_array_completion_oracle, reference_oracle, reference_raw_source_oracle,
+    reference_syntax_diagnostic_oracle, runtime_completion_oracle, runtime_observation,
 };
 
 mod raw_json_module_bytes;

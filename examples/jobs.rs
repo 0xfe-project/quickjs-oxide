@@ -6,7 +6,7 @@
 //! cargo run --quiet --example jobs
 //! ```
 
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     JsString, ObjectRef, PendingJobOutcome, PromiseState, Runtime, RuntimeError, Value,
 };
 

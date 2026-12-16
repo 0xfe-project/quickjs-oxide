@@ -550,7 +550,7 @@ fn async_generator_class_methods_compose_method_grammar_with_the_async_driver() 
 }
 
 #[test]
-fn async_class_method_contextual_boundaries_match_quickjs() {
+fn async_class_method_contextual_boundaries_match_reference() {
     for source in [
         "class C { async method(){ return await 1; } }",
         "class C { static async ['computed'](){ return await 1; } }",
@@ -647,7 +647,7 @@ fn await_arrow_like_sequences_keep_async_diagnostic_precedence() {
 }
 
 #[test]
-fn async_object_method_contextual_boundaries_match_quickjs() {
+fn async_object_method_contextual_boundaries_match_reference() {
     for source in [
         "({ async method(){ return await 1; } });",
         "({ async ['computed'](value = (nested = (await) => await) => nested){ return await value; } });",
@@ -743,7 +743,7 @@ fn async_arrows_publish_arrow_grammar_async_execution_and_full_source_ranges() {
 }
 
 #[test]
-fn async_arrow_lexical_context_matches_quickjs_token_timing() {
+fn async_arrow_lexical_context_matches_reference_token_timing() {
     for source in [
         "const arrow = async value => await value;",
         "const arrow = async await => 42;",
@@ -830,7 +830,7 @@ fn async_arrow_lexical_context_matches_quickjs_token_timing() {
 }
 
 #[test]
-fn async_function_lexical_context_and_async_generator_frontiers_match_quickjs() {
+fn async_function_lexical_context_and_async_generator_frontiers_match_reference() {
     for source in [
         "async function await(){}",
         "async function outer(){ function inner(){ var await=1; return await; } return await inner(); }",
@@ -880,7 +880,7 @@ fn async_function_lexical_context_and_async_generator_frontiers_match_quickjs() 
 }
 
 #[test]
-fn function_expression_await_name_preserves_quickjs_parent_token_asymmetry() {
+fn function_expression_await_name_preserves_reference_parent_token_asymmetry() {
     for source in [
         "async function outer(){ return function await(){}; }",
         "async function outer(){ return function* await(){}; }",

@@ -6,8 +6,8 @@ use std::ffi::OsStr;
 use std::process::Command;
 
 #[test]
-fn script_for_capture_survives_a_following_eval_like_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("lexical-for cross-eval differential");
+fn script_for_capture_survives_a_following_eval_like_pinned_reference() {
+    let oracle = require_reference_oracle!("lexical-for cross-eval differential");
     let setup = "Function.saved=undefined;for(let value=0;value<1;value++){Function.saved=function(){return value};}";
     let observation = "Function.saved()+'|'+typeof value";
 

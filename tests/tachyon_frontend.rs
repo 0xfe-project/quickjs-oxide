@@ -1,6 +1,6 @@
 #![cfg(feature = "tachyon-frontend")]
 
-use quickjs_oxide::engine::api::core::{EvalOptions, Runtime, RuntimeError, Value};
+use tachyon::engine::api::core::{EvalOptions, Runtime, RuntimeError, Value};
 
 fn eval(source: &str, filename: &str) -> Value {
     let runtime = Runtime::new();
@@ -94,7 +94,7 @@ fn jsx_and_tsx_lower_to_the_classic_factory() {
 }
 
 #[test]
-fn quickjs_syntax_diagnostics_stay_authoritative_for_javascript() {
+fn reference_syntax_diagnostics_stay_authoritative_for_javascript() {
     let runtime = Runtime::new();
     let context = runtime.new_context().unwrap();
     let error = context.eval("let = ;").unwrap_err();

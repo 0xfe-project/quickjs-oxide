@@ -135,7 +135,7 @@ oracle_dir=$("$script_dir/quickjs/build-quickjs-oracle.sh" --test262-oracles)
     || die "pinned QuickJS headers/library are missing: $oracle_dir"
 command -v "${CC:-cc}" >/dev/null 2>&1 || die "C compiler is missing: ${CC:-cc}"
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-c-oracles.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-c-oracles.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
 link_flags=(-lm -lpthread)
 if [[ "$(uname -s)" == Linux ]]; then

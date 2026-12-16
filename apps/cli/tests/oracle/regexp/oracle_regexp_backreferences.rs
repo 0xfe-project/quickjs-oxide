@@ -2,8 +2,8 @@ use crate::runtime_completion_oracle::compile;
 use crate::runtime_completion_oracle::observe_rust_result as observe_rust;
 use crate::runtime_observation::utf16;
 use crate::support::regexp_probe_oracle::{MatchProbe, run_match_probes};
-use oxide_regexp::{CompileErrorKind, execute};
-use quickjs_oxide::engine::api::core::JsString;
+use tachyon_regexp::{CompileErrorKind, execute};
+use tachyon::engine::api::core::JsString;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 
@@ -16,8 +16,8 @@ struct MatchCase {
 }
 
 #[test]
-fn regexp_backreferences_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("RegExp backreference differential");
+fn regexp_backreferences_match_pinned_reference() {
+    let oracle = require_reference_oracle!("RegExp backreference differential");
 
     let cases = match_cases();
     let oracle_observations = run_match_oracle(&oracle, &cases);
@@ -32,7 +32,7 @@ fn regexp_backreferences_match_pinned_quickjs() {
                 case.label
             )
         });
-        let result = execute(&oxide_regexp::ScratchCache::new(), &program, &case.input, 0)
+        let result = execute(&tachyon_regexp::ScratchCache::new(), &program, &case.input, 0)
             .unwrap_or_else(|error| {
                 panic!(
                     "Rust RegExp execution failed at case {index} ({}): {error}",
@@ -49,8 +49,8 @@ fn regexp_backreferences_match_pinned_quickjs() {
 }
 
 #[test]
-fn unicode_decimal_escape_errors_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("RegExp decimal syntax differential");
+fn unicode_decimal_escape_errors_match_pinned_reference() {
+    let oracle = require_reference_oracle!("RegExp decimal syntax differential");
 
     let cases = [
         (r"\1", "u"),
@@ -307,7 +307,7 @@ for (var __qjo_i = 0; __qjo_i < __qjo_cases.length; __qjo_i++) {
 }
 "#,
     );
-    super::quickjs_indexed_oracle::eval_indexed_plain_lines(
+    super::reference_indexed_oracle::eval_indexed_plain_lines(
         oracle,
         &source,
         cases.len(),

@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     FunctionOptions, JsString, NativeErrorKind, PromiseCapability, Runtime, RuntimeError, Scope,
     Value,
 };
@@ -24,7 +24,7 @@ fn main() -> Result<(), RuntimeError> {
     let runtime = Runtime::new();
     let context = runtime.context();
     // `print`, which the scripts below use.
-    context.install_qjs_helpers(&Default::default())?;
+    context.install_tachyon_helpers(&Default::default())?;
     let global = context.global_object()?;
 
     // docs:start typed-function

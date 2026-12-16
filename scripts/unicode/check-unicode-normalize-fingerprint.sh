@@ -61,7 +61,7 @@ verify_source cutils.c \
 verify_source cutils.h \
     d2da6d06a75b9e6c116c82b7a41df6bcc170c8b1779f374fa953ecf688eda647
 
-tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-unicode-normalize.XXXXXX")
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-unicode-normalize.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT HUP INT TERM
 
 cc -std=c11 -O2 -I "$source_dir" \

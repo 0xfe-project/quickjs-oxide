@@ -17,7 +17,7 @@ from .common import V8_V7_SOURCE_COMMIT, digest
 
 OCTANE_SOURCE_COMMIT = "570ad1ccfe86e3eecba0636c8f932ac08edec517"
 AWFY_SOURCE_COMMIT = "74306fec151070fd07157cefeacf19e7e0bcdc89"
-MARKER = "__oxide_suite_fixed_complete__"
+MARKER = "__tachyon_suite_fixed_complete__"
 PRELUDE = 'if (typeof print === "undefined") globalThis.print = (...a) => console.log(...a);\n'
 
 # Item -> (source files after base.js, {Benchmark name: run() calls}).
@@ -95,7 +95,7 @@ def suite_driver(suite, item, plan):
     repeated run, TearDown) without its clock or score.
     """
     return f"""
-// OXIDE FIXED-WORK DRIVER: frozen run() counts; no clock reads and no Score.
+// TACHYON FIXED-WORK DRIVER: frozen run() counts; no clock reads and no Score.
 (function () {{
   var plan = {json.dumps(plan)};
   var suites = BenchmarkSuite.suites, completed = [];

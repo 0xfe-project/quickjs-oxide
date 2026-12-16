@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use quickjs_oxide::engine::api::core::Host;
-use quickjs_oxide::engine::api::core::test262::{
+use tachyon::engine::api::core::Host;
+use tachyon::engine::api::core::test262::{
     Diagnostic, Failure, ModuleResolver, ModuleStep, Settled, Worker,
 };
 
@@ -20,7 +20,7 @@ use super::super::requirements::{
 use super::super::{Variant, WorkerOptions};
 use super::{
     ExceptionDiagnostic, classify_async_print_log, classify_completion, classify_normal,
-    first_quickjs_stack_source_location,
+    first_reference_stack_source_location,
 };
 
 /// What the shared worker prologue established about the test.
@@ -76,7 +76,7 @@ fn diagnostic(diagnostic: Diagnostic) -> ExceptionDiagnostic {
         (None, None) => diagnostic
             .stack
             .as_deref()
-            .and_then(first_quickjs_stack_source_location)
+            .and_then(first_reference_stack_source_location)
             .map_or((None, None), |(line, column)| (Some(line), Some(column))),
         position => position,
     };
@@ -108,7 +108,7 @@ pub(super) fn run_worker(test: WorkerTest<'_>) -> Result<WorkerResult, String> {
     let async_test = metadata.is_async();
     let mut worker = Worker::new(
         !metadata.flags.contains("CanBlockIsFalse"),
-        Box::new(quickjs_oxide_host::SystemHost::default().into_core()),
+        Box::new(tachyon_host::SystemHost::default().into_core()),
     )
     .map_err(|error| format!("create worker runtime: {error}"))?;
     let goal = if exact_module.is_some_and(ExactModuleTest::is_fixture_graph) {

@@ -9,9 +9,9 @@ use crate::runtime_observation::{
     primitive_value_text_with_rust_float, string_property, string_property_with_read_context,
 };
 use crate::runtime_oracle::{error_string_property as runtime_error_string_property, value_type};
-use oxide_regexp::{CompileError, CompileErrorKind, CompiledRegExp, execute};
-use quickjs_oxide::engine::api::core::JsString;
-use quickjs_oxide::engine::api::core::{Context, ObjectRef, Runtime, RuntimeError, Value};
+use tachyon_regexp::{CompileError, CompileErrorKind, CompiledRegExp, execute};
+use tachyon::engine::api::core::JsString;
+use tachyon::engine::api::core::{Context, ObjectRef, Runtime, RuntimeError, Value};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::process::Command;
@@ -159,7 +159,7 @@ pub(crate) fn compare_read_context_eval_completion_cases_with_prelude(
     group: &str,
     cases: &[(&str, &str)],
 ) {
-    let oracle = require_qjs_oracle!("{group}");
+    let oracle = require_reference_oracle!("{group}");
     let mut failures = Vec::new();
     for &(description, original_source) in cases {
         let (runtime, mut context) = host_runtime_context();
@@ -173,10 +173,10 @@ pub(crate) fn compare_read_context_eval_completion_cases_with_prelude(
             primitive_value_text,
             ErrorPropertyStyle::ReadContext,
         );
-        let expected = crate::quickjs_oracle::observe_completion(&oracle, &source, description);
+        let expected = crate::reference_oracle::observe_completion(&oracle, &source, description);
         if actual != expected {
             failures.push(format!(
-                "{description}\nsource: {original_source:?}\noxide: {actual:?}\noracle: {expected:?}",
+                "{description}\nsource: {original_source:?}\ntachyon: {actual:?}\noracle: {expected:?}",
             ));
         }
     }
@@ -290,7 +290,7 @@ pub(crate) fn observe_array_aware_eval(
 }
 
 pub(crate) fn observe_rust_result(
-    result: Option<&oxide_regexp::RegExpMatch>,
+    result: Option<&tachyon_regexp::RegExpMatch>,
     input: &[u16],
 ) -> String {
     let Some(result) = result else {
@@ -345,12 +345,12 @@ function __completion(callback){
 }
 "#;
 
-/// Compiles `pattern` with `flags` on `quickjs-oxide-regexp`, as a RegExp literal does.
+/// Compiles `pattern` with `flags` on `tachyon-regexp`, as a RegExp literal does.
 pub(crate) fn compile(
     pattern: &JsString,
     flags: &JsString,
 ) -> Result<CompiledRegExp, CompileError> {
-    oxide_regexp::compile(
+    tachyon_regexp::compile(
         &pattern.utf16_units().collect::<Vec<_>>(),
         &flags.utf16_units().collect::<Vec<_>>(),
     )
@@ -371,7 +371,7 @@ pub(crate) fn observe_rust_match(case: &MatchCase) -> String {
         }
     };
     match execute(
-        &oxide_regexp::ScratchCache::new(),
+        &tachyon_regexp::ScratchCache::new(),
         &program,
         &case.input,
         case.start,

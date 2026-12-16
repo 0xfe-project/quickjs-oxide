@@ -7,7 +7,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         eprintln!(
-            "Usage: tachyon-aotc <input.js|ts> [-o <output>] [--release] [--gc-stress=N] [--emit-c <path>] [--emit-js <path>]"
+            "Usage: tachyonc <input.js|ts> [-o <output>] [--release] [--gc-stress=N] [--emit-c <path>] [--emit-js <path>]"
         );
         return ExitCode::from(2);
     }

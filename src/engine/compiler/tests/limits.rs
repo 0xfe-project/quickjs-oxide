@@ -2,7 +2,7 @@ use super::*;
 use crate::engine::test_support::test_context;
 
 #[test]
-fn quickjs_argument_slot_limit_uses_catchable_internal_error() {
+fn reference_argument_slot_limit_uses_catchable_internal_error() {
     let parameters = std::iter::repeat_n("a", MAX_LOCAL_VARIABLES + 1)
         .collect::<Vec<_>>()
         .join(",");
@@ -28,7 +28,7 @@ fn quickjs_argument_slot_limit_uses_catchable_internal_error() {
 }
 
 #[test]
-fn quickjs_call_argument_boundary_materializes_stack_overflow() {
+fn reference_call_argument_boundary_materializes_stack_overflow() {
     let arguments = std::iter::repeat_n("0", MAX_CALL_ARGUMENTS)
         .collect::<Vec<_>>()
         .join(",");
@@ -78,7 +78,7 @@ fn quickjs_call_argument_boundary_materializes_stack_overflow() {
 }
 
 #[test]
-fn quickjs_template_stack_overflow_is_deferred_until_after_parsing() {
+fn reference_template_stack_overflow_is_deferred_until_after_parsing() {
     // Each substitution is one concat argument; the kept receiver and
     // method let 65,532 arguments exactly reach JS_STACK_SIZE_MAX.
     let largest_valid = "${0}".repeat(MAX_BYTECODE_STACK - 2);
@@ -128,7 +128,7 @@ fn quickjs_template_stack_overflow_is_deferred_until_after_parsing() {
 }
 
 #[test]
-fn quickjs_closure_slot_limit_is_65534_and_uses_internal_error() {
+fn reference_closure_slot_limit_is_65534_and_uses_internal_error() {
     let span = Span::new(Position::new(0, 1, 1), Position::new(0, 1, 1));
     let mut names = NameTable::new();
     let mut function = FunctionIr::new(

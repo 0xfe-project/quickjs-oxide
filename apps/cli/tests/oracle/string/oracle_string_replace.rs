@@ -28,7 +28,7 @@ const RECURSION_CASES: &[(&str, &str)] = &[(
 )];
 
 #[test]
-fn string_replace_recursion_matches_pinned_quickjs() {
+fn string_replace_recursion_matches_pinned_reference() {
     std::thread::Builder::new()
         .name("string-replace-oracle-stack".into())
         .stack_size(2 * 1024 * 1024)

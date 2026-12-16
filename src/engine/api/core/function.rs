@@ -4,8 +4,8 @@
 
 use std::rc::{Rc, Weak};
 
-use oxide_core::vm::native::{HostFn, NativeCall};
-use oxide_core::{Intrinsic, NativeCx};
+use tachyon_core::vm::native::{HostFn, NativeCall};
+use tachyon_core::{Intrinsic, NativeCx};
 
 use super::RuntimeError;
 use super::ops::{JsResult, View};
@@ -27,7 +27,7 @@ impl Scope<'_> {
         View::new(self.core.reborrow(), &self.shared)
     }
 
-    fn lift(&mut self, value: oxide_core::Value) -> Value {
+    fn lift(&mut self, value: tachyon_core::Value) -> Value {
         // Lifting fails only when a string cannot be copied out (the heap
         // cap), which a read of the call reports as `undefined`.
         self.view().lift(value).unwrap_or(Value::Undefined)
@@ -211,34 +211,34 @@ pub(crate) fn host_body<Args>(
 }
 
 /// The throw a host function's error becomes.
-fn error_throw(view: &mut View<'_>, error: RuntimeError) -> oxide_core::Throw {
+fn error_throw(view: &mut View<'_>, error: RuntimeError) -> tachyon_core::Throw {
     let thrown = match error {
         RuntimeError::Exception(value) => view.lower(&value),
         // A nested call was interrupted: the interrupt keeps unwinding, the
         // flag still set.
         RuntimeError::Interrupted => view
             .core
-            .new_error(oxide_core::ErrorKind::Internal, "interrupted")
+            .new_error(tachyon_core::ErrorKind::Internal, "interrupted")
             .map_err(RuntimeError::from),
         other => Err(other),
     };
     match thrown {
-        Ok(value) => oxide_core::Throw(value),
+        Ok(value) => tachyon_core::Throw(value),
         Err(RuntimeError::OutOfMemory) => out_of_memory(view),
         Err(other) => {
             let message = other.to_string();
             match view
                 .core
-                .new_error(oxide_core::ErrorKind::Internal, &message)
+                .new_error(tachyon_core::ErrorKind::Internal, &message)
             {
-                Ok(error) => oxide_core::Throw(error),
+                Ok(error) => tachyon_core::Throw(error),
                 Err(_) => out_of_memory(view),
             }
         }
     }
 }
 
-fn out_of_memory(view: &View<'_>) -> oxide_core::Throw {
+fn out_of_memory(view: &View<'_>) -> tachyon_core::Throw {
     let error = view.core.intrinsic(Intrinsic::OutOfMemoryError);
-    oxide_core::Throw(oxide_core::Value::object(error))
+    tachyon_core::Throw(tachyon_core::Value::object(error))
 }

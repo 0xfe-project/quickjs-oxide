@@ -1,9 +1,9 @@
-use crate::quickjs_raw_source_oracle::{
+use crate::reference_raw_source_oracle::{
     RawScriptObservation, normalized_filename, observe_raw_script,
 };
 use crate::runtime_observation::hex_bytes;
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     CompileOptions, Context, EvalOptions, Runtime, RuntimeError, Value,
 };
 
@@ -37,7 +37,7 @@ const CASES: &[Case] = &[
         group: "file prefix",
         description: "shebang comment accepts a malformed continuation byte",
         api: Api::CompileWithFilename,
-        authored: b"#!/usr/bin/env qjs\x80\nglobalThis.__qjoRawObservation = 42;",
+        authored: b"#!/usr/bin/env tachyon\x80\nglobalThis.__qjoRawObservation = 42;",
     },
     Case {
         group: "NUL",
@@ -257,8 +257,8 @@ const OBSERVER_SUFFIX: &[u8] = br#"
 "#;
 
 #[test]
-fn raw_script_bytes_match_pinned_quickjs() {
-    let oracle = require_pinned_qjs_oracle!("raw Script byte differential");
+fn raw_script_bytes_match_pinned_reference() {
+    let oracle = require_pinned_reference_oracle!("raw Script byte differential");
     assert!(
         CASES.len() >= 18,
         "raw Script differential lost its broad matrix"
@@ -267,11 +267,11 @@ fn raw_script_bytes_match_pinned_quickjs() {
     let mut failures = Vec::new();
     for case in CASES {
         let source = source_for(case);
-        let quickjs = observe_raw_script(&oracle, &source, case.description);
-        let oxide = oxide_observation(case, &source);
-        if oxide != quickjs {
+        let reference = observe_raw_script(&oracle, &source, case.description);
+        let tachyon = tachyon_observation(case, &source);
+        if tachyon != reference {
             failures.push(format!(
-                "{} / {} / {:?}\nsource: {}\noxide: {oxide:?}\nquickjs: {quickjs:?}",
+                "{} / {} / {:?}\nsource: {}\ntachyon: {tachyon:?}\nquickjs: {reference:?}",
                 case.group,
                 case.description,
                 case.api,
@@ -295,7 +295,7 @@ fn source_for(case: &Case) -> Vec<u8> {
     source
 }
 
-fn oxide_observation(case: &Case, source: &[u8]) -> RawScriptObservation {
+fn tachyon_observation(case: &Case, source: &[u8]) -> RawScriptObservation {
     let (runtime, mut context) = host_runtime_context();
     let result = match case.api {
         Api::Compile => context
@@ -320,13 +320,13 @@ fn oxide_observation(case: &Case, source: &[u8]) -> RawScriptObservation {
             "raw observer returned an unexpected value: {value:?}"
         )),
         Err(RuntimeError::Exception(exception)) => {
-            oxide_exception(&runtime, &mut context, case, exception)
+            tachyon_exception(&runtime, &mut context, case, exception)
         }
         Err(error) => RawScriptObservation::EngineFailure(error.to_string()),
     }
 }
 
-fn oxide_exception(
+fn tachyon_exception(
     runtime: &Runtime,
     context: &mut Context,
     case: &Case,

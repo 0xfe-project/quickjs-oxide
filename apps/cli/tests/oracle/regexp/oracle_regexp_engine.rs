@@ -2,8 +2,8 @@ use crate::runtime_completion_oracle::compile;
 use crate::runtime_completion_oracle::observe_rust_result as observe_rust;
 use crate::runtime_observation::from_char_code_source as js_utf16;
 use crate::runtime_observation::utf16;
-use oxide_regexp::execute;
-use quickjs_oxide::engine::api::core::JsString;
+use tachyon_regexp::execute;
+use tachyon::engine::api::core::JsString;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 
@@ -17,8 +17,8 @@ struct Case {
 }
 
 #[test]
-fn regexp_compiler_and_executor_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("RegExp engine differential");
+fn regexp_compiler_and_executor_match_pinned_reference() {
+    let oracle = require_reference_oracle!("RegExp engine differential");
 
     let cases = cases();
     let oracle_observations = run_oracle_batch(&oracle, &cases);
@@ -34,7 +34,7 @@ fn regexp_compiler_and_executor_match_pinned_quickjs() {
             )
         });
         let result = execute(
-            &oxide_regexp::ScratchCache::new(),
+            &tachyon_regexp::ScratchCache::new(),
             &program,
             &case.input,
             case.start,
@@ -239,7 +239,7 @@ for (var __qjo_i = 0; __qjo_i < __qjo_regexp_cases.length; __qjo_i++)
 "#,
     );
 
-    super::quickjs_indexed_oracle::eval_indexed_plain_lines(
+    super::reference_indexed_oracle::eval_indexed_plain_lines(
         oracle,
         &source,
         cases.len(),

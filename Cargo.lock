@@ -1019,75 +1019,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quickjs-oxide"
-version = "0.5.0"
-dependencies = [
- "num-bigint 0.5.1",
- "num-traits",
- "quickjs-oxide-core",
- "quickjs-oxide-host",
- "quickjs-oxide-regexp",
- "tachyon-frontend",
-]
-
-[[package]]
-name = "quickjs-oxide-cli"
-version = "0.5.0"
-dependencies = [
- "quickjs-oxide",
- "quickjs-oxide-host",
- "quickjs-oxide-regexp",
-]
-
-[[package]]
-name = "quickjs-oxide-core"
-version = "0.5.0"
-dependencies = [
- "hashbrown 0.17.1",
- "libm",
- "quickjs-oxide-regexp",
-]
-
-[[package]]
-name = "quickjs-oxide-host"
-version = "0.5.0"
-dependencies = [
- "quickjs-oxide",
- "tz-rs",
-]
-
-[[package]]
-name = "quickjs-oxide-regexp"
-version = "0.5.0"
-
-[[package]]
-name = "quickjs-oxide-test262"
-version = "0.5.0"
-dependencies = [
- "quickjs-oxide",
- "quickjs-oxide-host",
-]
-
-[[package]]
-name = "quickjs-oxide-web"
-version = "0.5.0"
-dependencies = [
- "js-sys",
- "quickjs-oxide",
- "quickjs-oxide-web-host",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "quickjs-oxide-web-host"
-version = "0.5.0"
-dependencies = [
- "js-sys",
- "quickjs-oxide",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1401,12 +1332,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tachyon"
+version = "0.5.0"
+dependencies = [
+ "num-bigint 0.5.1",
+ "num-traits",
+ "tachyon-core",
+ "tachyon-frontend",
+ "tachyon-host",
+ "tachyon-regexp",
+]
+
+[[package]]
 name = "tachyon-abi"
 version = "0.5.0"
 dependencies = [
- "quickjs-oxide",
- "quickjs-oxide-core",
  "safer-ffi",
+ "tachyon",
+ "tachyon-core",
 ]
 
 [[package]]
@@ -1414,19 +1357,37 @@ name = "tachyon-aot"
 version = "0.5.0"
 dependencies = [
  "oxc",
- "quickjs-oxide",
+ "tachyon",
  "tachyon-abi",
  "tachyon-frontend",
+]
+
+[[package]]
+name = "tachyon-cli"
+version = "0.5.0"
+dependencies = [
+ "tachyon",
+ "tachyon-host",
+ "tachyon-regexp",
+]
+
+[[package]]
+name = "tachyon-core"
+version = "0.5.0"
+dependencies = [
+ "hashbrown 0.17.1",
+ "libm",
+ "tachyon-regexp",
 ]
 
 [[package]]
 name = "tachyon-ffi"
 version = "0.5.0"
 dependencies = [
- "quickjs-oxide",
- "quickjs-oxide-core",
- "quickjs-oxide-regexp",
  "safer-ffi",
+ "tachyon",
+ "tachyon-core",
+ "tachyon-regexp",
 ]
 
 [[package]]
@@ -1434,6 +1395,45 @@ name = "tachyon-frontend"
 version = "0.5.0"
 dependencies = [
  "oxc",
+]
+
+[[package]]
+name = "tachyon-host"
+version = "0.5.0"
+dependencies = [
+ "tachyon",
+ "tz-rs",
+]
+
+[[package]]
+name = "tachyon-regexp"
+version = "0.5.0"
+
+[[package]]
+name = "tachyon-test262"
+version = "0.5.0"
+dependencies = [
+ "tachyon",
+ "tachyon-host",
+]
+
+[[package]]
+name = "tachyon-web"
+version = "0.5.0"
+dependencies = [
+ "js-sys",
+ "tachyon",
+ "tachyon-web-host",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "tachyon-web-host"
+version = "0.5.0"
+dependencies = [
+ "js-sys",
+ "tachyon",
+ "wasm-bindgen",
 ]
 
 [[package]]

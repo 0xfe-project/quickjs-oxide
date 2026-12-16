@@ -67,24 +67,24 @@ print(output.join("|"));
 const EXPECTED_STDOUT: &str = "true|false|34|true|seed|false|F|42|true|42|true\n";
 
 #[test]
-fn deep_yield_star_protocol_matches_pinned_quickjs() {
-    let oracle = std::env::var_os("QJS_ORACLE");
+fn deep_yield_star_protocol_matches_pinned_reference() {
+    let oracle = std::env::var_os("REFERENCE_ORACLE");
     if oracle.is_none() {
-        eprintln!("SKIP deep yield-star differential: set QJS_ORACLE to pinned upstream qjs");
+        eprintln!("SKIP deep yield-star differential: set REFERENCE_ORACLE to pinned upstream qjs");
     }
 
     for (description, source) in [
         ("sloppy script", MATRIX_SOURCE.to_owned()),
         ("strict script", format!("\"use strict\";\n{MATRIX_SOURCE}")),
     ] {
-        let oxide = run(env!("CARGO_BIN_EXE_qjs").as_ref(), &source);
-        assert_success("quickjs-oxide", description, &source, &oxide);
+        let tachyon = run(env!("CARGO_BIN_EXE_tachyon").as_ref(), &source);
+        assert_success("tachyon", description, &source, &tachyon);
 
         if let Some(oracle) = &oracle {
-            let quickjs = run(oracle, &source);
-            assert_success("pinned QuickJS", description, &source, &quickjs);
+            let reference = run(oracle, &source);
+            assert_success("pinned QuickJS", description, &source, &reference);
             assert_eq!(
-                oxide.stdout, quickjs.stdout,
+                tachyon.stdout, reference.stdout,
                 "deep yield-star output differed for {description}"
             );
         }

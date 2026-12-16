@@ -1,19 +1,19 @@
 [package]
-name = "quickjs-oxide-web"
+name = "tachyon-web"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "WebAssembly bindings and website for the quickjs-oxide JavaScript engine"
+description = "WebAssembly bindings and website for the tachyon JavaScript engine"
 
 [lints]
 workspace = true
 
 [dependencies]
-quickjs-oxide-web-host = { workspace = true }
-quickjs-oxide = { workspace = true, default-features = false }
+tachyon-web-host = { workspace = true }
+tachyon = { workspace = true, default-features = false }
 js-sys = { workspace = true }
 wasm-bindgen = { workspace = true }
 

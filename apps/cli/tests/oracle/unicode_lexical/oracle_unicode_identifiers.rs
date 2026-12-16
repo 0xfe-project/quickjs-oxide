@@ -1,13 +1,13 @@
-use super::quickjs_syntax_diagnostic_oracle::observe_cmdline_syntax_error as oracle_diagnostic_observation;
+use super::reference_syntax_diagnostic_oracle::observe_cmdline_syntax_error as oracle_diagnostic_observation;
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{RuntimeError, Value};
-use quickjs_oxide::engine::api::testing::{Lexer, TokenKind};
+use tachyon::engine::api::core::{RuntimeError, Value};
+use tachyon::engine::api::testing::{Lexer, TokenKind};
 use std::ffi::OsStr;
 use std::process::Command;
 
 #[test]
-fn unicode_identifier_execution_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("Unicode identifier differential");
+fn unicode_identifier_execution_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("Unicode identifier differential");
 
     let newest_unicode_17_start = char::from_u32(0x33479).unwrap();
     let cases = vec![
@@ -87,8 +87,8 @@ fn unicode_identifier_execution_matches_pinned_quickjs() {
 }
 
 #[test]
-fn unicode_17_identifier_classification_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("Unicode table differential");
+fn unicode_17_identifier_classification_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("Unicode table differential");
 
     let rust = rust_classification_observation();
     let source = r#"
@@ -126,18 +126,18 @@ print(startCount + "|" + continueCount + "|" + hash + "|" + planes.join(";"));
         "QuickJS Unicode classification failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let quickjs = String::from_utf8(output.stdout)
+    let reference = String::from_utf8(output.stdout)
         .expect("QuickJS Unicode classification emitted non-UTF-8")
         .trim()
         .to_owned();
 
     assert!(rust.starts_with("145918|149241|1136856707|"));
-    assert_eq!(rust, quickjs);
+    assert_eq!(rust, reference);
 }
 
 #[test]
-fn escaped_new_target_pseudo_keyword_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("escaped new.target differential");
+fn escaped_new_target_pseudo_keyword_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("escaped new.target differential");
 
     for source in [
         r"(function(){ return new.\u0074arget; })()",
@@ -155,8 +155,8 @@ fn escaped_new_target_pseudo_keyword_matches_pinned_quickjs() {
 }
 
 #[test]
-fn identifier_diagnostic_priority_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("identifier diagnostic differential");
+fn identifier_diagnostic_priority_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("identifier diagnostic differential");
 
     let cases = [
         (
@@ -403,7 +403,7 @@ fn rust_diagnostic_observation(source: &str) -> String {
     let Err(RuntimeError::Exception(Value::Object(error))) = context.eval(source) else {
         panic!("Rust parser did not materialize an Error object for {source:?}");
     };
-    let read = |context: &mut quickjs_oxide::engine::api::core::Context, name: &str| {
+    let read = |context: &mut tachyon::engine::api::core::Context, name: &str| {
         let key = runtime.intern_property_key(name).unwrap();
         context.get_property(&error, &key).unwrap()
     };

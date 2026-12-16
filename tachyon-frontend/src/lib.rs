@@ -1,6 +1,6 @@
 //! Independent OXC input for Tachyon.
 //!
-//! JavaScript keeps its exact source bytes when it enters quickjs-oxide's
+//! JavaScript keeps its exact source bytes when it enters tachyon's
 //! existing Stack IR builder. This is required for source-text observability
 //! and exact QuickJS diagnostics. TypeScript and JSX are transformed to plain
 //! JavaScript first. No second statement/expression IR is introduced.
@@ -617,7 +617,7 @@ fn classify_yield_identifier(
     if let Some((arrow_node_id, async_offset)) =
         single_async_arrow_parameter(nodes, source, span)
     {
-        let (_, yield_kw) = quickjs_lexical_keywords(
+        let (_, yield_kw) = reference_lexical_keywords(
             nodes,
             module,
             None,
@@ -635,7 +635,7 @@ fn classify_yield_identifier(
         .iter()
         .find(|node| node.span() == span)
         .map(|node| node.id());
-    let (_, yield_kw) = quickjs_lexical_keywords(nodes, module, error_node, span, None);
+    let (_, yield_kw) = reference_lexical_keywords(nodes, module, error_node, span, None);
     if !yield_kw {
         return None;
     }
@@ -693,7 +693,7 @@ fn classify_await_identifier(
     if let Some((arrow_node_id, async_offset)) =
         single_async_arrow_parameter(nodes, source, span)
     {
-        let (await_kw, _) = quickjs_lexical_keywords(
+        let (await_kw, _) = reference_lexical_keywords(
             nodes,
             module,
             None,
@@ -711,7 +711,7 @@ fn classify_await_identifier(
         .iter()
         .find(|node| node.span() == span)
         .map(|node| node.id());
-    let (await_kw, _) = quickjs_lexical_keywords(nodes, module, error_node, span, None);
+    let (await_kw, _) = reference_lexical_keywords(nodes, module, error_node, span, None);
     if !await_kw {
         return None;
     }
@@ -747,7 +747,7 @@ fn enclosing_function_async(
 
 /// QuickJS token-timing model: `await` and `yield` are keywords only in the
 /// lexical context in effect at the token. Returns `(await_is_keyword, yield_is_keyword)`.
-fn quickjs_lexical_keywords(
+fn reference_lexical_keywords(
     nodes: &oxc::semantic::AstNodes<'_>,
     module: bool,
     error_node: Option<oxc::syntax::node::NodeId>,

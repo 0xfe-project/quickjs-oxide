@@ -1,6 +1,6 @@
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::string_value;
-use quickjs_oxide::engine::api::core::{Value, declare_thread_stack};
+use tachyon::engine::api::core::{Value, declare_thread_stack};
 
 // Differential lock for pinned QuickJS 2026-06-04 `js_string_match`'s
 // Symbol.match branch (`quickjs.c` 45609-45657), abstract RegExpExec

@@ -86,8 +86,8 @@ src = root / "src"
 errors = []
 # The front end (`compiler`, its stack instructions and unlinked records in
 # `code`, its primitive values in `value`) and the embedding API over
-# `quickjs-oxide-core` (`api`); the engine itself is the `quickjs-oxide-core` crate (`core/`)
-# and the regular-expression engine the `quickjs-oxide-regexp` crate (`regexp/`).
+# `tachyon-core` (`api`); the engine itself is the `tachyon-core` crate (`core/`)
+# and the regular-expression engine the `tachyon-regexp` crate (`regexp/`).
 expected = {"compiler", "code", "value", "api"}
 if {p.name for p in src.glob("*.rs")} != {"lib.rs"}:
     errors.append("src must contain only lib.rs as a top-level Rust source")
@@ -106,16 +106,16 @@ if set(re.findall(r"\bpub\s+mod\s+(\w+)", engine_code)) != {"api"}:
     errors.append("engine::api must be the only public engine module")
 # The embedding API keeps its implementation
 # private: its items are its own, the API root's, the front end's (errors,
-# strings, compile options, import attributes) or `quickjs-oxide-core`'s.
+# strings, compile options, import attributes) or `tachyon-core`'s.
 core_api = rust_code_only((src / "engine/api/core/mod.rs").read_text())
 if set(re.findall(r"\bpub\s+mod\s+(\w+)", core_api)) - {"test262"}:
     errors.append("engine::api::core must not expose its implementation modules")
 allowed_reexports = (
     "crate::engine::api::error::", "crate::engine::code::debug::",
     "crate::engine::code::module::", "crate::engine::compiler::",
-    "crate::engine::value::", "oxide_core::",
+    "crate::engine::value::", "tachyon_core::",
 )
-for path in re.findall(r"\bpub\s+use\s+((?:crate|oxide_core)::[\w:]*)", core_api):
+for path in re.findall(r"\bpub\s+use\s+((?:crate|tachyon_core)::[\w:]*)", core_api):
     if path != "crate::engine::api::" and not path.startswith(allowed_reexports):
         errors.append(f"engine::api::core re-exports {path} from outside its boundary")
 

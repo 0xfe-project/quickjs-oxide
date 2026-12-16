@@ -3,11 +3,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     AccessorValue, CompleteOrdinaryPropertyDescriptor, Context, CoreValue, DescriptorField,
     GcPolicy, HeapLimits, Host, JsBigInt, JsString, ModuleImportAttributes, ModuleLoader,
     ModuleScope, ModuleSource, NativeErrorKind, OrdinaryPropertyDescriptor, PendingJobOutcome,
-    PromiseState, QjsHelpers, RejectionEvent, Runtime, RuntimeError, RuntimeOptions, Stream, Value,
+    PromiseState, CliHelpers, RejectionEvent, Runtime, RuntimeError, RuntimeOptions, Stream, Value,
     WellKnownSymbol,
 };
 
@@ -365,7 +365,7 @@ fn the_host_receives_output_time_and_rejections() {
     let events = Rc::clone(&host.events);
     let runtime = Runtime::with_host(host, RuntimeOptions::default());
     let context = runtime.context();
-    context.install_qjs_helpers(&QjsHelpers::default()).unwrap();
+    context.install_tachyon_helpers(&CliHelpers::default()).unwrap();
     context
         .eval("print('hi', {a: 1}); console.log(Date.now())")
         .unwrap();
@@ -392,16 +392,16 @@ fn the_host_receives_output_time_and_rejections() {
 #[test]
 fn partial_hosts_keep_the_process_file_service() {
     let path = std::env::temp_dir().join(format!(
-        "oxide-host-default-file-{}.txt",
+        "tachyon-host-default-file-{}.txt",
         std::process::id()
     ));
     std::fs::write(&path, "process file contents\n").unwrap();
     let runtime = Runtime::with_host(Recorder::default(), RuntimeOptions::default());
     let context = runtime.context();
     context
-        .install_qjs_helpers(&QjsHelpers {
+        .install_tachyon_helpers(&CliHelpers {
             std: true,
-            ..QjsHelpers::default()
+            ..CliHelpers::default()
         })
         .unwrap();
     let result = context.eval(&format!("read({:?})", path.to_string_lossy()));
@@ -414,7 +414,7 @@ fn partial_hosts_keep_the_process_file_service() {
 
 #[test]
 fn collection_and_performance_use_their_own_host_clocks() {
-    use quickjs_oxide::engine::api::core::Monotonic;
+    use tachyon::engine::api::core::Monotonic;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
 
@@ -441,7 +441,7 @@ fn collection_and_performance_use_their_own_host_clocks() {
         },
     );
     let context = runtime.context();
-    context.install_qjs_helpers(&QjsHelpers::default()).unwrap();
+    context.install_tachyon_helpers(&CliHelpers::default()).unwrap();
     assert_eq!(
         context.eval("performance.now()").unwrap(),
         Value::Float(123.75)
@@ -464,7 +464,7 @@ fn collection_and_performance_use_their_own_host_clocks() {
 #[cfg(feature = "test262-host")]
 #[test]
 fn spawned_agents_keep_blocking_wait_support() {
-    use quickjs_oxide::engine::api::core::{SystemHost, test262::Worker};
+    use tachyon::engine::api::core::{SystemHost, test262::Worker};
 
     let mut worker = Worker::new(true, Box::new(SystemHost.into_core())).unwrap();
     let script = worker
@@ -769,7 +769,7 @@ fn a_manual_gc_policy_collects_only_when_asked() {
 
 // ---- host functions ----
 
-use quickjs_oxide::engine::api::core::{FunctionOptions, Js, JsResult, Scope};
+use tachyon::engine::api::core::{FunctionOptions, Js, JsResult, Scope};
 
 fn text(value: &Value) -> String {
     match value {
@@ -868,10 +868,10 @@ impl PropertyKeyText {
     fn key(
         js: &mut impl Js,
         name: &str,
-    ) -> JsResult<quickjs_oxide::engine::api::core::PropertyKey> {
+    ) -> JsResult<tachyon::engine::api::core::PropertyKey> {
         let _ = js.global_object()?;
         Ok(
-            quickjs_oxide::engine::api::core::PropertyKey::from_js_string(JsString::try_from_utf8(
+            tachyon::engine::api::core::PropertyKey::from_js_string(JsString::try_from_utf8(
                 name,
             )?),
         )
@@ -880,7 +880,7 @@ impl PropertyKeyText {
 
 /// Code generic over where it runs: a `Context` or a host function's
 /// `Scope`.
-fn make_point(js: &mut impl Js, x: f64) -> JsResult<quickjs_oxide::engine::api::core::ObjectRef> {
+fn make_point(js: &mut impl Js, x: f64) -> JsResult<tachyon::engine::api::core::ObjectRef> {
     let point = js.new_object()?;
     let key = PropertyKeyText::key(js, "x")?;
     js.set_property(&point, &key, Value::number(x))?;
@@ -973,7 +973,7 @@ fn rust_and_javascript_recurse_through_each_other() {
     let depth = std::thread::Builder::new()
         .stack_size(STACK)
         .spawn(|| {
-            quickjs_oxide::engine::api::declare_thread_stack(STACK);
+            tachyon::engine::api::declare_thread_stack(STACK);
             let (_, context) = runtime();
             let global = context.global_object().unwrap();
             context
@@ -1421,7 +1421,7 @@ fn only_back_edges_poll() {
 
 // ---- promises from Rust ----
 
-use quickjs_oxide::engine::api::core::PromiseCapability;
+use tachyon::engine::api::core::PromiseCapability;
 
 #[test]
 fn a_host_function_returns_a_promise_the_embedder_settles() {
@@ -1671,7 +1671,7 @@ fn a_loader_returns_a_synthetic_module() {
 
 // ---- buffers ----
 
-use quickjs_oxide::engine::api::core::TypedArrayKind;
+use tachyon::engine::api::core::TypedArrayKind;
 
 fn global(context: &Context, name: &str, value: Value) {
     let global = context.global_object().unwrap();
@@ -1713,7 +1713,7 @@ fn buffer_bytes_round_trip() {
 }
 
 #[test]
-fn a_detached_buffer_throws_quickjs_s_type_error() {
+fn a_detached_buffer_throws_reference_s_type_error() {
     let (_, context) = runtime();
     let buffer = context.new_array_buffer(&[1, 2, 3]).unwrap();
     context
@@ -1796,7 +1796,7 @@ fn a_shared_buffer_round_trips() {
 
 // ---- conversions ----
 
-use quickjs_oxide::engine::api::core::{CallableRef, FromJs, IntoJs, ObjectRef};
+use tachyon::engine::api::core::{CallableRef, FromJs, IntoJs, ObjectRef};
 
 #[test]
 fn strings_cross_the_boundary_in_every_representation() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run each Rust oracle test in a separate process; never lose tests to SIGABRT.
 
-Build once with cargo test --locked -p quickjs-oxide-cli --test oracle --no-run,
+Build once with cargo test --locked -p tachyon-cli --test oracle --no-run,
 then pass the exact debug test executable to --binary. No builds are performed.
 Receipts are diagnostic evidence, not a replacement for the workspace gates.
 """
@@ -74,9 +74,9 @@ def main():
     # Diagnostic modes may suppress teardown or release assertions. Never
     # inherit them into acceptance runs, even if the caller set them globally.
     env = dict(os.environ)
-    oracle = env.get("QJS_ORACLE")
+    oracle = env.get("REFERENCE_ORACLE")
     if not oracle or not Path(oracle).is_file():
-        parser.error("QJS_ORACLE must name the pinned executable; missing or skipped oracle is not a pass")
+        parser.error("REFERENCE_ORACLE must name the pinned executable; missing or skipped oracle is not a pass")
     removed = sorted(key for key in env if key == "QJS_TEARDOWN_PROBE")
     for key in removed:
         del env[key]

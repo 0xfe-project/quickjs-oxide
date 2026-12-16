@@ -20,7 +20,7 @@ pub(in crate::engine::compiler) enum IrConstant {
     /// compile-once payload behind one verified constant index.
     RegExp {
         pattern: JsString,
-        program: Rc<oxide_regexp::CompiledRegExp>,
+        program: Rc<tachyon_regexp::CompiledRegExp>,
     },
     /// Runtime-independent template-site payload. Publication materializes
     /// the two frozen realm-local Arrays once and replaces this structural
@@ -108,7 +108,7 @@ pub(in crate::engine::compiler) enum IrOp {
     /// exit to `CloseLocal` for exactly the locals captured by children.
     EnterScope(ScopeId),
     /// QuickJS places the Catch handler label after `OP_enter_scope`, leaving
-    /// CatchParameter slots at their frame-default `undefined` values. Oxide
+    /// CatchParameter slots at their frame-default `undefined` values. Tachyon
     /// starts every lexical frame slot as Uninitialized, so this handler-only
     /// preparation explicitly reproduces the skipped-entry state without
     /// weakening the binding's static lexical metadata.

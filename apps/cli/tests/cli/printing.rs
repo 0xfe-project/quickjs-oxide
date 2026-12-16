@@ -1,6 +1,6 @@
 use super::*;
 
-struct QjsHostStdoutCase {
+struct CliHostStdoutCase {
     description: &'static str,
     options: &'static [&'static str],
     source: &'static str,
@@ -9,7 +9,7 @@ struct QjsHostStdoutCase {
     expected_stderr: &'static [u8],
 }
 
-const QJS_ROPE_SPECIAL_LOOKUP_STDOUT: &[u8] = concat!(
+const CLI_ROPE_SPECIAL_LOOKUP_STDOUT: &[u8] = concat!(
     "Error { name: \"",
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -26,7 +26,7 @@ const QJS_ROPE_SPECIAL_LOOKUP_STDOUT: &[u8] = concat!(
 )
 .as_bytes();
 
-const QJS_ROPE_LEAF_BOUNDARY_SOURCE: &str = r#"var left = "a".repeat(500) + "\ud83d";
+const CLI_ROPE_LEAF_BOUNDARY_SOURCE: &str = r#"var left = "a".repeat(500) + "\ud83d";
 var right = JSON.parse("\"\\udc00" + "b".repeat(599) + "\"");
 var rope = left + right;
 print({ s: rope });
@@ -38,7 +38,7 @@ var codecRope = codecLeft + codecRight;
 try { Uint8Array.fromHex(codecRope); } catch (error) {}
 print({ s: codecRope });"#;
 
-fn qjs_rope_leaf_boundary_stdout() -> Vec<u8> {
+fn tachyon_rope_leaf_boundary_stdout() -> Vec<u8> {
     let mut output = b"{ s: \"".to_vec();
     output.extend_from_slice("a".repeat(500).as_bytes());
     output.extend_from_slice(br"\ud83d\udc00");
@@ -61,8 +61,8 @@ fn qjs_rope_leaf_boundary_stdout() -> Vec<u8> {
     output
 }
 
-const QJS_HOST_STDOUT_CASES: &[QjsHostStdoutCase] = &[
-    QjsHostStdoutCase {
+const CLI_HOST_STDOUT_CASES: &[CliHostStdoutCase] = &[
+    CliHostStdoutCase {
         description: "JS_PrintValue value shapes",
         options: &[],
         source: r#"print("primitives", undefined, null, true, false, 0, -0, 1.5, NaN,
@@ -95,7 +95,7 @@ TypeError: boom
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "JS_PrintValue avoids JavaScript side effects",
         options: &[],
         source: r#"var hits = [];
@@ -138,8 +138,8 @@ hits=
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
-        description: "qjs print and console.log host descriptors",
+    CliHostStdoutCase {
+        description: "tachyon print and console.log host descriptors",
         options: &[],
         source: r#"function bits(descriptor) {
   return [descriptor.writable, descriptor.enumerable, descriptor.configurable]
@@ -189,7 +189,7 @@ construct TypeError:print is not a constructor TypeError:log is not a constructo
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "Map and Set ordinary delete removes records",
         options: &[],
         source: r#"var map = new Map([[1, "one"], [2, "two"], [3, "three"]]);
@@ -204,7 +204,7 @@ set Set(2) { 1, 3 }
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "Map and Set iterators retain the current deleted record",
         options: &[],
         source: r#"var map = new Map([[1, "one"], [2, "two"]]);
@@ -229,7 +229,7 @@ set-clean Set(1) { 2 }
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "Map and Set forEach retain the current deleted record",
         options: &[],
         source: r#"var map = new Map([[1, "one"], [2, "two"]]);
@@ -256,7 +256,7 @@ set-after Set(1) { 2 }
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "Set methods retain the current record across user callbacks",
         options: &[],
         source: r#"var set = new Set([1, 2]);
@@ -276,7 +276,7 @@ result false
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "fast and slow Arguments numeric properties",
         options: &[],
         source: r#"(function(a, b) {
@@ -302,7 +302,7 @@ define Arguments { 0: 99, 1: 20 }
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "Iterator subclasses retain the QuickJS class tag",
         options: &[],
         source: r#"class CustomIterator extends Iterator {}
@@ -313,7 +313,7 @@ print(iterator, iterator instanceof CustomIterator);"#,
         expected_stdout: b"Iterator { answer: 42 } true\n",
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "default collection limits, retained zombies, SAB, and depth classes",
         options: &[],
         source: r#"var map = new Map();
@@ -356,7 +356,7 @@ depth { level1: { typed: [Uint8Array], generatorFunction: [GeneratorFunction], a
 "#,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "rope-valued Error and Function special fields",
         options: &[],
         source: r#"var rope = "a".repeat(600) + "b".repeat(600);
@@ -371,10 +371,10 @@ function named() {}
 Object.defineProperty(named, "name", { value: rope });
 print(named);"#,
         expected_status: 0,
-        expected_stdout: QJS_ROPE_SPECIAL_LOOKUP_STDOUT,
+        expected_stdout: CLI_ROPE_SPECIAL_LOOKUP_STDOUT,
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "uncaught ordinary object uses JS_PrintValue on stderr",
         options: &[],
         source: "throw { a: 1 };",
@@ -382,7 +382,7 @@ print(named);"#,
         expected_stdout: b"",
         expected_stderr: b"{ a: 1 }\n",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "uncaught function preserves non-UTF-8 name bytes on stderr",
         options: &[],
         source: r#"var thrown = function() {};
@@ -392,8 +392,8 @@ throw thrown;"#,
         expected_stdout: b"",
         expected_stderr: b"[Function \xed\xa0\x80]\n",
     },
-    QjsHostStdoutCase {
-        description: "qjs host preserves raw UTF-16 stdout bytes",
+    CliHostStdoutCase {
+        description: "tachyon host preserves raw UTF-16 stdout bytes",
         options: &[],
         source: r#"print("\ud800", "\udc00", "A\0B");
 print({ x: "\ud800" }, Symbol("\ud800"));
@@ -402,7 +402,7 @@ console.log("\ud800");"#,
         expected_stdout: b"\xed\xa0\x80 \xed\xb0\x80 A\0B\n{ x: \"\\ud800\" } Symbol(\"\\ud800\")\n\xed\xa0\x80\n",
         expected_stderr: b"",
     },
-    QjsHostStdoutCase {
+    CliHostStdoutCase {
         description: "console.log is installed for Module goal",
         options: &["-m"],
         source: "console.log({ answer: 42 });",
@@ -412,7 +412,7 @@ console.log("\ud800");"#,
     },
 ];
 
-const QJS_PRINT_VALUE_COMPREHENSIVE_SOURCE: &str = r#"print("SCALAR",undefined,null,false,true,0,-0,1.5,NaN,Infinity,-Infinity,1e21,1e-7,5e-324);
+const CLI_PRINT_VALUE_COMPREHENSIVE_SOURCE: &str = r#"print("SCALAR",undefined,null,false,true,0,-0,1.5,NaN,Infinity,-Infinity,1e21,1e-7,5e-324);
 print("BIG",0n,-1n,9223372036854775807n,9223372036854775808n,123456789012345678901234567890n,-123456789012345678901234567890n);
 print("SYM",Symbol(),Symbol(""),Symbol("alpha"),Symbol("not ident"),Symbol.iterator);
 print("RAW-BYTES","A\x00B","\ud800","\udc00","\ud800\udc00");
@@ -525,10 +525,10 @@ print("GENERIC",ab,sab,new DataView(ab),Promise.resolve(1),new WeakMap(),new Wea
 console.log("CONSOLE",{a:1},-0,1n,Symbol("s"));"#;
 
 #[test]
-fn qjs_host_stdout_matches_pinned_quickjs_golden() {
-    for case in QJS_HOST_STDOUT_CASES {
+fn tachyon_host_stdout_matches_pinned_reference_golden() {
+    for case in CLI_HOST_STDOUT_CASES {
         let output = run_cli(
-            env!("CARGO_BIN_EXE_qjs").as_ref(),
+            env!("CARGO_BIN_EXE_tachyon").as_ref(),
             case.options,
             case.source,
             case.description,
@@ -545,26 +545,26 @@ fn qjs_host_stdout_matches_pinned_quickjs_golden() {
 }
 
 #[test]
-fn qjs_print_value_preserves_rope_leaves_and_raw_print_linearizes() {
+fn tachyon_print_value_preserves_rope_leaves_and_raw_print_linearizes() {
     let output = run_cli(
-        env!("CARGO_BIN_EXE_qjs").as_ref(),
+        env!("CARGO_BIN_EXE_tachyon").as_ref(),
         &[],
-        QJS_ROPE_LEAF_BOUNDARY_SOURCE,
+        CLI_ROPE_LEAF_BOUNDARY_SOURCE,
         "JS_PrintValue rope leaves and raw String linearization",
     );
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(output.stdout, qjs_rope_leaf_boundary_stdout());
+    assert_eq!(output.stdout, tachyon_rope_leaf_boundary_stdout());
     assert!(output.stderr.is_empty());
 }
 
 #[test]
-fn qjs_host_stdout_matches_quickjs_oracle() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP qjs host differential: set QJS_ORACLE to upstream qjs");
+fn tachyon_host_stdout_matches_reference_oracle() {
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP tachyon host differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
 
-    let quickjs_outputs = QJS_HOST_STDOUT_CASES
+    let reference_outputs = CLI_HOST_STDOUT_CASES
         .iter()
         .map(|case| {
             let output = run_cli(&oracle, case.options, case.source, case.description);
@@ -589,72 +589,72 @@ fn qjs_host_stdout_matches_quickjs_oracle() {
         })
         .collect::<Vec<_>>();
 
-    for (case, quickjs) in QJS_HOST_STDOUT_CASES.iter().zip(quickjs_outputs) {
-        let oxide = run_cli(
-            env!("CARGO_BIN_EXE_qjs").as_ref(),
+    for (case, reference) in CLI_HOST_STDOUT_CASES.iter().zip(reference_outputs) {
+        let tachyon = run_cli(
+            env!("CARGO_BIN_EXE_tachyon").as_ref(),
             case.options,
             case.source,
             case.description,
         );
         assert_eq!(
-            oxide.status.code(),
-            quickjs.status.code(),
+            tachyon.status.code(),
+            reference.status.code(),
             "{}",
             case.description,
         );
-        assert_eq!(oxide.stdout, quickjs.stdout, "{}", case.description);
-        assert_eq!(oxide.stderr, quickjs.stderr, "{}", case.description);
+        assert_eq!(tachyon.stdout, reference.stdout, "{}", case.description);
+        assert_eq!(tachyon.stderr, reference.stderr, "{}", case.description);
     }
 
     let description = "comprehensive JS_PrintValue probe";
-    let quickjs = run_cli(
+    let reference = run_cli(
         &oracle,
         &[],
-        QJS_PRINT_VALUE_COMPREHENSIVE_SOURCE,
+        CLI_PRINT_VALUE_COMPREHENSIVE_SOURCE,
         description,
     );
     assert!(
-        quickjs.status.success(),
+        reference.status.success(),
         "QuickJS failed for {description}: {}",
-        String::from_utf8_lossy(&quickjs.stderr),
+        String::from_utf8_lossy(&reference.stderr),
     );
     assert!(
-        quickjs.stderr.is_empty(),
+        reference.stderr.is_empty(),
         "QuickJS emitted stderr for {description}: {}",
-        String::from_utf8_lossy(&quickjs.stderr),
+        String::from_utf8_lossy(&reference.stderr),
     );
 
-    let oxide = run_cli(
-        env!("CARGO_BIN_EXE_qjs").as_ref(),
+    let tachyon = run_cli(
+        env!("CARGO_BIN_EXE_tachyon").as_ref(),
         &[],
-        QJS_PRINT_VALUE_COMPREHENSIVE_SOURCE,
+        CLI_PRINT_VALUE_COMPREHENSIVE_SOURCE,
         description,
     );
-    assert_eq!(oxide.status.code(), quickjs.status.code(), "{description}");
-    assert_eq!(oxide.stdout, quickjs.stdout, "{description}");
-    assert_eq!(oxide.stderr, quickjs.stderr, "{description}");
+    assert_eq!(tachyon.status.code(), reference.status.code(), "{description}");
+    assert_eq!(tachyon.stdout, reference.stdout, "{description}");
+    assert_eq!(tachyon.stderr, reference.stderr, "{description}");
 
     let description = "JS_PrintValue rope leaves and raw String linearization";
-    let expected = qjs_rope_leaf_boundary_stdout();
-    let quickjs = run_cli(&oracle, &[], QJS_ROPE_LEAF_BOUNDARY_SOURCE, description);
-    assert_eq!(quickjs.status.code(), Some(0), "{description}");
-    assert_eq!(quickjs.stdout, expected, "{description}");
-    assert!(quickjs.stderr.is_empty(), "{description}");
-    let oxide = run_cli(
-        env!("CARGO_BIN_EXE_qjs").as_ref(),
+    let expected = tachyon_rope_leaf_boundary_stdout();
+    let reference = run_cli(&oracle, &[], CLI_ROPE_LEAF_BOUNDARY_SOURCE, description);
+    assert_eq!(reference.status.code(), Some(0), "{description}");
+    assert_eq!(reference.stdout, expected, "{description}");
+    assert!(reference.stderr.is_empty(), "{description}");
+    let tachyon = run_cli(
+        env!("CARGO_BIN_EXE_tachyon").as_ref(),
         &[],
-        QJS_ROPE_LEAF_BOUNDARY_SOURCE,
+        CLI_ROPE_LEAF_BOUNDARY_SOURCE,
         description,
     );
-    assert_eq!(oxide.status.code(), quickjs.status.code(), "{description}");
-    assert_eq!(oxide.stdout, quickjs.stdout, "{description}");
-    assert_eq!(oxide.stderr, quickjs.stderr, "{description}");
+    assert_eq!(tachyon.status.code(), reference.status.code(), "{description}");
+    assert_eq!(tachyon.stdout, reference.stdout, "{description}");
+    assert_eq!(tachyon.stderr, reference.stderr, "{description}");
 }
 
 #[test]
-fn primitive_exception_dump_matches_quickjs_oracle() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP CLI dump differential: set QJS_ORACLE to upstream qjs");
+fn primitive_exception_dump_matches_reference_oracle() {
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP CLI dump differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
 
@@ -675,10 +675,10 @@ fn primitive_exception_dump_matches_quickjs_oracle() {
             "(function named(){ 'use strict'; return named++; })()",
         ),
     ] {
-        let rust = run_cli(env!("CARGO_BIN_EXE_qjs").as_ref(), &[], source, description);
-        let quickjs = run_cli(&oracle, &[], source, description);
-        assert_eq!(rust.status.code(), quickjs.status.code(), "{description}");
-        assert_eq!(rust.stdout, quickjs.stdout, "{description}");
-        assert_eq!(rust.stderr, quickjs.stderr, "{description}");
+        let rust = run_cli(env!("CARGO_BIN_EXE_tachyon").as_ref(), &[], source, description);
+        let reference = run_cli(&oracle, &[], source, description);
+        assert_eq!(rust.status.code(), reference.status.code(), "{description}");
+        assert_eq!(rust.stdout, reference.stdout, "{description}");
+        assert_eq!(rust.stderr, reference.stderr, "{description}");
     }
 }

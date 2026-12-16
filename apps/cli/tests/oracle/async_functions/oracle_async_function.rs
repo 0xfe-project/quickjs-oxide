@@ -1,10 +1,10 @@
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::{drain, eval, integer, text};
-use quickjs_oxide::engine::api::core::Value;
+use tachyon::engine::api::core::Value;
 use std::process::Command;
 
 #[test]
-fn function_expression_await_names_match_pinned_quickjs_token_context() {
+fn function_expression_await_names_match_pinned_reference_token_context() {
     const VALID: &str = r#"
 async function await() {}
 async function outer(fromDefault = function await(){}) {
@@ -35,43 +35,43 @@ outer().then(async function(values) {
         "async function outer(){ async function await(){} }",
     ];
 
-    let oxide = Command::new(env!("CARGO_BIN_EXE_qjs"))
+    let tachyon = Command::new(env!("CARGO_BIN_EXE_tachyon"))
         .args(["-e", VALID])
         .output()
-        .expect("run quickjs-oxide contextual-await probe");
+        .expect("run tachyon contextual-await probe");
     assert!(
-        oxide.status.success(),
-        "quickjs-oxide rejected the contextual-await probe: {}",
-        String::from_utf8_lossy(&oxide.stderr)
+        tachyon.status.success(),
+        "tachyon rejected the contextual-await probe: {}",
+        String::from_utf8_lossy(&tachyon.stderr)
     );
     assert_eq!(
-        String::from_utf8_lossy(&oxide.stdout),
+        String::from_utf8_lossy(&tachyon.stdout),
         "await|await|await|await|await|await\n"
     );
     for source in INVALID {
-        let output = Command::new(env!("CARGO_BIN_EXE_qjs"))
+        let output = Command::new(env!("CARGO_BIN_EXE_tachyon"))
             .args(["-e", source])
             .output()
             .unwrap_or_else(|error| {
-                panic!("run quickjs-oxide rejection probe {source:?}: {error}")
+                panic!("run tachyon rejection probe {source:?}: {error}")
             });
         assert!(
             !output.status.success(),
-            "quickjs-oxide accepted declaration/expression edge {source:?}"
+            "tachyon accepted declaration/expression edge {source:?}"
         );
     }
 
-    let oracle = require_pinned_qjs_oracle!("contextual-await oracle differential");
-    let quickjs = Command::new(&oracle)
+    let oracle = require_pinned_reference_oracle!("contextual-await oracle differential");
+    let reference = Command::new(&oracle)
         .args(["-e", VALID])
         .output()
         .expect("run pinned QuickJS contextual-await probe");
     assert!(
-        quickjs.status.success(),
+        reference.status.success(),
         "pinned QuickJS rejected the contextual-await probe: {}",
-        String::from_utf8_lossy(&quickjs.stderr)
+        String::from_utf8_lossy(&reference.stderr)
     );
-    assert_eq!(oxide.stdout, quickjs.stdout);
+    assert_eq!(tachyon.stdout, reference.stdout);
     for source in INVALID {
         let output = Command::new(&oracle)
             .args(["-e", source])

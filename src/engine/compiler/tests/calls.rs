@@ -33,7 +33,7 @@ fn runtime_compiler_executes_anonymous_iife_parameters_and_direct_call() {
 }
 
 #[test]
-fn compiler_lowers_spread_calls_to_quickjs_apply_abis() {
+fn compiler_lowers_spread_calls_to_reference_apply_abis() {
     let (runtime, context) = test_context();
     let root = context
         .compile("f(1,...xs,3); obj.m(...xs); eval(...xs); new C(...xs)")
@@ -140,7 +140,7 @@ fn runtime_append_reads_the_iterator_method_once() {
 }
 
 #[test]
-fn var_initializer_named_evaluation_follows_quickjs_set_name_marker() {
+fn var_initializer_named_evaluation_follows_reference_set_name_marker() {
     for source in [
         "(function() { var f = function() {}; return f; })()",
         "(function() { var f = (((function() {}))); return f; })()",
@@ -169,7 +169,7 @@ fn var_initializer_named_evaluation_follows_quickjs_set_name_marker() {
 }
 
 #[test]
-fn new_and_new_target_follow_quickjs_base_constructor_semantics() {
+fn new_and_new_target_follow_reference_base_constructor_semantics() {
     assert_eq!(
         evaluate_in_context(
             "(function(){ var F = function(){ return this; }; return typeof new F(); })()"

@@ -16,7 +16,7 @@
 //!   4, 8 and 16 (~64 KiB per frame). Every row must exit 0, print exactly
 //!   `SyntaxError:stack overflow` on stdout, and emit no stderr. This is what
 //!   `cargo test` executes.
-//! * child (env `QJS_OXIDE_MAIN_THREAD_STACK_PROBE_CHILD=1`) — run one probe
+//! * child (env `CLI_TACHYON_MAIN_THREAD_STACK_PROBE_CHILD=1`) — run one probe
 //!   on the main thread:
 //!   - `native F N` — warm up with a shallow eval near the top of the main
 //!     stack, recurse `F` native frames, then parse
@@ -30,17 +30,17 @@
 //! Manual invocation:
 //!
 //! ```sh
-//! QJS_OXIDE_MAIN_THREAD_STACK_PROBE_CHILD=1 \
+//! CLI_TACHYON_MAIN_THREAD_STACK_PROBE_CHILD=1 \
 //!   target/debug/deps/main_thread_stack_probe-<hash> native 1 6000
 //! ```
 
-use quickjs_oxide::engine::api::core::{Runtime, RuntimeError, Value};
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::{Runtime, RuntimeError, Value};
+use tachyon_host::SystemHost;
 use std::hint::black_box;
 use std::process::{Command, ExitCode, ExitStatus};
 use std::time::{Duration, Instant};
 
-const CHILD_ENV: &str = "QJS_OXIDE_MAIN_THREAD_STACK_PROBE_CHILD";
+const CHILD_ENV: &str = "CLI_TACHYON_MAIN_THREAD_STACK_PROBE_CHILD";
 const PARSE_DEPTH: usize = 6000;
 const STACK_LIMITS: &[&str] = &["4096", "8192", "unlimited"];
 const NATIVE_FRAMES: &[&str] = &["0", "1", "2", "4", "8", "16"];

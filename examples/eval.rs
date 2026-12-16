@@ -4,7 +4,7 @@
 //! cargo run --quiet --example eval -- '(function (a) { return a + 1; })(41)'
 //! ```
 
-use quickjs_oxide::engine::api::core::{Runtime, RuntimeError, Value, number_to_string};
+use tachyon::engine::api::core::{Runtime, RuntimeError, Value, number_to_string};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -19,7 +19,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+    let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
     let context = runtime.new_context().expect("create context");
     match context.eval(&source) {
         Ok(value) => {

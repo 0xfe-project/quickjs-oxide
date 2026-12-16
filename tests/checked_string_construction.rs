@@ -1,4 +1,4 @@
-use quickjs_oxide::engine::api::core::{Error, ErrorKind, JsString, JsStringError};
+use tachyon::engine::api::core::{Error, ErrorKind, JsString, JsStringError};
 
 struct OversizedLowerBound;
 
@@ -35,7 +35,7 @@ fn public_checked_constructors_preserve_utf16_and_reject_before_polling() {
 }
 
 #[test]
-fn string_length_failure_maps_to_quickjs_internal_error() {
+fn string_length_failure_maps_to_reference_internal_error() {
     let error = Error::from(JsStringError::TooLong);
     assert_eq!(error.kind(), ErrorKind::JsInternal);
     assert_eq!(error.message(), "string too long");

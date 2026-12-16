@@ -1,11 +1,11 @@
 use super::*;
 
 fn run_file(arguments: &[&str], path: &Path) -> std::process::Output {
-    qjs()
+    tachyon()
         .args(arguments)
         .arg(cli_path(path))
         .output()
-        .expect("run qjs file")
+        .expect("run tachyon file")
 }
 
 fn expected_file_url(path: &Path) -> String {
@@ -19,7 +19,7 @@ fn expected_file_url(path: &Path) -> String {
 
 #[test]
 fn dynamic_import_reaches_the_async_host_rejection_path() {
-    let output = qjs()
+    let output = tachyon()
         .args([
             "-e",
             "import('fixture').catch(function(error) { print(error.name + ':' + error.message); });",
@@ -51,7 +51,7 @@ fn eval_dynamic_import_uses_the_process_file_loader() {
     let source = format!(
         "import({specifier:?}).then(function(module) {{ print(module.answer, module.main); }});"
     );
-    let output = qjs().args(["-e", &source]).output().unwrap();
+    let output = tachyon().args(["-e", &source]).output().unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -62,8 +62,8 @@ fn eval_dynamic_import_uses_the_process_file_loader() {
 }
 
 #[test]
-fn eval_module_matches_qjs_platform_cmdline_import_meta_initialization() {
-    let output = qjs()
+fn eval_module_matches_tachyon_platform_cmdline_import_meta_initialization() {
+    let output = tachyon()
         .args(["-m", "-e", "print(import.meta.url, import.meta.main)"])
         .output()
         .unwrap();
@@ -121,7 +121,7 @@ fn explicit_module_modes_load_relative_files_and_wait_for_top_level_await() {
 }
 
 #[test]
-fn file_loader_matches_quickjs_json_json5_classification_and_rejects_unknown_keys() {
+fn file_loader_matches_reference_json_json5_classification_and_rejects_unknown_keys() {
     let fixture = ModuleFixture::new();
     fixture.write("by-extension.json", r#"{"answer":40}"#);
     fixture.write("by-attribute.data", r#"{"answer":2}"#);
@@ -185,7 +185,7 @@ fn file_goal_autodetects_mjs_and_leading_static_module_syntax() {
     );
     let hashbang = fixture.write(
         "hashbang.js",
-        "#!/usr/bin/env qjs\nexport const answer = 42; print(answer);\n",
+        "#!/usr/bin/env tachyon\nexport const answer = 42; print(answer);\n",
     );
     let static_import = fixture.write("static-import.js", "import './static-dependency.js';\n");
     let dotfile = fixture.write(".mjs", "await Promise.resolve(); print('dotfile');\n");
@@ -398,7 +398,7 @@ fn rejected_module_promise_is_reported_once() {
 }
 
 #[test]
-fn missing_main_file_uses_the_qjs_path_diagnostic_shape() {
+fn missing_main_file_uses_the_tachyon_path_diagnostic_shape() {
     let fixture = ModuleFixture::new();
     let missing = fixture.root.join("missing.js");
     let output = run_file(&[], &missing);
@@ -406,7 +406,7 @@ fn missing_main_file_uses_the_qjs_path_diagnostic_shape() {
     assert!(output.stdout.is_empty());
     let diagnostic = String::from_utf8(output.stderr).unwrap();
     assert!(diagnostic.starts_with(&format!("{}: ", cli_path(&missing))));
-    assert!(!diagnostic.starts_with("qjs:"));
+    assert!(!diagnostic.starts_with("tachyon:"));
 }
 
 #[test]
@@ -424,21 +424,21 @@ fn tracked_file_module_demo_returns_42() {
 }
 
 #[test]
-fn tracked_file_module_demo_matches_quickjs_oracle() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP file-module differential: set QJS_ORACLE to upstream qjs");
+fn tracked_file_module_demo_matches_reference_oracle() {
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP file-module differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
     let demo =
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/module-42.mjs");
     let filename = cli_path(&demo);
-    let oxide = run_file(&[], &demo);
-    let quickjs = Command::new(oracle)
+    let tachyon = run_file(&[], &demo);
+    let reference = Command::new(oracle)
         .arg(&filename)
         .output()
         .expect("run QuickJS file-module demo");
 
-    assert_eq!(oxide.status.code(), quickjs.status.code());
-    assert_eq!(oxide.stdout, quickjs.stdout);
-    assert_eq!(oxide.stderr, quickjs.stderr);
+    assert_eq!(tachyon.status.code(), reference.status.code());
+    assert_eq!(tachyon.stdout, reference.stdout);
+    assert_eq!(tachyon.stderr, reference.stderr);
 }

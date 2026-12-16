@@ -1,14 +1,14 @@
-//! The checksum-pinned Unicode 17 tables of the `quickjs-oxide-regexp` crate at their
+//! The checksum-pinned Unicode 17 tables of the `tachyon-regexp` crate at their
 //! historical path. Case conversion and normalization keep `JsString`
 //! wrappers here: they hand the crate the string's flat code units and wrap
 //! its result in the storage the crate chose.
 
-pub use oxide_regexp::unicode::{is_id_continue, is_id_start, property};
+pub use tachyon_regexp::unicode::{is_id_continue, is_id_start, property};
 
 use crate::engine::value::{JsString, JsStringError};
-use oxide_regexp::unicode::{CodeUnitBuf, StringError};
+use tachyon_regexp::unicode::{CodeUnitBuf, StringError};
 
-const _: () = assert!(JsString::MAX_LEN == oxide_regexp::unicode::MAX_STRING_LEN);
+const _: () = assert!(JsString::MAX_LEN == tachyon_regexp::unicode::MAX_STRING_LEN);
 
 /// Run `latin1` or `utf16` over the flat code units of `input`. A rope is
 /// read into a temporary buffer rather than linearized, so its representation
@@ -43,9 +43,9 @@ const fn into_js_string_error(error: StringError) -> JsStringError {
 }
 
 pub mod case {
-    //! Case conversion over engine strings; see `oxide_regexp::unicode::case`.
+    //! Case conversion over engine strings; see `tachyon_regexp::unicode::case`.
 
-    pub use oxide_regexp::unicode::case::*;
+    pub use tachyon_regexp::unicode::case::*;
 
     use crate::engine::value::{JsString, JsStringError};
 
@@ -62,17 +62,17 @@ pub mod case {
         }
         super::into_js_string(super::with_code_units(
             input,
-            |units| oxide_regexp::unicode::case::convert_case_with_limit(units, upper, max_len),
-            |units| oxide_regexp::unicode::case::convert_case_with_limit(units, upper, max_len),
+            |units| tachyon_regexp::unicode::case::convert_case_with_limit(units, upper, max_len),
+            |units| tachyon_regexp::unicode::case::convert_case_with_limit(units, upper, max_len),
         ))
     }
 }
 
 pub mod normalize {
     //! Normalization over engine strings; see
-    //! `oxide_regexp::unicode::normalize`.
+    //! `tachyon_regexp::unicode::normalize`.
 
-    pub use oxide_regexp::unicode::normalize::*;
+    pub use tachyon_regexp::unicode::normalize::*;
 
     use crate::engine::value::{JsString, JsStringError};
 
@@ -83,8 +83,8 @@ pub mod normalize {
     ) -> Result<Vec<u32>, JsStringError> {
         super::with_code_units(
             input,
-            |units| oxide_regexp::unicode::normalize::normalize_code_points(units, form),
-            |units| oxide_regexp::unicode::normalize::normalize_code_points(units, form),
+            |units| tachyon_regexp::unicode::normalize::normalize_code_points(units, form),
+            |units| tachyon_regexp::unicode::normalize::normalize_code_points(units, form),
         )
         .map_err(super::into_js_string_error)
     }
@@ -97,8 +97,8 @@ pub mod normalize {
     ) -> Result<JsString, JsStringError> {
         super::into_js_string(super::with_code_units(
             input,
-            |units| oxide_regexp::unicode::normalize::normalize_with_limit(units, form, max_len),
-            |units| oxide_regexp::unicode::normalize::normalize_with_limit(units, form, max_len),
+            |units| tachyon_regexp::unicode::normalize::normalize_with_limit(units, form, max_len),
+            |units| tachyon_regexp::unicode::normalize::normalize_with_limit(units, form, max_len),
         ))
     }
 

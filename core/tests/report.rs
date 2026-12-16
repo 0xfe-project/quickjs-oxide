@@ -2,7 +2,7 @@
 //! what the cap compares against, and its live counts follow a known object
 //! graph exactly. Passes under `--features gc-stress`.
 
-use oxide_core::{Runtime, RuntimeOptions, Value};
+use tachyon_core::{Runtime, RuntimeOptions, Value};
 
 #[test]
 fn the_report_matches_the_heap_and_a_known_graph() {

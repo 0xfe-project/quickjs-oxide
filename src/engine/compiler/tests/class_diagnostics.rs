@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn class_field_early_error_diagnostics_match_quickjs() {
+fn class_field_early_error_diagnostics_match_reference() {
     for (source, message, column) in [
         (
             "class C { field = arguments; }",
@@ -87,7 +87,7 @@ fn class_field_early_error_diagnostics_match_quickjs() {
 }
 
 #[test]
-fn private_field_early_error_diagnostics_match_quickjs() {
+fn private_field_early_error_diagnostics_match_reference() {
     let undefined = compile_unlinked_script("class C { m(){ return this.#missing; } }")
         .expect_err("an undeclared private name must be rejected");
     assert_eq!(undefined.kind(), ErrorKind::Syntax);
@@ -138,7 +138,7 @@ fn private_field_early_error_diagnostics_match_quickjs() {
 }
 
 #[test]
-fn invalid_assignment_diagnostics_advance_to_rhs_like_quickjs() {
+fn invalid_assignment_diagnostics_advance_to_rhs_like_reference() {
     for (source, column) in [
         ("1 = 0", 5),
         ("f() += 0", 8),
@@ -157,7 +157,7 @@ fn invalid_assignment_diagnostics_advance_to_rhs_like_quickjs() {
 }
 
 #[test]
-fn invalid_for_in_of_assignment_target_diagnostics_match_quickjs() {
+fn invalid_for_in_of_assignment_target_diagnostics_match_reference() {
     for source in ["for(f() in {}) {}", "for(f() of []) {}", "f() = 1"] {
         let error = compile_unlinked_script(source).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Syntax, "{source}");
@@ -268,7 +268,7 @@ fn class_field_await_context_diagnostics_keep_neighboring_boundaries() {
 }
 
 #[test]
-fn class_static_block_diagnostic_precedence_matches_quickjs() {
+fn class_static_block_diagnostic_precedence_matches_reference() {
     for (source, message, column) in [
         (
             "class C { static { (await => 0); } }",

@@ -27,7 +27,7 @@ use crate::engine::compiler::model::bindings::{
 use crate::engine::compiler::model::scope::ScopeKind;
 use crate::engine::value::{JsString, PrimitiveValue as Value};
 use crate::engine::compiler::names::NameId;
-use crate::source::{QuickJsSourceLocator, SourceLocation, SourceOffset, SourceSpan};
+use crate::source::{SourceLocator, SourceLocation, SourceOffset, SourceSpan};
 use tachyon_frontend::oxc::ast::ast::*;
 use tachyon_frontend::oxc::span::GetSpan;
 
@@ -121,7 +121,7 @@ impl<'source> Parser<'source> {
         let index = if let Some(index) = self.source_index.get() {
             index
         } else {
-            let built = QuickJsSourceLocator::new(self.lexer.source())
+            let built = SourceLocator::new(self.lexer.source())
                 .index()
                 .map_err(|error| Error::internal(error.to_string()))?;
             let _ = self.source_index.set(built);
@@ -2918,18 +2918,18 @@ impl<'source> Parser<'source> {
                 if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::D) { flags_string.push('d'); }
                 if flags.contains(tachyon_frontend::oxc::ast::ast::RegExpFlags::V) { flags_string.push('v'); }
                 let flags = JsString::try_from_utf8(&flags_string)?;
-                let program = oxide_regexp::compile(
+                let program = tachyon_regexp::compile(
                     &pattern.utf16_units().collect::<Vec<_>>(),
                     &flags.utf16_units().collect::<Vec<_>>(),
                 )
                 .map_err(|error| {
                     let kind = match error.kind() {
-                        oxide_regexp::CompileErrorKind::Internal => ErrorKind::JsInternal,
-                        oxide_regexp::CompileErrorKind::Syntax
-                        | oxide_regexp::CompileErrorKind::TooManyCaptures
-                        | oxide_regexp::CompileErrorKind::TooManyRegisters => ErrorKind::Syntax,
+                        tachyon_regexp::CompileErrorKind::Internal => ErrorKind::JsInternal,
+                        tachyon_regexp::CompileErrorKind::Syntax
+                        | tachyon_regexp::CompileErrorKind::TooManyCaptures
+                        | tachyon_regexp::CompileErrorKind::TooManyRegisters => ErrorKind::Syntax,
                     };
-                    let message = oxide_regexp::javascript_compile_error_message(&error).to_owned();
+                    let message = tachyon_regexp::javascript_compile_error_message(&error).to_owned();
                     let span = self.oxc_span(literal.span())
                         .unwrap_or_default();
                     Error::new(kind, message).with_span(span)

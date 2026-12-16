@@ -65,13 +65,13 @@ const COMPILE_CASES: &[CompileCase] = &[
 
 #[test]
 fn regexp_lookahead_oracle_vectors_self_check() {
-    let oracle = require_qjs_oracle!("RegExp lookahead oracle self-check");
+    let oracle = require_reference_oracle!("RegExp lookahead oracle self-check");
     self_check_lookaround(&oracle, "lookahead", &match_cases(), COMPILE_CASES);
 }
 
 #[test]
-fn regexp_lookahead_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("RegExp lookahead differential");
+fn regexp_lookahead_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("RegExp lookahead differential");
     compare_lookaround(
         &oracle,
         "lookahead",

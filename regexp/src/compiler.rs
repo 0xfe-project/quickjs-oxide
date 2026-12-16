@@ -3038,7 +3038,7 @@ mod tests {
     }
 
     #[test]
-    fn unicode_property_escapes_compile_to_quickjs_range_sets() {
+    fn unicode_property_escapes_compile_to_reference_range_sets() {
         for pattern in [
             r"\p{General_Category=Uppercase_Letter}",
             r"\p{gc=Lu}",
@@ -3074,7 +3074,7 @@ mod tests {
     }
 
     #[test]
-    fn unicode_property_errors_and_class_range_priority_match_quickjs() {
+    fn unicode_property_errors_and_class_range_priority_match_reference() {
         for (pattern, message) in [
             (r"\p", "expecting '{' after \\p"),
             (r"\p{}", "unknown unicode property name"),
@@ -3111,7 +3111,7 @@ mod tests {
     }
 
     #[test]
-    fn scoped_modifier_grammar_matches_quickjs_error_priority() {
+    fn scoped_modifier_grammar_matches_reference_error_priority() {
         for pattern in [
             "(?i:a)",
             "(?-i:a)",
@@ -3463,7 +3463,7 @@ mod tests {
     }
 
     #[test]
-    fn named_group_parser_matches_quickjs_identifier_and_buffer_boundaries() {
+    fn named_group_parser_matches_reference_identifier_and_buffer_boundaries() {
         for pattern in [
             r"(?<$>a)",
             r"(?<_\u200C\u200D>a)",
@@ -3689,7 +3689,7 @@ mod tests {
     }
 
     #[test]
-    fn lookbehind_compiles_quickjs_reverse_instructions() {
+    fn lookbehind_compiles_reference_reverse_instructions() {
         let positive = compile_ascii(r"(?<=(a)b)\1", "u").unwrap();
         assert_eq!(positive.capture_count(), 2);
         let start = positive
@@ -3907,7 +3907,7 @@ mod tests {
     }
 
     #[test]
-    fn annex_b_decimal_fallback_matches_quickjs_legacy_escape_width() {
+    fn annex_b_decimal_fallback_matches_reference_legacy_escape_width() {
         let compiled = compile_ascii(r"\1\7\8\9\10\18\377\400\1234\08", "").unwrap();
         let characters = compiled
             .instructions()

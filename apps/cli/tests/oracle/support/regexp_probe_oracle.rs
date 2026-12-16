@@ -5,7 +5,7 @@
 use crate::oracle_cases::{CompileCase, StartMatchCase};
 use crate::runtime_completion_oracle::{observe_rust_compile, observe_rust_match};
 use crate::runtime_observation::{js_utf16, utf16};
-use crate::support::quickjs_indexed_oracle::eval_indexed_plain_lines;
+use crate::support::reference_indexed_oracle::eval_indexed_plain_lines;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 
@@ -210,7 +210,7 @@ pub(crate) fn compare_lookaround(
         let actual = observe_rust_match(case);
         if actual != *expected {
             failures.push(format!(
-                "match case {index}: {}\npattern: {:?}\nflags: {:?}\ninput: {:?}\nstart: {}\noxide: {actual:?}\noracle: {expected:?}",
+                "match case {index}: {}\npattern: {:?}\nflags: {:?}\ninput: {:?}\nstart: {}\ntachyon: {actual:?}\noracle: {expected:?}",
                 case.label, case.pattern, case.flags, case.input, case.start,
             ));
         }
@@ -221,7 +221,7 @@ pub(crate) fn compare_lookaround(
         let actual = observe_rust_compile(case);
         if actual != *expected {
             failures.push(format!(
-                "compile case {index}: {}\npattern: {:?}\nflags: {:?}\noxide: {actual:?}\noracle: {expected:?}",
+                "compile case {index}: {}\npattern: {:?}\nflags: {:?}\ntachyon: {actual:?}\noracle: {expected:?}",
                 case.label, case.pattern, case.flags,
             ));
         }

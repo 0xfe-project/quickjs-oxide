@@ -97,10 +97,10 @@ impl ModuleBytecodeRef {
     }
 }
 
-/// qjs's helpers (`Context::install_qjs_helpers`).
+/// tachyon's helpers (`Context::install_tachyon_helpers`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct QjsHelpers {
-    /// `load` and `read` (`qjs --std`).
+pub struct CliHelpers {
+    /// `load` and `read` (`tachyon --std`).
     pub std: bool,
     /// `scriptArgs`, when set.
     pub script_args: Option<Vec<String>>,

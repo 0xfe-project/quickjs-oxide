@@ -1,20 +1,20 @@
 // Keep the RegExp oracle implementations in separate modules so their private
 // helpers remain isolated while Cargo builds one integration target.
 
-use crate::quickjs_oracle;
-use crate::support::quickjs_indexed_oracle;
+use crate::reference_oracle;
+use crate::support::reference_indexed_oracle;
 
 #[cfg(test)]
-mod quickjs_oracle_contract {
-    use super::quickjs_indexed_oracle::eval_indexed_plain_lines;
+mod reference_oracle_contract {
+    use super::reference_indexed_oracle::eval_indexed_plain_lines;
     use std::any::Any;
 
-    use super::quickjs_oracle::{eval_std_lines, observe_completion};
+    use super::reference_oracle::{eval_std_lines, observe_completion};
 
     fn oracle() -> Option<std::ffi::OsString> {
-        let oracle = std::env::var_os("QJS_ORACLE");
+        let oracle = std::env::var_os("REFERENCE_ORACLE");
         if oracle.is_none() {
-            eprintln!("SKIP QuickJS oracle helper regressions: set QJS_ORACLE to upstream qjs");
+            eprintln!("SKIP QuickJS oracle helper regressions: set REFERENCE_ORACLE to upstream qjs");
         }
         oracle
     }

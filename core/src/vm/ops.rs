@@ -9,7 +9,7 @@ use alloc::{
 };
 use core::cmp::Ordering;
 
-use super::bigint::{Big, BigError, qjs};
+use super::bigint::{Big, BigError, tachyon};
 use super::error;
 use super::number;
 use super::property;
@@ -428,7 +428,7 @@ pub(crate) fn to_string(cx: &mut Cx<'_>, value: Value) -> Result<Value, Throw> {
         Kind::Symbol => Err(error::type_error(cx, "cannot convert symbol to string")),
         Kind::BigInt => {
             let value = big(cx.heap, value);
-            if qjs::to_string_check(&value, 10).is_err() {
+            if tachyon::to_string_check(&value, 10).is_err() {
                 return Err(error::range_error(cx, "BigInt is too large to allocate"));
             }
             alloc_text(cx, &value.to_string_radix10())
@@ -624,18 +624,18 @@ fn numeric(cx: &mut Cx<'_>, op: Arith, x: Value, y: Value) -> Result<Value, Thro
         (true, true) => {
             let (a, b) = (big(cx.heap, a), big(cx.heap, b));
             let result = match op {
-                Arith::Add => qjs::add(&a, &b, false),
-                Arith::Sub => qjs::add(&a, &b, true),
-                Arith::Mul => qjs::mul(&a, &b),
-                Arith::Div => qjs::div_rem(&a, &b, false),
-                Arith::Mod => qjs::div_rem(&a, &b, true),
-                Arith::Pow => qjs::pow(&a, &b),
-                Arith::Shl => qjs::shift(&a, &b, false),
-                Arith::Sar => qjs::shift(&a, &b, true),
+                Arith::Add => tachyon::add(&a, &b, false),
+                Arith::Sub => tachyon::add(&a, &b, true),
+                Arith::Mul => tachyon::mul(&a, &b),
+                Arith::Div => tachyon::div_rem(&a, &b, false),
+                Arith::Mod => tachyon::div_rem(&a, &b, true),
+                Arith::Pow => tachyon::pow(&a, &b),
+                Arith::Shl => tachyon::shift(&a, &b, false),
+                Arith::Sar => tachyon::shift(&a, &b, true),
                 Arith::Shr => return Err(shr_bigint(cx)),
-                Arith::BitAnd => qjs::logic(&a, &b, Big::bit_and),
-                Arith::BitOr => qjs::logic(&a, &b, Big::bit_or),
-                Arith::BitXor => qjs::logic(&a, &b, Big::bit_xor),
+                Arith::BitAnd => tachyon::logic(&a, &b, Big::bit_and),
+                Arith::BitOr => tachyon::logic(&a, &b, Big::bit_or),
+                Arith::BitXor => tachyon::logic(&a, &b, Big::bit_xor),
             };
             big_value(cx, result)
         }
@@ -688,12 +688,12 @@ pub(crate) fn unary(cx: &mut Cx<'_>, op: Unary, x: Value) -> Result<Value, Throw
         let value = big(cx.heap, value);
         let one = Big::from_i64(1);
         let result = match op {
-            Unary::Neg => qjs::neg(&value),
+            Unary::Neg => tachyon::neg(&value),
             Unary::ToNumeric => Ok(value),
-            Unary::Inc => qjs::add(&value, &one, false),
+            Unary::Inc => tachyon::add(&value, &one, false),
             // BigInt::subtract (13.4.5.1): x - 1 for every BigInt.
-            Unary::Dec => qjs::add(&value, &one, true),
-            Unary::BitNot => qjs::not(&value),
+            Unary::Dec => tachyon::add(&value, &one, true),
+            Unary::BitNot => tachyon::not(&value),
             Unary::Plus => unreachable!(),
         };
         return big_value(cx, result);

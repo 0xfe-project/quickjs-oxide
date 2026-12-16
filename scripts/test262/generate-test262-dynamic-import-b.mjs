@@ -25,7 +25,7 @@ import {
 const root = resolve(import.meta.dirname, "../..");
 const checkedSuite = join(root, "target/oracle/quickjs-2026-06-04/test262");
 const checkedAdmissions = join(root, "dev-support/test262/admissions.tsv");
-const checkedProfile = join(root, "compat/test262-oxide.conf");
+const checkedProfile = join(root, "compat/test262-tachyon.conf");
 const args = process.argv.slice(2);
 
 let suite = checkedSuite;

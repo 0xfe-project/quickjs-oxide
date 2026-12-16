@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes `apps/cli/qjs.order`, the link order of `qjs`'s startup and loop code.
+"""Writes `apps/cli/tachyon.order`, the link order of `tachyon`'s startup and loop code.
 
-Runs the release `qjs` under callgrind over an empty script, Octane's
+Runs the release `tachyon` under callgrind over an empty script, Octane's
 Richards and the compile of one mid-sized source, collects every mangled
 function name in the order the profiles first name it (`fn=` and `cfn=`
 lines), keeps the names the binary defines, and writes them one per line.
@@ -9,7 +9,7 @@ lines), keeps the names the binary defines, and writes them one per line.
 functions first and together in `.text`, so the file pages they touch at
 startup are few.
 
-    cargo build --release -p quickjs-oxide-cli
+    cargo build --release -p tachyon-cli
     python3 scripts/release/gen-symbol-order.py
 """
 import argparse
@@ -25,7 +25,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BUNDLES = Path.home() / ".cache/engine-compare-20261015/bundles"
 LINE = re.compile(r"^(c?fn|c?ob)=(?:\((\d+)\))?\s*(.*)$")
-INTERPRETER = "oxide_core::vm::interp::run_at"
+INTERPRETER = "tachyon_core::vm::interp::run_at"
 
 
 @dataclass(frozen=True)
@@ -197,32 +197,32 @@ def run_callgrind(valgrind, command, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--qjs", type=Path, default=ROOT / "target/release/qjs")
+    parser.add_argument("--tachyon", type=Path, default=ROOT / "target/release/tachyon")
     parser.add_argument("--bundles", type=Path, default=DEFAULT_BUNDLES,
-                        help="the fixed-work bundles (octane/richards.js, octane/box2d.js)")
+                        help="the fixed-work bundles (octane/richards.js, octane/deltablue.js)")
     parser.add_argument("--valgrind", default="valgrind")
-    parser.add_argument("--output", type=Path, default=ROOT / "apps/cli/qjs.order")
+    parser.add_argument("--output", type=Path, default=ROOT / "apps/cli/tachyon.order")
     parser.add_argument("--layout-reference", type=Path,
                         help="preserve this pre-version-bump binary's function order")
     parser.add_argument("--check-inputs", action="store_true",
                         help="only check that valgrind and the bundles are present")
     args = parser.parse_args()
     richards = args.bundles / "octane/richards.js"
-    compiled = args.bundles / "octane/box2d.js"
+    compiled = args.bundles / "octane/deltablue.js"
     if shutil.which(args.valgrind) is None:
         parser.error(f"missing: {args.valgrind}")
-    for path in ([] if args.check_inputs else [args.qjs]) + [richards, compiled]:
+    for path in ([] if args.check_inputs else [args.tachyon]) + [richards, compiled]:
         if not path.exists():
             parser.error(f"missing: {path}")
     if args.check_inputs:
         return
-    defined = defined_functions(args.qjs)
+    defined = defined_functions(args.tachyon)
     order, seen = [], set()
     if args.layout_reference is not None:
         order = preserve_layout(
-            function_symbols(args.layout_reference), function_symbols(args.qjs),
+            function_symbols(args.layout_reference), function_symbols(args.tachyon),
             lambda symbol: code_signature(args.layout_reference, symbol),
-            lambda symbol: code_signature(args.qjs, symbol),
+            lambda symbol: code_signature(args.tachyon, symbol),
         )
         seen.update(order)
         print(f"preserved {len(order)} function placements across version change", file=sys.stderr)
@@ -230,14 +230,14 @@ def main():
         scratch = Path(directory)
         empty = scratch / "empty.js"
         empty.write_text("")
-        workloads = [[args.qjs, empty], [args.qjs, richards], [args.qjs, "--disassemble", compiled]]
+        workloads = [[args.tachyon, empty], [args.tachyon, richards], [args.tachyon, "--disassemble", compiled]]
         for index, command in enumerate(workloads):
             text = run_callgrind(args.valgrind, list(map(str, command)), scratch / f"callgrind.{index}")
-            for name in profile_names(text, str(args.qjs.resolve())):
+            for name in profile_names(text, str(args.tachyon.resolve())):
                 if name in defined and name not in seen:
                     seen.add(name)
                     order.append(name)
-    order = interpreter_first(order, function_symbols(args.qjs))
+    order = interpreter_first(order, function_symbols(args.tachyon))
     args.output.write_text("".join(f"{name}\n" for name in order))
     print(f"{args.output}: {len(order)} functions", file=sys.stderr)
 

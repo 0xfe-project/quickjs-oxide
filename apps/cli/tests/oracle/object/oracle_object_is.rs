@@ -2,7 +2,7 @@ use crate::object_graph_observation::{global_callable, intrinsic_prototype};
 use crate::runtime_observation::host_runtime;
 
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::Value;
+use tachyon::engine::api::core::Value;
 
 // Pins QuickJS 2026-06-04 `js_object_is`. The upstream builtin is a direct
 // `js_same_value` call: it never boxes or coerces either argument and it has no

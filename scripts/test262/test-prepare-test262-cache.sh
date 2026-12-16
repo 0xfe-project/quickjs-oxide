@@ -106,12 +106,12 @@ case ${1-} in
             echo 'fake combined build failure' >&2
             exit 42
         fi
-        qjs_tmp=$source_dir/.qjs.fake.$$
+        tachyon_tmp=$source_dir/.tachyon.fake.$$
         runner_tmp=$source_dir/.run-test262.fake.$$
-        printf '%s\n' '#!/usr/bin/env sh' '# fresh qjs' 'exit 0' >"$qjs_tmp"
+        printf '%s\n' '#!/usr/bin/env sh' '# fresh tachyon' 'exit 0' >"$tachyon_tmp"
         printf '%s\n' '#!/usr/bin/env sh' '# fresh runner' 'exit 0' >"$runner_tmp"
-        chmod +x "$qjs_tmp" "$runner_tmp"
-        mv -f -- "$qjs_tmp" "$source_dir/qjs"
+        chmod +x "$tachyon_tmp" "$runner_tmp"
+        mv -f -- "$tachyon_tmp" "$source_dir/tachyon"
         mv -f -- "$runner_tmp" "$source_dir/run-test262"
         if [[ -n ${FAKE_BUILD_ACTIVE_DIR:-} ]]; then
             rmdir -- "$FAKE_BUILD_ACTIVE_DIR"
@@ -239,7 +239,7 @@ assert_success_path "$base_suite" env PATH="$test_path" \
 [[ -s "$git_fetch_marker" ]] || fail "cold bootstrap did not fetch the pinned commit"
 grep -F 'let value = "new";' "$base_suite/harness/a.js" >/dev/null || \
     fail "cold bootstrap did not apply the verified patch"
-[[ -x "$base_cache/$source_name/qjs" && -x "$base_cache/$source_name/run-test262" ]] || \
+[[ -x "$base_cache/$source_name/tachyon" && -x "$base_cache/$source_name/run-test262" ]] || \
     fail "prepare did not publish both fresh oracle executables"
 [[ $(awk 'END { print NR }' "$base_build_log") == 1 ]] || fail "cold prepare did not combined-build once"
 assert_no_debris "$base_cache"
@@ -682,12 +682,12 @@ poison_source=$poison_cache/$source_name
 mkdir -p "$poison_source/.obj" "$poison_source/unicode"
 printf 'poison\n' >"$poison_source/.obj/poison.d"
 printf 'poison\n' >"$poison_source/unicode/UnicodeData.txt"
-printf 'old qjs\n' >"$poison_source/qjs"
+printf 'old tachyon\n' >"$poison_source/tachyon"
 printf 'old runner\n' >"$poison_source/run-test262"
-chmod +x "$poison_source/qjs" "$poison_source/run-test262"
+chmod +x "$poison_source/tachyon" "$poison_source/run-test262"
 assert_success_path "$poison_source/test262" env PATH="$test_path" \
     QJS_ORACLE_CACHE="$poison_cache" "$program_dir/test262/prepare-test262.sh"
-grep -F '# fresh qjs' "$poison_source/qjs" >/dev/null || fail "prepare reused poisoned qjs"
+grep -F '# fresh tachyon' "$poison_source/tachyon" >/dev/null || fail "prepare reused poisoned tachyon"
 grep -F '# fresh runner' "$poison_source/run-test262" >/dev/null || fail "prepare reused poisoned runner"
 [[ -e "$poison_source/.obj/poison.d" && -e "$poison_source/unicode/UnicodeData.txt" ]] || \
     fail "prepare unexpectedly rewrote persistent build extras"
@@ -710,17 +710,17 @@ done < <(grep -lF './run-test262' "$root"/scripts/{checks,test262,quickjs,unicod
 [[ $run_file_count -eq 0 && $run_call_count -eq 0 ]] || \
     fail "direct ./run-test262 inventory drifted: files=$run_file_count calls=$run_call_count"
 
-qjs_file_count=0
+tachyon_file_count=0
 while IFS= read -r consumer; do
     case $consumer in
         */build-quickjs-oracle.sh|*/test-build-quickjs-oracle-cache.sh|\
         */test-prepare-test262-cache.sh) continue ;;
     esac
-    qjs_file_count=$((qjs_file_count + 1))
+    tachyon_file_count=$((tachyon_file_count + 1))
     grep -F 'prepare-test262.sh' "$consumer" >/dev/null || \
-        fail "source_dir/qjs consumer lacks prepare gate: $consumer"
-done < <(grep -lF "\$source_dir/qjs" "$root"/scripts/{checks,test262,quickjs,unicode,web}/*.sh | LC_ALL=C sort)
-[[ $qjs_file_count -eq 0 ]] || fail "source_dir/qjs consumer inventory drifted: $qjs_file_count"
+        fail "source_dir/tachyon consumer lacks prepare gate: $consumer"
+done < <(grep -lF "\$source_dir/tachyon" "$root"/scripts/{checks,test262,quickjs,unicode,web}/*.sh | LC_ALL=C sort)
+[[ $tachyon_file_count -eq 0 ]] || fail "source_dir/tachyon consumer inventory drifted: $tachyon_file_count"
 
 grep -F -- '--test262-oracles' "$root/scripts/quickjs/test-host-gc-reentrant-oracle.sh" >/dev/null || \
     fail "host-gc upstream runner consumer lacks combined gate"

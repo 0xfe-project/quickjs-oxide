@@ -1,13 +1,13 @@
 use crate::runtime_observation::eval;
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::Value;
+use tachyon::engine::api::core::Value;
 
 const FIXTURE: &str = include_str!("../../fixtures/inputs/r3n_promise_static.js");
 const EXPECTED: &str =
     include_str!("../../fixtures/expected/r3n_promise_static.quickjs-2026-06-04.txt");
 
 #[test]
-fn promise_try_with_resolvers_and_race_match_pinned_quickjs() {
+fn promise_try_with_resolvers_and_race_match_pinned_reference() {
     let (runtime, mut context) = host_runtime_context();
 
     drop(eval(&mut context, FIXTURE));

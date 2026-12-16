@@ -1040,7 +1040,7 @@ mod tests {
     }
 
     #[test]
-    fn decimal_takes_the_fewest_digits_and_quickjs_ties() {
+    fn decimal_takes_the_fewest_digits_and_reference_ties() {
         // At some powers of two (whose round-trip interval is asymmetric)
         // QuickJS keeps one more digit than the fewest that round-trip,
         // which 6.1.6.1.20 step 5 requires (QuickJS prints

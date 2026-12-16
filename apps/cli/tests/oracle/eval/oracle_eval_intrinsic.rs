@@ -1,6 +1,6 @@
 use crate::runtime_observation::string_value;
 use crate::runtime_observation::{host_runtime, host_runtime_context};
-use quickjs_oxide::engine::api::core::{CallableRef, Context, JsString, Runtime, Value};
+use tachyon::engine::api::core::{CallableRef, Context, JsString, Runtime, Value};
 
 #[test]
 fn foreign_realm_eval_callable_preserves_non_string_identity() {

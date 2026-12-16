@@ -11,13 +11,13 @@ metadata = json.loads(Path(sys.argv[1]).read_text())
 packages = {package["name"]: package for package in metadata["packages"]}
 
 expected_packages = {
-    "quickjs-oxide", "quickjs-oxide-web-host",
-    "quickjs-oxide-host", "quickjs-oxide-cli",
-    "quickjs-oxide-web", "quickjs-oxide-test262",
+    "tachyon", "tachyon-web-host",
+    "tachyon-host", "tachyon-cli",
+    "tachyon-web", "tachyon-test262",
     # The engine (#122) and the regular-expression engine and Unicode
     # tables it uses.
-    "quickjs-oxide-core",
-    "quickjs-oxide-regexp",
+    "tachyon-core",
+    "tachyon-regexp",
 }
 if set(packages) != expected_packages:
     fail("workspace package set drifted from the reviewed engine/app split")
@@ -26,14 +26,14 @@ if set(packages) != expected_packages:
 # the core's single edge is to the regular-expression crate, which depends
 # on nothing.
 expected_dependencies = {
-    "quickjs-oxide": {"quickjs-oxide-core", "quickjs-oxide-regexp"},
-    "quickjs-oxide-host": {"quickjs-oxide"},
-    "quickjs-oxide-web-host": {"quickjs-oxide"},
-    "quickjs-oxide-cli": {"quickjs-oxide", "quickjs-oxide-host"},
-    "quickjs-oxide-web": {"quickjs-oxide", "quickjs-oxide-web-host"},
-    "quickjs-oxide-test262": {"quickjs-oxide", "quickjs-oxide-host"},
-    "quickjs-oxide-core": {"quickjs-oxide-regexp"},
-    "quickjs-oxide-regexp": set(),
+    "tachyon": {"tachyon-core", "tachyon-regexp"},
+    "tachyon-host": {"tachyon"},
+    "tachyon-web-host": {"tachyon"},
+    "tachyon-cli": {"tachyon", "tachyon-host"},
+    "tachyon-web": {"tachyon", "tachyon-web-host"},
+    "tachyon-test262": {"tachyon", "tachyon-host"},
+    "tachyon-core": {"tachyon-regexp"},
+    "tachyon-regexp": set(),
 }
 for name, expected in expected_dependencies.items():
     actual = {
@@ -43,21 +43,21 @@ for name, expected in expected_dependencies.items():
     if actual != expected:
         fail(f"{name} production dependencies violate candidate A: {sorted(actual)}")
 
-engine = packages["quickjs-oxide"]
+engine = packages["tachyon"]
 if engine["features"].get("default") != []:
     fail("engine and embedding defaults must exclude Test262")
 if engine["features"].get("test262-host") != []:
     fail("engine Test262 feature must be an opt-in internal capability")
-runner_package = packages["quickjs-oxide-test262"]
+runner_package = packages["tachyon-test262"]
 runner = [target for target in runner_package["targets"] if target["name"] == "run-test262"]
 if len(runner) != 1:
     fail("runner package must own exactly one run-test262 target")
-runner_dependencies = [d for d in runner_package["dependencies"] if d["name"] == "quickjs-oxide"]
+runner_dependencies = [d for d in runner_package["dependencies"] if d["name"] == "tachyon"]
 if len(runner_dependencies) != 1 or runner_dependencies[0]["features"] != ["test262-host"]:
     fail("runner must explicitly enable the Test262 host")
-# The one reviewed build script: `qjs`'s, which only passes its link order
+# The one reviewed build script: `tachyon`'s, which only passes its link order
 # file to the linker. Its package is outside the Test262 runner's graph.
-allowed_build_scripts = {"quickjs-oxide-cli": "apps/cli/build.rs"}
+allowed_build_scripts = {"tachyon-cli": "apps/cli/build.rs"}
 for package in packages.values():
     for target in package["targets"]:
         if "custom-build" not in target.get("kind", []):
@@ -69,7 +69,7 @@ for package in packages.values():
         if dependency.get("path") is not None and dependency["name"] not in expected_packages:
             fail("unreviewed path dependency is outside engine fingerprint coverage")
 for name, expected in {
-    "quickjs-oxide": {
+    "tachyon": {
         "atomics_wait",
         "checked_string_construction",
         "embedding_api",
@@ -80,22 +80,22 @@ for name, expected in {
         "spread_operand",
         "unsupported_diagnostics",
     },
-    "quickjs-oxide-cli": {"cli", "oracle"},
+    "tachyon-cli": {"cli", "oracle"},
 }.items():
     targets = [t for t in packages[name]["targets"] if t.get("kind") == ["test"]]
     if {t["name"] for t in targets} != expected or any(t.get("required-features") for t in targets):
         fail(f"{name} must retain its ungated Cargo integration targets")
 
-web = packages.get("quickjs-oxide-web")
+web = packages.get("tachyon-web")
 if web is None:
-    fail("cargo metadata omitted the quickjs-oxide-web package")
+    fail("cargo metadata omitted the tachyon-web package")
 engine_dependencies = [
     dependency
     for dependency in web["dependencies"]
-    if dependency["name"] == "quickjs-oxide"
+    if dependency["name"] == "tachyon"
 ]
 if len(engine_dependencies) != 1:
-    fail("WASM wrapper must have exactly one quickjs-oxide dependency")
+    fail("WASM wrapper must have exactly one tachyon dependency")
 dependency = engine_dependencies[0]
 if dependency["uses_default_features"] or dependency["features"]:
     fail("WASM wrapper must disable default features and enable no dev-support feature")
@@ -129,11 +129,11 @@ require_gated('src/engine/api/core/compile.rs', ('pub(crate) fn run_agent_script
 require_gated('src/engine/api/core/context.rs', ('    pub fn install_test262_host(&mut self) -> Result<ObjectRef, RuntimeError> {',))
 
 gate = Path("scripts/test262/test-test262.sh").read_text()
-if "-p quickjs-oxide-test262 --bin run-test262" not in gate:
+if "-p tachyon-test262 --bin run-test262" not in gate:
     fail("central Test262 gate must build run-test262 with test262-host")
 if gate.count("${TEST262_RUNNER+x}") != 1 or "runner_override" in gate:
     fail("central Test262 gate must retire external runner overrides")
-if "QUICKJS_OXIDE_TEST262_ENGINE_SEMANTICS_SHA256=$workspace_engine_semantics_sha256" not in gate:
+if "TACHYON_TEST262_ENGINE_SEMANTICS_SHA256=$workspace_engine_semantics_sha256" not in gate:
     fail("central Test262 gate must bind the workspace fingerprint at compile time")
 if 'runner=$runner_dir/run-test262' not in gate or 'cp -p -- "$built_runner" "$runner"' not in gate:
     fail("central Test262 gate must execute a private authenticated runner copy")

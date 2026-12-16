@@ -52,8 +52,8 @@ def instruction_ratios(results):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="bench.py sweep", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--base", type=Path, required=True, help="release qjs of the base commit")
-    parser.add_argument("--candidate", type=Path, required=True, help="release qjs of the change")
+    parser.add_argument("--base", type=Path, required=True, help="release tachyon of the base commit")
+    parser.add_argument("--candidate", type=Path, required=True, help="release tachyon of the change")
     parser.add_argument("--suite", type=Path, default=ROOT / "target/suite-matrix/manifest.json",
                         help="manifest from `bench.py suite build`")
     parser.add_argument("--repeat", type=int, default=4)

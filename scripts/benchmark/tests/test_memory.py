@@ -1,4 +1,4 @@
-"""The memory table must read the reports `qjs` prints and refuse a run without them."""
+"""The memory table must read the reports `tachyon` prints and refuse a run without them."""
 import unittest
 from oxbench.memory import geomean, markdown, parse_reports
 
@@ -50,10 +50,10 @@ class ReportTests(unittest.TestCase):
         self.assertAlmostEqual(geomean([2.0, 8.0]), 4.0)
 
     def test_an_engine_without_reports_has_only_its_rss(self):
-        row = {"program": "awfy-Bounce", "kib": {"quickjs": 4000, "oxide": 6000}, "ratios": {"oxide": 1.5},
-               "reports": {"oxide": {"collections": 1, "live_kib": 10, "reserved_kib": 20, "code_kib": 5.0}}}
-        table = markdown({"quickjs": 3000, "oxide": 4000}, [row])
-        self.assertIn("| Program | quickjs KiB | oxide KiB | oxide / quickjs | oxide collections |", table)
+        row = {"program": "awfy-Bounce", "kib": {"quickjs": 4000, "tachyon": 6000}, "ratios": {"tachyon": 1.5},
+               "reports": {"tachyon": {"collections": 1, "live_kib": 10, "reserved_kib": 20, "code_kib": 5.0}}}
+        table = markdown({"quickjs": 3000, "tachyon": 4000}, [row])
+        self.assertIn("| Program | quickjs KiB | tachyon KiB | tachyon / quickjs | tachyon collections |", table)
         self.assertNotIn("quickjs collections", table)
 
 if __name__ == "__main__":

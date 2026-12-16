@@ -215,7 +215,7 @@ fn nested_block_and_switch_lexicals_lower_scope_lifetimes() {
 }
 
 #[test]
-fn nested_lexical_cleanup_shadowing_and_quickjs_var_quirks_execute() {
+fn nested_lexical_cleanup_shadowing_and_reference_var_quirks_execute() {
     assert_eq!(
         evaluate_in_context(
             "(function(){var first,second,index=0;while(index<2){{let value=index++;if(index===1){first=function(){return ++value};continue;}second=function(){return ++value};}}return first()*100+second()*10+first()+second();})()"

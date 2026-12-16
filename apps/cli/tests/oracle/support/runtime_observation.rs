@@ -1,7 +1,7 @@
-use quickjs_oxide::engine::api::core::JsString;
-use quickjs_oxide::engine::api::core::RuntimeError;
-use quickjs_oxide::engine::api::core::number_to_string;
-use quickjs_oxide::engine::api::core::{CallableRef, Context, ObjectRef, Runtime, Value};
+use tachyon::engine::api::core::JsString;
+use tachyon::engine::api::core::RuntimeError;
+use tachyon::engine::api::core::number_to_string;
+use tachyon::engine::api::core::{CallableRef, Context, ObjectRef, Runtime, Value};
 use std::fmt::Write as _;
 
 /// Create a runtime with the system host services and one fresh context.
@@ -15,7 +15,7 @@ pub(crate) fn host_runtime_context() -> (Runtime, Context) {
 
 /// Create a runtime with the system host services.
 pub(crate) fn host_runtime() -> Runtime {
-    Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default())
+    Runtime::new_with_host_services(tachyon_host::SystemHost::default())
 }
 
 /// Classify a value for completion-vector output while retaining the explicit
@@ -50,7 +50,7 @@ pub(crate) fn primitive_value_text(value: Value) -> String {
         Value::Null => "null".to_owned(),
         Value::Bool(value) => value.to_string(),
         Value::Int(value) => value.to_string(),
-        Value::Float(value) => quickjs_oxide::engine::api::core::number_to_string(value),
+        Value::Float(value) => tachyon::engine::api::core::number_to_string(value),
         Value::BigInt(value) => value.to_string(),
         Value::String(value) => value.to_utf8_lossy(),
         Value::Object(_) => "<object>".to_owned(),

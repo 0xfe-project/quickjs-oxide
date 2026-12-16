@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_modulo_and_floor_division_match_quickjs() {
+    fn signed_modulo_and_floor_division_match_reference() {
         assert_eq!(math_mod(8, 7), 1);
         assert_eq!(math_mod(-1, 7), 6);
         assert_eq!(math_mod(-8, 7), 6);
@@ -367,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn local_operations_use_injected_timezone_with_quickjs_signs() {
+    fn local_operations_use_injected_timezone_with_reference_signs() {
         let mut get_call = None;
         let local_fields = get_date_fields(0.0, true, false, |time| {
             get_call = Some(time);
@@ -426,7 +426,7 @@ mod tests {
     }
 
     #[test]
-    fn month_normalization_and_proleptic_leaps_match_quickjs() {
+    fn month_normalization_and_proleptic_leaps_match_reference() {
         let december_1969 =
             set_date_fields_checked([1970.0, -1.0, 1.0, 0.0, 0.0, 0.0, 0.0], false, UTC);
         assert_fields(

@@ -1,9 +1,9 @@
 use crate::oracle_cases::GroupedCase as Case;
 use crate::runtime_observation::property_callable;
-use quickjs_oxide::engine::api::core::DescriptorField;
-use quickjs_oxide::engine::api::core::OrdinaryPropertyDescriptor;
-use quickjs_oxide::engine::api::core::WellKnownSymbol;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::DescriptorField;
+use tachyon::engine::api::core::OrdinaryPropertyDescriptor;
+use tachyon::engine::api::core::WellKnownSymbol;
+use tachyon::engine::api::core::{
     CallableRef, CompleteOrdinaryPropertyDescriptor, Context, ObjectRef, PropertyKey, Runtime,
     Value,
 };

@@ -1,4 +1,4 @@
-//! The embedding API over `quickjs-oxide-core`: one realm per runtime, values as
+//! The embedding API over `tachyon-core`: one realm per runtime, values as
 //! Rust data or handles, the host as one trait, host functions with a
 //! [`Scope`], module loaders with a [`ModuleScope`].
 
@@ -22,7 +22,7 @@ mod value;
 mod waiter;
 
 pub use buffer::{TypedArrayKind, TypedArrayView};
-pub use context::{Context, EvalOptions, FunctionBytecodeRef, ModuleBytecodeRef, QjsHelpers};
+pub use context::{Context, EvalOptions, FunctionBytecodeRef, ModuleBytecodeRef, CliHelpers};
 pub use convert::{FromJs, IntoJs};
 pub use error::RuntimeError;
 pub use function::{FunctionOptions, HostFunction, Raw, Scope};
@@ -40,16 +40,16 @@ pub use runtime::{
 pub use value::{CallableRef, ObjectRef, SymbolRef, Value};
 
 pub use crate::engine::api::error::{Error, ErrorKind, NativeErrorKind};
-pub use crate::engine::api::{declare_thread_stack, number_to_string, quickjs_detect_module_bytes};
+pub use crate::engine::api::{declare_thread_stack, number_to_string, reference_detect_module_bytes};
 pub use crate::engine::code::debug::DebugInfoMode;
 pub use crate::engine::code::module::{ModuleImportAttribute, ModuleImportAttributes};
 pub use crate::engine::compiler::CompileOptions;
 pub use crate::engine::value::bigint::{BigIntError, JsBigInt};
 pub use crate::engine::value::{JsString, JsStringError};
 /// The core's value, which [`Host::promise_rejection`] receives.
-pub use oxide_core::Value as CoreValue;
-pub use oxide_core::host::{Monotonic, RejectionEvent, Stream};
-pub use oxide_core::{HeapLimits, MemoryReport, RuntimeOptions};
+pub use tachyon_core::Value as CoreValue;
+pub use tachyon_core::host::{Monotonic, RejectionEvent, Stream};
+pub use tachyon_core::{HeapLimits, MemoryReport, RuntimeOptions};
 
 #[cfg(test)]
 mod tests;

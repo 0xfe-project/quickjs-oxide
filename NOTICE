@@ -1,4 +1,4 @@
-quickjs-oxide is an independent Rust implementation targeting observable
+tachyon is an independent Rust implementation targeting observable
 compatibility with QuickJS 2026-06-04. The QuickJS C implementation is neither
 compiled nor linked into product builds.
 

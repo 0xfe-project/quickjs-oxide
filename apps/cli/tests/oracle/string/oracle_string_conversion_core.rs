@@ -1,7 +1,7 @@
 use crate::object_graph_observation::own_key_names;
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::property_callable;
-use quickjs_oxide::engine::api::core::{CallableRef, Context, JsString, ObjectRef, Value};
+use tachyon::engine::api::core::{CallableRef, Context, JsString, ObjectRef, Value};
 
 #[test]
 fn string_conversion_core_wrapper_realm_graph_is_collectable() {

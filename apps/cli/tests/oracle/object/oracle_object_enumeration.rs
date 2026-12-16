@@ -2,7 +2,7 @@ use crate::object_graph_observation::{eval_object, global_callable, intrinsic_pr
 use crate::runtime_observation::host_runtime;
 
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::{Context, ObjectRef, Runtime, Value};
+use tachyon::engine::api::core::{Context, ObjectRef, Runtime, Value};
 
 // Pins QuickJS 2026-06-04 `js_object_keys` for Object.keys/values/entries.
 // Proxy ownKeys/getOwnPropertyDescriptor/get traps are intentionally outside

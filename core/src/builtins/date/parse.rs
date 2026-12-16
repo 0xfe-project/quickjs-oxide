@@ -46,7 +46,7 @@ pub(crate) struct ParsedDateString {
 /// left to the parent Date implementation.
 #[must_use]
 pub(crate) fn parse_date_string(input: &[u16]) -> Option<ParsedDateString> {
-    let bytes = quickjs_parse_bytes(input);
+    let bytes = reference_parse_bytes(input);
 
     // The C implementation uses `iso(...) || legacy(...)`; a syntactically
     // recognized ISO form which later fails range validation must therefore
@@ -67,7 +67,7 @@ fn map_code_unit(unit: u16) -> u8 {
     }
 }
 
-fn quickjs_parse_bytes(input: &[u16]) -> [u8; PARSE_BUFFER_LEN] {
+fn reference_parse_bytes(input: &[u16]) -> [u8; PARSE_BUFFER_LEN] {
     let mut bytes = [0; PARSE_BUFFER_LEN];
     for (index, unit) in input.iter().copied().take(PARSE_INPUT_LIMIT).enumerate() {
         bytes[index] = map_code_unit(unit);
@@ -575,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn iso_forms_match_pinned_quickjs_fields_and_locality() {
+    fn iso_forms_match_pinned_reference_fields_and_locality() {
         let cases = [
             ("2000", [2000, 0, 1, 0, 0, 0, 0, 0, 0], false),
             ("2000-02", [2000, 1, 1, 0, 0, 0, 0, 0, 0], false),
@@ -786,7 +786,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_numeric_time_zone_offsets_retain_quickjs_permissiveness() {
+    fn legacy_numeric_time_zone_offsets_retain_reference_permissiveness() {
         let cases = [
             ("+1", 60),
             ("+01", 60),

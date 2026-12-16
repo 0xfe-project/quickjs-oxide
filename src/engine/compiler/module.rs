@@ -21,7 +21,7 @@ use crate::engine::compiler::lexer::Span;
 use crate::engine::compiler::parser::context::ModuleDeclarationExport;
 use crate::engine::compiler::parser::context::Parser;
 use crate::engine::value::JsString;
-use oxide_core::FxHashMap;
+use tachyon_core::FxHashMap;
 
 use crate::engine::code::module::{
     MODULE_DEFAULT_BINDING_NAME, MODULE_IMPORT_META_BINDING_NAME, ModuleExport, ModuleExportTarget,

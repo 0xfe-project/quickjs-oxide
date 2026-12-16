@@ -18,19 +18,19 @@
 // - `completion-units`: like `completion`, but returned values and thrown
 //   primitives render as `<type>|<value>`, keeping signed zero and strings as
 //   `<length>|<UTF-16 hex>`.
-// - `print`: run prelude + case through both `qjs -e` executables and compare
-//   exit status, stdout and stderr. Each leading `// flags: <qjs options>`
+// - `print`: run prelude + case through both `tachyon -e` executables and compare
+//   exit status, stdout and stderr. Each leading `// flags: <tachyon options>`
 //   line adds one run of every case with those options.
 //
 // Set `ORACLE_CASE=<substring>` to run only matching `dir/file/case` names.
 //
 // A case named in `dev-support/oracle-attributions.tsv` differs from QuickJS
 // by one of the deviation ledger's dropped features: it must still differ, so that a row outlives no difference.
-use crate::quickjs_array_completion_oracle::observe_array_completion;
+use crate::reference_array_completion_oracle::observe_array_completion;
 use crate::runtime_completion_oracle::ORACLE_NORMALIZER;
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::normalize_rust_value_units;
-use quickjs_oxide::engine::api::core::{JsString, RuntimeError, Value};
+use tachyon::engine::api::core::{JsString, RuntimeError, Value};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -223,9 +223,9 @@ fn load_directory(directory: &str) -> Vec<Case> {
     cases
 }
 
-// The same formatting the QuickJS observers apply, evaluated by quickjs-oxide
+// The same formatting the QuickJS observers apply, evaluated by tachyon
 // after the case so getters and String() conversions run identically.
-const OXIDE_FORMATTER: &str = r"(function (kind, value, arrays) {
+const TACHYON_FORMATTER: &str = r"(function (kind, value, arrays) {
   if (kind === 'throw' && value !== null && typeof value === 'object')
     return 'throw|object|' + value.name + '|' + value.message;
   if (arrays && kind === 'return' && Array.isArray(value)) {
@@ -244,9 +244,9 @@ const OXIDE_FORMATTER: &str = r"(function (kind, value, arrays) {
 const SCRIPT_SEPARATOR: &str = "\n// ---\n";
 
 /// Evaluate the case in a fresh runtime and format its completion(s) in JS.
-fn observe_oxide_completion(case: &Case, arrays: bool) -> String {
+fn observe_tachyon_completion(case: &Case, arrays: bool) -> String {
     let (runtime, context) = host_runtime_context();
-    let Ok(Value::Object(formatter)) = context.eval(OXIDE_FORMATTER) else {
+    let Ok(Value::Object(formatter)) = context.eval(TACHYON_FORMATTER) else {
         panic!("{}: formatter did not evaluate", case.name);
     };
     let formatter = runtime
@@ -273,16 +273,16 @@ fn observe_oxide_completion(case: &Case, arrays: bool) -> String {
     lines.join("\n")
 }
 
-/// Like [`observe_oxide_completion`], but returned values and thrown
+/// Like [`observe_tachyon_completion`], but returned values and thrown
 /// primitives are rendered by `normalize_rust_value_units`.
-fn observe_oxide_units(case: &Case) -> String {
+fn observe_tachyon_units(case: &Case) -> String {
     let (runtime, context) = host_runtime_context();
     match context.eval(&case.source) {
         Ok(value) => normalize_rust_value_units(&value),
         Err(RuntimeError::Exception(Value::Object(object)))
             if runtime.as_callable(&object).unwrap().is_none() =>
         {
-            observe_oxide_completion(case, false)
+            observe_tachyon_completion(case, false)
         }
         Err(RuntimeError::Exception(value)) => {
             format!("throw|{}", normalize_rust_value_units(&value))
@@ -307,9 +307,9 @@ catch (error) {
 }
 ";
 
-fn observe_quickjs_units(oracle: &OsStr, case: &Case) -> String {
+fn observe_reference_units(oracle: &OsStr, case: &Case) -> String {
     let bootstrap = format!("{UNITS_OBSERVER}if (__qjo_mode !== 2) {{\n{ORACLE_NORMALIZER}}}\n");
-    let output = crate::quickjs_oracle::run_stdin_utf8(
+    let output = crate::reference_oracle::run_stdin_utf8(
         oracle,
         &bootstrap,
         None,
@@ -351,8 +351,8 @@ for (var index = 0; index < scripts.length; index++) {
 })();
 ";
 
-fn observe_quickjs_completion(oracle: &OsStr, case: &Case) -> String {
-    let output = crate::quickjs_oracle::run_stdin_utf8(
+fn observe_reference_completion(oracle: &OsStr, case: &Case) -> String {
+    let output = crate::reference_oracle::run_stdin_utf8(
         oracle,
         SEQUENCE_OBSERVER,
         None,
@@ -375,31 +375,31 @@ fn without_error_message(observation: String) -> String {
 }
 
 fn compare_case(oracle: &OsStr, case: &Case) -> Option<String> {
-    let (oxide, quickjs) = match case.mode {
+    let (tachyon, reference) = match case.mode {
         Mode::Completion => (
-            observe_oxide_completion(case, false),
-            observe_quickjs_completion(oracle, case),
+            observe_tachyon_completion(case, false),
+            observe_reference_completion(oracle, case),
         ),
         Mode::CompletionName => (
-            without_error_message(observe_oxide_completion(case, false)),
-            without_error_message(observe_quickjs_completion(oracle, case)),
+            without_error_message(observe_tachyon_completion(case, false)),
+            without_error_message(observe_reference_completion(oracle, case)),
         ),
         Mode::CompletionUnits => (
-            observe_oxide_units(case),
-            observe_quickjs_units(oracle, case),
+            observe_tachyon_units(case),
+            observe_reference_units(oracle, case),
         ),
         Mode::CompletionArray => (
-            observe_oxide_completion(case, true),
+            observe_tachyon_completion(case, true),
             observe_array_completion(oracle, &case.source, &case.name),
         ),
         Mode::Print => (
-            observe_process(env!("CARGO_BIN_EXE_qjs").as_ref(), case),
+            observe_process(env!("CARGO_BIN_EXE_tachyon").as_ref(), case),
             observe_process(oracle, case),
         ),
     };
-    (oxide != quickjs).then(|| {
+    (tachyon != reference).then(|| {
         format!(
-            "{}\nsource: {:?}\noxide:  {oxide:?}\noracle: {quickjs:?}",
+            "{}\nsource: {:?}\ntachyon:  {tachyon:?}\noracle: {reference:?}",
             case.name, case.source,
         )
     })
@@ -407,7 +407,7 @@ fn compare_case(oracle: &OsStr, case: &Case) -> Option<String> {
 
 /// Run every fixture case in `oracle/cases/<directory>` on both engines.
 pub(crate) fn run_case_directory(directory: &str) {
-    let oracle = require_qjs_oracle!("oracle cases {directory}");
+    let oracle = require_reference_oracle!("oracle cases {directory}");
     let filter = std::env::var("ORACLE_CASE").ok();
     let cases = load_directory(directory)
         .into_iter()

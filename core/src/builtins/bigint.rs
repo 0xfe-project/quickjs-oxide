@@ -9,7 +9,7 @@ use crate::heap::HeapError;
 use crate::heap::object::ObjectKind;
 use crate::runtime::Intrinsic;
 use crate::value::{Kind, Value};
-use crate::vm::bigint::{Big, BigError, qjs};
+use crate::vm::bigint::{Big, BigError, tachyon};
 use crate::vm::native::CallSite;
 use crate::vm::object as internal;
 use crate::vm::{Cx, Throw, error, ops};
@@ -149,7 +149,7 @@ pub(super) fn to_string(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw>
         return Err(error::range_error(cx, "radix must be between 2 and 36"));
     }
     let big = ops::big(cx.heap, value);
-    if qjs::to_string_check(&big, radix as u32).is_err() {
+    if tachyon::to_string_check(&big, radix as u32).is_err() {
         return Err(too_large(cx));
     }
     string_text(cx, &radix_text(&big, radix as u32))
@@ -200,7 +200,7 @@ pub(crate) fn radix_text(value: &Big, radix: u32) -> String {
     String::from_utf8(out).expect("ASCII digits")
 }
 
-/// `asIntN` and `asUintN`, as QuickJS computes them ([`qjs::as_n`]).
+/// `asIntN` and `asUintN`, as QuickJS computes them ([`tachyon::as_n`]).
 fn as_n(cx: &mut Cx<'_>, site: CallSite, signed: bool) -> Result<Value, Throw> {
     let bits = site.arg(cx, 0);
     let bits = to_index(cx, bits)?;
@@ -208,7 +208,7 @@ fn as_n(cx: &mut Cx<'_>, site: CallSite, signed: bool) -> Result<Value, Throw> {
     let value = to_bigint(cx, value)?;
     cx.heap.roots().push(value);
     let big = ops::big(cx.heap, value);
-    match qjs::as_n(&big, bits, signed) {
+    match tachyon::as_n(&big, bits, signed) {
         Ok(result) if result == big => Ok(value),
         result => alloc(cx, result),
     }

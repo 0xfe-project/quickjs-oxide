@@ -20,14 +20,14 @@ pub(super) struct FailClosedClassification {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(super) struct OxideProfile {
+pub(super) struct TachyonProfile {
     features: BTreeSet<String>,
     audited_negative_tests: BTreeSet<String>,
     host_agent_tests: BTreeSet<String>,
     async_execution: bool,
 }
 
-impl OxideProfile {
+impl TachyonProfile {
     pub(super) fn load(path: &Path) -> Result<Self, String> {
         let source = fs::read_to_string(path)
             .map_err(|error| format!("read {}: {error}", path.display()))?;
@@ -185,7 +185,7 @@ impl OxideProfile {
             return Some(FailClosedClassification {
                 outcome: "unsupported-feature",
                 detail: format!(
-                    "quickjs-oxide does not declare Test262 feature support: {}",
+                    "tachyon does not declare Test262 feature support: {}",
                     unsupported.into_iter().collect::<Vec<_>>().join(", ")
                 ),
             });
@@ -247,7 +247,7 @@ mod tests {
 
     use super::{
         AUDITED_NEGATIVE_TESTS_SECTION, EXECUTION_SECTION, FEATURES_SECTION,
-        HOST_AGENT_TESTS_SECTION, OxideProfile, SECTION_ORDER,
+        HOST_AGENT_TESTS_SECTION, TachyonProfile, SECTION_ORDER,
     };
 
     const DATA_PROFILE: &str = "\
@@ -268,12 +268,12 @@ test/built-ins/Atomics/wait/good-views.js
 ";
 
     fn parse_error(source: &str) -> String {
-        OxideProfile::parse(source).expect_err("profile unexpectedly parsed")
+        TachyonProfile::parse(source).expect_err("profile unexpectedly parsed")
     }
 
     #[test]
     fn parser_accepts_required_and_optional_data_sections() {
-        let profile = OxideProfile::parse(DATA_PROFILE).unwrap();
+        let profile = TachyonProfile::parse(DATA_PROFILE).unwrap();
 
         assert!(profile.features.contains("ArrayBuffer"));
         assert!(profile.features.contains("Atomics"));
@@ -389,7 +389,7 @@ test/built-ins/Atomics/wait/good-views.js
 
     #[test]
     fn feature_gaps_are_fail_closed_deduplicated_and_sorted() {
-        let profile = OxideProfile::parse("[features]\nknown\n[audited-negative-tests]\n").unwrap();
+        let profile = TachyonProfile::parse("[features]\nknown\n[audited-negative-tests]\n").unwrap();
         let classification = profile
             .classify(
                 Path::new("test/language/positive.js"),
@@ -406,13 +406,13 @@ test/built-ins/Atomics/wait/good-views.js
         assert_eq!(classification.outcome, "unsupported-feature");
         assert_eq!(
             classification.detail,
-            "quickjs-oxide does not declare Test262 feature support: alpha, zeta"
+            "tachyon does not declare Test262 feature support: alpha, zeta"
         );
     }
 
     #[test]
     fn negative_provenance_is_exact_while_positive_tests_remain_eligible() {
-        let profile = OxideProfile::parse(
+        let profile = TachyonProfile::parse(
             "[features]\nknown\n[audited-negative-tests]\ntest/language/a.js\n",
         )
         .unwrap();
@@ -452,8 +452,8 @@ test/built-ins/Atomics/wait/good-views.js
     #[test]
     fn checked_in_profile_is_the_current_data_source() {
         let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("compat/test262-oxide.conf");
-        let profile = OxideProfile::load(&path).unwrap();
+            .join("compat/test262-tachyon.conf");
+        let profile = TachyonProfile::load(&path).unwrap();
 
         assert!(profile.allows_async_execution());
         assert!(profile.features.contains("ArrayBuffer"));

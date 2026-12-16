@@ -88,7 +88,7 @@ def summarize(matrices, max_spread, max_regression):
                 failures.append(f"{metric} regression")
         rows.append(dict(case=case, engines=engines, ratios=ratios, failures=failures,
                          placements=[dict(offset=d, **medians[d][case]) for d in OFFSETS]))
-    return dict(schema="oxide-layout-v1", offsets=list(OFFSETS), rows=rows,
+    return dict(schema="tachyon-layout-v1", offsets=list(OFFSETS), rows=rows,
                 thresholds=dict(max_spread_percent=max_spread, max_regression_percent=max_regression),
                 gate_passed=not any(row["failures"] for row in rows))
 
@@ -162,7 +162,7 @@ def main(argv=None):
     (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     for engine, log in (("base", args.base_log), ("candidate", args.candidate_log)):
         relink.placements(log, output / engine, [ORIGIN + d for d in OFFSETS],
-                          binary="qjs", require_identical=True)
+                          binary="tachyon", require_identical=True)
     manifest = output / "manifest.json"
     manifest.write_text(json.dumps(dict(metadata=dict(workloads=dict(workloads=workloads))), indent=2) + "\n")
     matrices = {}

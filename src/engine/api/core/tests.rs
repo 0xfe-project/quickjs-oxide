@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::{EvalOptions, QjsHelpers, Runtime, RuntimeError, RuntimeOptions, Value};
+use super::{EvalOptions, CliHelpers, Runtime, RuntimeError, RuntimeOptions, Value};
 use crate::engine::compiler::CompileOptions;
 use crate::engine::compiler::register::run_tests::{corpus, run_on_core};
 
@@ -12,7 +12,7 @@ use crate::engine::compiler::register::run_tests::{corpus, run_on_core};
 struct Capture(Rc<RefCell<String>>);
 
 impl super::Host for Capture {
-    fn write(&mut self, _: oxide_core::host::Stream, text: &[u8]) {
+    fn write(&mut self, _: tachyon_core::host::Stream, text: &[u8]) {
         self.0.borrow_mut().push_str(&String::from_utf8_lossy(text));
     }
 }
@@ -23,7 +23,7 @@ fn run_api(source: &str) -> String {
     let output = Rc::default();
     let runtime = Runtime::with_host(Capture(Rc::clone(&output)), RuntimeOptions::default());
     let context = runtime.context();
-    context.install_qjs_helpers(&QjsHelpers::default()).unwrap();
+    context.install_tachyon_helpers(&CliHelpers::default()).unwrap();
     let mut result = context.eval(source).map(drop);
     if result.is_ok() {
         result = runtime.run_jobs();
@@ -648,24 +648,24 @@ fn define_core_host(
     name: &str,
     constructor: bool,
     body: impl Fn(
-        &mut oxide_core::NativeCx<'_>,
-        oxide_core::vm::native::NativeCall,
-    ) -> Result<oxide_core::Value, oxide_core::Throw>
+        &mut tachyon_core::NativeCx<'_>,
+        tachyon_core::vm::native::NativeCall,
+    ) -> Result<tachyon_core::Value, tachyon_core::Throw>
     + 'static,
 ) {
     let mut inner = runtime.shared.inner.borrow_mut();
     let core = &mut inner.core;
-    let body: Rc<oxide_core::vm::native::HostFn> = Rc::new(body);
+    let body: Rc<tachyon_core::vm::native::HostFn> = Rc::new(body);
     let function = core
         .native_cx()
         .new_host_function(name, 0, constructor, &[], body)
         .unwrap();
-    let handle = core.hold(oxide_core::Value::object(function));
+    let handle = core.hold(tachyon_core::Value::object(function));
     let units: Vec<u16> = name.encode_utf16().collect();
     let key = core.key_from_units(&units).unwrap();
     let global = core.global_object();
-    let value = oxide_core::Value::object(function);
-    core.set(global, key, value, oxide_core::Value::object(global))
+    let value = tachyon_core::Value::object(function);
+    core.set(global, key, value, tachyon_core::Value::object(global))
         .unwrap();
     core.release(handle);
 }
@@ -676,13 +676,13 @@ fn a_script_calls_a_host_function_and_catches_its_throw() {
     let context = runtime.context();
     define_core_host(&runtime, "twice", false, |cx, call| {
         let n = cx.to_number(call.arg(cx, 0))?;
-        Ok(oxide_core::Value::number(n * 2.0))
+        Ok(tachyon_core::Value::number(n * 2.0))
     });
     define_core_host(&runtime, "fail", false, |cx, _| {
         let error = cx
-            .new_error(oxide_core::ErrorKind::Type, "x is required")
+            .new_error(tachyon_core::ErrorKind::Type, "x is required")
             .unwrap();
-        Err(oxide_core::Throw(error))
+        Err(tachyon_core::Throw(error))
     });
     assert_eq!(context.eval("twice(21) === 42").unwrap(), Value::Bool(true));
     assert_eq!(
@@ -710,7 +710,7 @@ fn a_host_function_is_listed_in_a_backtrace() {
     let runtime = Runtime::new();
     let context = runtime.context();
     define_core_host(&runtime, "h", false, |cx, call| {
-        cx.call(call.arg(cx, 0), oxide_core::Value::UNDEFINED, &[])
+        cx.call(call.arg(cx, 0), tachyon_core::Value::UNDEFINED, &[])
     });
     let stack = context
         .eval("try { h(function inner() { throw new Error('x'); }); } catch (e) { e.stack }")
@@ -730,9 +730,9 @@ fn a_host_object_prints_as_an_object() {
     let runtime = Runtime::new();
     let context = runtime.context();
     define_core_host(&runtime, "make", false, |cx, _| {
-        let prototype = cx.intrinsic(oxide_core::Intrinsic::ObjectPrototype);
+        let prototype = cx.intrinsic(tachyon_core::Intrinsic::ObjectPrototype);
         let object = cx.new_host_object(Some(prototype), Rc::new(7_u8)).unwrap();
-        Ok(oxide_core::Value::object(object))
+        Ok(tachyon_core::Value::object(object))
     });
     assert_eq!(
         context

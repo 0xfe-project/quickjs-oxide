@@ -280,9 +280,9 @@ impl<'a> NativeCx<'a> {
         self.installing(crate::builtins::install_std)
     }
 
-    /// [`Runtime::install_qjs_helpers`].
-    pub fn install_qjs_helpers(&mut self, script_args: Option<&[String]>) -> Result<(), HeapError> {
-        self.installing(|cx| crate::builtins::install_qjs_helpers(cx, script_args))
+    /// [`Runtime::install_tachyon_helpers`].
+    pub fn install_tachyon_helpers(&mut self, script_args: Option<&[String]>) -> Result<(), HeapError> {
+        self.installing(|cx| crate::builtins::install_tachyon_helpers(cx, script_args))
     }
 
     /// The bytes of host stack nested re-entries into the loop may use.

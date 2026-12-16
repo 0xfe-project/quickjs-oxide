@@ -182,7 +182,7 @@ static int cleanup_workspace(Workspace *workspace)
 
 static int prepare_workspace(Workspace *workspace)
 {
-    char template[] = "/tmp/quickjs-oxide-module-json5.XXXXXX";
+    char template[] = "/tmp/tachyon-module-json5.XXXXXX";
     char *temporary_directory;
     size_t index;
 

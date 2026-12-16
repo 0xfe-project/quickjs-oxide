@@ -598,24 +598,24 @@ impl Runtime {
         self.installing(crate::builtins::test262::install)
     }
 
-    /// Defines qjs's `print` and `console.log` on the global object.
+    /// Defines tachyon's `print` and `console.log` on the global object.
     pub fn install_print(&mut self) -> Result<(), HeapError> {
         self.installing(crate::builtins::install_print)
     }
 
-    /// Defines qjs's `--std` globals, `load` and `read`, over the host's
+    /// Defines tachyon's `--std` globals, `load` and `read`, over the host's
     /// [`read_file`](crate::host::Host::read_file).
     pub fn install_std(&mut self) -> Result<(), HeapError> {
         self.native_cx().install_std()
     }
 
-    /// Defines `qjs`'s helpers as QuickJS's `js_std_add_helpers` does:
+    /// Defines `tachyon`'s helpers as QuickJS's `js_std_add_helpers` does:
     /// `console`, `scriptArgs` when given, `print`.
-    pub fn install_qjs_helpers(&mut self, script_args: Option<&[String]>) -> Result<(), HeapError> {
-        self.native_cx().install_qjs_helpers(script_args)
+    pub fn install_tachyon_helpers(&mut self, script_args: Option<&[String]>) -> Result<(), HeapError> {
+        self.native_cx().install_tachyon_helpers(script_args)
     }
 
-    /// Defines qjs's `scriptArgs`.
+    /// Defines tachyon's `scriptArgs`.
     pub fn install_script_args(&mut self, args: &[String]) -> Result<(), HeapError> {
         self.installing(|cx| crate::builtins::install_script_args(cx, args))
     }

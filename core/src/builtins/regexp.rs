@@ -11,7 +11,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use oxide_regexp::{ExecError, RegExpFlags, RegExpMatch};
+use tachyon_regexp::{ExecError, RegExpFlags, RegExpMatch};
 
 use super::string::{substitution, substring_value};
 use super::{
@@ -594,7 +594,7 @@ fn run(
 ) -> Result<Option<RegExpMatch>, Throw> {
     let compiled = cx.heap.regexps.program(program);
     let result = match &cx.heap.string(string).repr() {
-        StringRepr::OneByte(bytes) => oxide_regexp::execute_latin1_with_interrupt(
+        StringRepr::OneByte(bytes) => tachyon_regexp::execute_latin1_with_interrupt(
             &cx.host.regexp_scratch,
             compiled,
             bytes,
@@ -602,7 +602,7 @@ fn run(
             || false,
         ),
         StringRepr::TwoByte(units) => {
-            oxide_regexp::execute(&cx.host.regexp_scratch, compiled, units, start)
+            tachyon_regexp::execute(&cx.host.regexp_scratch, compiled, units, start)
         }
     };
     result.map_err(|failure| match failure {

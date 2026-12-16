@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use quickjs_oxide::engine::api::core::{
-    CoreValue, Host, JsString, QjsHelpers, RejectionEvent, Runtime, RuntimeOptions, Stream, Value,
+use tachyon::engine::api::core::{
+    CoreValue, Host, JsString, CliHelpers, RejectionEvent, Runtime, RuntimeOptions, Stream, Value,
 };
 
 // docs:start capture-output
@@ -38,7 +38,7 @@ fn capture_output() {
         before,
         Value::String(JsString::from_static("undefined undefined"))
     );
-    context.install_qjs_helpers(&QjsHelpers::default()).unwrap();
+    context.install_tachyon_helpers(&CliHelpers::default()).unwrap();
 
     context
         .eval("print('hello', 1 + 2); console.log('done')")
@@ -105,7 +105,7 @@ fn read_file() {
     let runtime = Runtime::new_with_host_services(MemoryFiles { files });
     let context = runtime.context();
     context
-        .install_qjs_helpers(&QjsHelpers {
+        .install_tachyon_helpers(&CliHelpers {
             std: true,
             script_args: Some(vec!["main.js".to_owned()]),
         })
@@ -164,7 +164,7 @@ fn rejection_events() {
 
 fn native_system_host() {
     // docs:start system-host
-    let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+    let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
     let context = runtime.context();
     let offset = context.eval("new Date(0).getTimezoneOffset()").unwrap();
     // docs:end system-host

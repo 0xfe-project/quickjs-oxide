@@ -2,12 +2,12 @@ use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::integer;
 use crate::runtime_observation::text;
 use crate::runtime_observation::{drain, eval};
-use quickjs_oxide::engine::api::core::{CoreValue, Host, RejectionEvent, Runtime, RuntimeOptions};
+use tachyon::engine::api::core::{CoreValue, Host, RejectionEvent, Runtime, RuntimeOptions};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 #[test]
-fn promise_constructor_and_internal_functions_have_quickjs_shapes() {
+fn promise_constructor_and_internal_functions_have_reference_shapes() {
     let (_runtime, mut context) = host_runtime_context();
     let facts = text(eval(
         &mut context,
@@ -137,7 +137,7 @@ var gcAnswer = 0;
 }
 
 #[test]
-fn static_identity_catch_and_species_follow_quickjs() {
+fn static_identity_catch_and_species_follow_reference() {
     let (runtime, mut context) = host_runtime_context();
     assert_eq!(
         text(eval(

@@ -1,18 +1,18 @@
 [package]
-name = "quickjs-oxide"
+name = "tachyon"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "A safe Rust JavaScript engine targeting semantic parity with QuickJS"
+description = "Tachyon JavaScript runtime and OXC compiler"
 homepage.workspace = true
 readme = "README.md"
 # The engine and its documentation; the tests, corpora and tooling stay in
 # the repository.
 include = ["/src", "/examples", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES"]
-keywords = ["javascript", "ecmascript", "quickjs", "interpreter", "engine"]
+keywords = ["javascript", "ecmascript", "tachyon", "interpreter", "engine"]
 categories = ["compilers", "development-tools"]
 
 [lints]
@@ -20,9 +20,9 @@ workspace = true
 
 [dependencies]
 # The engine (#122): the lowering's target and the API's runtime.
-oxide-core = { workspace = true }
+tachyon-core = { workspace = true }
 # The regular-expression engine and Unicode tables.
-oxide-regexp = { workspace = true }
+tachyon-regexp = { workspace = true }
 tachyon-frontend = { workspace = true }
 num-bigint = { workspace = true }
 num-traits = { workspace = true }
@@ -32,10 +32,10 @@ default = []
 test262-host = []
 test-support = []
 # The core's stress mode (collect before every allocation), for the register
-# lowering's tests and `qjs --gc-stress`.
-gc-stress = ["oxide-core/gc-stress"]
-# `qjs --ic-stats`: the core's inline-cache counters.
-ic-stats = ["oxide-core/ic-stats"]
+# lowering's tests and `tachyon --gc-stress`.
+gc-stress = ["tachyon-core/gc-stress"]
+# `tachyon --ic-stats`: the core's inline-cache counters.
+ic-stats = ["tachyon-core/ic-stats"]
 # Lowers every function as one whose operand stack passes the register
 # window, with two temporaries in registers, so the corpora run the spill
 # paths.
@@ -43,8 +43,8 @@ register-stress = []
 [dev-dependencies]
 # A path without a version: the host depends on this crate, and Cargo drops
 # the dependency from the published manifest.
-quickjs-oxide-host = { path = "adapters/native", features = ["engine-test-support"] }
-oxide-regexp = { workspace = true, features = ["test-hooks"] }
+tachyon-host = { path = "adapters/native", features = ["engine-test-support"] }
+tachyon-regexp = { workspace = true, features = ["test-hooks"] }
 
 # Real-main-thread stack-guard matrix; its fn main is the test body so Cargo
 # always builds the probe it spawns (no pre-built example artifact required).
@@ -62,8 +62,8 @@ version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/pocket-nexus/quickjs-oxide"
-homepage = "https://quickjs-oxide.pocket.nexus/"
+repository = "https://github.com/0xfe-project/quickjs-oxide"
+homepage = "https://github.com/0xfe-project/quickjs-oxide/tree/tachyon"
 # The release workflow publishes every member except the web packages and
 # the Test262 runner to crates.io.
 publish = true
@@ -71,14 +71,11 @@ publish = true
 [workspace.dependencies]
 # Each published member carries the workspace version, which cut-release.sh
 # sets here too.
-quickjs-oxide-web-host = { path = "adapters/web", version = "0.5.0" }
-quickjs-oxide-host = { path = "adapters/native", version = "0.5.0" }
-quickjs-oxide = { path = ".", version = "0.5.0", default-features = false }
-# The core and regexp packages are named for the engine (`oxide-core` is
-# taken on crates.io); their libraries keep the names `oxide_core` and
-# `oxide_regexp`.
-oxide-core = { path = "core", version = "0.5.0", package = "quickjs-oxide-core" }
-oxide-regexp = { path = "regexp", version = "0.5.0", package = "quickjs-oxide-regexp" }
+tachyon-web-host = { path = "adapters/web", version = "0.5.0" }
+tachyon-host = { path = "adapters/native", version = "0.5.0" }
+tachyon = { path = ".", version = "0.5.0", default-features = false }
+tachyon-core = { path = "core", version = "0.5.0", package = "tachyon-core" }
+tachyon-regexp = { path = "regexp", version = "0.5.0", package = "tachyon-regexp" }
 tachyon-frontend = { path = "tachyon-frontend", version = "0.5.0", default-features = false }
 tachyon-aot = { path = "tachyon-aot", version = "0.5.0" }
 oxc = { version = "=0.103.0", default-features = false, features = ["transformer", "codegen", "semantic", "ast_visit"] }

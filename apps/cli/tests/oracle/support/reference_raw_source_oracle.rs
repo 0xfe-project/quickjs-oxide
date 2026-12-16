@@ -315,7 +315,7 @@ fn create_temp_directory(kind: &str, description: &str) -> PathBuf {
     loop {
         let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
         let candidate = std::env::temp_dir().join(format!(
-            "quickjs-oxide-raw-{kind}-{}-{id}",
+            "tachyon-raw-{kind}-{}-{id}",
             std::process::id(),
         ));
         match create_dir(&candidate) {

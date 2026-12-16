@@ -3,7 +3,7 @@ use crate::object_graph_observation::{eval_object, global_callable, intrinsic_pr
 use crate::runtime_completion_oracle::observe_eval_completion as observe_rust_eval;
 use crate::runtime_observation::{host_runtime, host_runtime_context};
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::{JsString, Value};
+use tachyon::engine::api::core::{JsString, Value};
 
 // Pins QuickJS 2026-06-04 `js_object_getOwnPropertyDescriptor` and
 // `js_object_getOwnPropertyDescriptors`. Proxy descriptor traps and TypedArray

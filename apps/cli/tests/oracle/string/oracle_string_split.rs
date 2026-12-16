@@ -1,12 +1,12 @@
 use crate::object_graph_observation::int_property;
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::property_callable;
-use quickjs_oxide::engine::api::core::{JsString, Value};
+use tachyon::engine::api::core::{JsString, Value};
 
 // Differential lock for pinned QuickJS 2026-06-04 `js_string_split`
 // (`quickjs.c` 45894-45980) and its prototype-table entry (46640).
 //
-// The JavaScript vectors intentionally stay inside quickjs-oxide's implemented
+// The JavaScript vectors intentionally stay inside tachyon's implemented
 // grammar. In particular they do not use RegExp literals or constructors,
 // object-literal methods/accessors, classes, arrows, destructuring, modules, or
 // async syntax. RegExp integration belongs to RegExp.prototype[Symbol.split];

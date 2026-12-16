@@ -1,8 +1,8 @@
 //! `compile_probe` on a thread with a declared 512 MiB stack, so the
 //! parser's stack guard holds under valgrind (callgrind, dhat). The measured
 //! interval and the output line are the same.
-use quickjs_oxide::engine::api::{core::Runtime, declare_thread_stack};
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::{core::Runtime, declare_thread_stack};
+use tachyon_host::SystemHost;
 use std::{env, fs, thread, time::Instant};
 
 const STACK_SIZE: usize = 512 << 20;
@@ -10,7 +10,7 @@ const STACK_SIZE: usize = 512 << 20;
 fn main() {
     let path = env::args().nth(1).expect("source path");
     if path == "--version" {
-        println!("oxide-compile-probe-thread 1");
+        println!("tachyon-compile-probe-thread 1");
         return;
     }
     let source = fs::read_to_string(&path).expect("UTF-8 benchmark source");

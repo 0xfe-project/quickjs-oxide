@@ -1,9 +1,9 @@
 //! Shapes: the transition tree, dictionary mode, dense arrays, scopes and
 //! validity cells.
 
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::shape::{DICTIONARY_THRESHOLD, TABLE_THRESHOLD};
-use oxide_core::{
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::shape::{DICTIONARY_THRESHOLD, TABLE_THRESHOLD};
+use tachyon_core::{
     Heap, HeapError, Intrinsic, ObjectId, ObjectKind, PropertyFlags, PropertyKey, Runtime, Value,
 };
 

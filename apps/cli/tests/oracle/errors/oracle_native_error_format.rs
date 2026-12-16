@@ -1,13 +1,13 @@
 use crate::oracle_cases::NativeErrorObservation as Observation;
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     DescriptorField, JsString, OrdinaryPropertyDescriptor, RuntimeError, Value,
 };
 use std::ffi::OsStr;
 use std::process::Command;
 
 #[test]
-fn native_error_format_uses_the_quickjs_255_byte_payload_boundary() {
+fn native_error_format_uses_the_reference_255_byte_payload_boundary() {
     let cases = native_error_name_cases();
     let actual = rust_observations(&cases);
     let suffix = " is not a constructor".encode_utf16().collect::<Vec<_>>();
@@ -39,8 +39,8 @@ fn native_error_format_uses_the_quickjs_255_byte_payload_boundary() {
 }
 
 #[test]
-fn native_error_format_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("native-error formatter differential");
+fn native_error_format_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("native-error formatter differential");
     let cases = native_error_name_cases();
     assert_eq!(
         rust_observations(&cases),
@@ -111,7 +111,7 @@ fn rust_observations(cases: &[Vec<u16>]) -> Vec<Observation> {
         .iter()
         .map(|units| JsString::try_from_utf16(units.iter().copied()).unwrap())
         .collect::<Vec<_>>();
-    let observe = |context: &mut quickjs_oxide::engine::api::core::Context| {
+    let observe = |context: &mut tachyon::engine::api::core::Context| {
         let Err(RuntimeError::Exception(Value::Object(error))) =
             context.eval("\nnew Number.isFinite")
         else {

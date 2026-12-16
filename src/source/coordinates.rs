@@ -78,12 +78,12 @@ impl Error for DebugMetadataError {}
 /// UTF-8 continuations do not advance the column. Raw parser inputs need not
 /// themselves be valid UTF-8.
 #[derive(Clone, Copy, Debug)]
-pub struct QuickJsSourceLocator<'source> {
+pub struct SourceLocator<'source> {
     source: &'source [u8],
     utf8: Option<&'source str>,
 }
 
-impl<'source> QuickJsSourceLocator<'source> {
+impl<'source> SourceLocator<'source> {
     #[must_use]
     pub const fn new(source: &'source str) -> Self {
         Self {
@@ -117,7 +117,7 @@ impl<'source> QuickJsSourceLocator<'source> {
 
     /// Prepare bounded-distance lookups for consumers with many source sites.
     /// One-off diagnostics can keep using the allocation-free locator.
-    pub fn index(self) -> Result<QuickJsSourceIndex<'source>, DebugMetadataError> {
+    pub fn index(self) -> Result<SourceIndex<'source>, DebugMetadataError> {
         let mut checkpoints = Vec::with_capacity(self.source.len() / SOURCE_CHECKPOINT_BYTES + 1);
         let mut position = LineColumn::default();
         checkpoints.push(position);
@@ -125,7 +125,7 @@ impl<'source> QuickJsSourceLocator<'source> {
             position = advance_position(position, chunk)?;
             checkpoints.push(position);
         }
-        Ok(QuickJsSourceIndex {
+        Ok(SourceIndex {
             locator: self,
             checkpoints,
         })
@@ -139,12 +139,12 @@ const SOURCE_CHECKPOINT_BYTES: usize = 256;
 /// an O(1) checkpoint lookup. Storage is eight bytes per 256 source bytes,
 /// excluding Vec metadata/capacity. Long single-line sources remain bounded.
 #[derive(Debug)]
-pub struct QuickJsSourceIndex<'source> {
-    locator: QuickJsSourceLocator<'source>,
+pub struct SourceIndex<'source> {
+    locator: SourceLocator<'source>,
     checkpoints: Vec<LineColumn>,
 }
 
-impl<'source> QuickJsSourceIndex<'source> {
+impl<'source> SourceIndex<'source> {
     pub fn locate(&self, offset: SourceOffset) -> Result<LineColumn, DebugMetadataError> {
         self.locate_byte_offset(offset.as_usize())
     }
@@ -155,8 +155,8 @@ impl<'source> QuickJsSourceIndex<'source> {
     }
 
     /// Keep adjacent lookups local without changing the shared immutable index.
-    pub(crate) fn cursor(&self) -> QuickJsSourceCursor<'_, 'source> {
-        QuickJsSourceCursor {
+    pub(crate) fn cursor(&self) -> SourceCursor<'_, 'source> {
+        SourceCursor {
             index: self,
             previous: None,
         }
@@ -165,11 +165,11 @@ impl<'source> QuickJsSourceIndex<'source> {
     /// Locate every offset in `offsets` in one forward pass: each source
     /// byte is scanned at most once, however the offsets are ordered. The
     /// offsets are kept as one bit per source byte, so collecting them is
-    /// linear and [`QuickJsLocatedOffsets::locate`] takes constant time.
+    /// linear and [`ReferenceLocatedOffsets::locate`] takes constant time.
     pub(crate) fn locate_all(
         &self,
         offsets: impl IntoIterator<Item = SourceOffset>,
-    ) -> QuickJsLocatedOffsets<'_, 'source> {
+    ) -> ReferenceLocatedOffsets<'_, 'source> {
         let len = self.locator.source.len();
         let mut words = vec![0_u64; len / 64 + 1];
         for offset in offsets {
@@ -195,7 +195,7 @@ impl<'source> QuickJsSourceIndex<'source> {
                 }));
             }
         }
-        QuickJsLocatedOffsets {
+        ReferenceLocatedOffsets {
             index: self,
             words,
             ranks,
@@ -255,12 +255,12 @@ impl<'source> QuickJsSourceIndex<'source> {
 /// coordinates are cached, and every lookup retains the index's validation.
 /// Forward lookups within one checkpoint reuse the same byte-level kernel on
 /// a shorter suffix; all other lookups retain the bounded checkpoint scan.
-pub(crate) struct QuickJsSourceCursor<'index, 'source> {
-    index: &'index QuickJsSourceIndex<'source>,
+pub(crate) struct SourceCursor<'index, 'source> {
+    index: &'index SourceIndex<'source>,
     previous: Option<(usize, LineColumn)>,
 }
 
-impl QuickJsSourceCursor<'_, '_> {
+impl SourceCursor<'_, '_> {
     fn locate_byte_offset(&mut self, byte_offset: usize) -> Result<LineColumn, DebugMetadataError> {
         self.index.validate_byte_offset(byte_offset)?;
         let position = match self.previous {
@@ -281,10 +281,10 @@ impl QuickJsSourceCursor<'_, '_> {
     }
 }
 
-/// The coordinates of a set of offsets, from [`QuickJsSourceIndex::locate_all`].
+/// The coordinates of a set of offsets, from [`SourceIndex::locate_all`].
 /// An offset outside the set is located through the index.
-pub(crate) struct QuickJsLocatedOffsets<'index, 'source> {
-    index: &'index QuickJsSourceIndex<'source>,
+pub(crate) struct ReferenceLocatedOffsets<'index, 'source> {
+    index: &'index SourceIndex<'source>,
     /// One bit per source byte offset: set for the located offsets.
     words: Vec<u64>,
     /// The located offsets before each word of `words`.
@@ -295,7 +295,7 @@ pub(crate) struct QuickJsLocatedOffsets<'index, 'source> {
     errors: Vec<(usize, DebugMetadataError)>,
 }
 
-impl QuickJsLocatedOffsets<'_, '_> {
+impl ReferenceLocatedOffsets<'_, '_> {
     pub(crate) fn locate(&self, offset: SourceOffset) -> Result<LineColumn, DebugMetadataError> {
         let byte_offset = offset.as_usize();
         let bit = 1_u64 << (byte_offset % 64);
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn indexed_coordinates_match_scans_at_every_raw_byte_and_utf8_boundary() {
         let raw = [b'a', 0x80, 0xff, b'\r', b'\n', 0xe2, 0x80, 0xa8].repeat(100);
-        let locator = QuickJsSourceLocator::from_bytes(&raw);
+        let locator = SourceLocator::from_bytes(&raw);
         let indexed = locator.index().unwrap();
         for offset in (0..=raw.len() + 1).rev() {
             assert_eq!(
@@ -352,7 +352,7 @@ mod tests {
             );
         }
         let text = ("é\r\n𝄞\u{2028}".to_owned() + &"x".repeat(600)).repeat(3);
-        let locator = QuickJsSourceLocator::new(&text);
+        let locator = SourceLocator::new(&text);
         let indexed = locator.index().unwrap();
         for offset in 0..=text.len() + 1 {
             assert_eq!(
@@ -360,7 +360,7 @@ mod tests {
                 locator.locate_byte_offset(offset)
             );
         }
-        let empty = QuickJsSourceLocator::from_bytes(b"").index().unwrap();
+        let empty = SourceLocator::from_bytes(b"").index().unwrap();
         assert_eq!(empty.locate_byte_offset(0), Ok(LineColumn::new(0, 0)));
     }
     #[test]
@@ -368,9 +368,9 @@ mod tests {
         let raw = [b'a', 0x80, 0xff, b'\r', b'\n', 0xe2, 0x80, 0xa8].repeat(100);
         let text = ("é\r\n𝄞\u{2028}".to_owned() + &"x".repeat(600)).repeat(3);
         for locator in [
-            QuickJsSourceLocator::from_bytes(&raw),
-            QuickJsSourceLocator::new(&text),
-            QuickJsSourceLocator::from_bytes(b""),
+            SourceLocator::from_bytes(&raw),
+            SourceLocator::new(&text),
+            SourceLocator::from_bytes(b""),
         ] {
             let index = locator.index().unwrap();
             let mut cursor = index.cursor();
@@ -404,8 +404,8 @@ mod tests {
             (&b"\nx"[..], LineColumn::new(u32::MAX, 0)),
             (&b"x\n"[..], LineColumn::new(0, u32::MAX)),
         ] {
-            let index = QuickJsSourceIndex {
-                locator: QuickJsSourceLocator::from_bytes(bytes),
+            let index = SourceIndex {
+                locator: SourceLocator::from_bytes(bytes),
                 checkpoints: vec![position],
             };
             let mut cursor = index.cursor();

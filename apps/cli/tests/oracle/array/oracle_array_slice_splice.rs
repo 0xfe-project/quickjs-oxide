@@ -1,6 +1,6 @@
 use crate::runtime_observation::host_runtime_context;
 
-use quickjs_oxide::engine::api::core::{JsString, Value};
+use tachyon::engine::api::core::{JsString, Value};
 
 // This target pins QuickJS 2026-06-04 `js_array_slice`, its magic-selected
 // mutating `splice` branch, and the adjacent dense `js_array_toSpliced` path.

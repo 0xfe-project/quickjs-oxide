@@ -36,10 +36,10 @@ class BuildReceiptTests(unittest.TestCase):
                 self.assertNotIn("--features", command)
                 kwargs["stdout"].write(b"complete stdout\n")
                 kwargs["stderr"].write(
-                    b"Running `rustc --crate-name qjs -C lto=fat -C codegen-units=1 "
+                    b"Running `rustc --crate-name tachyon -C lto=fat -C codegen-units=1 "
                     b"-C target-cpu=apple-m1 -C target-feature=+neon`\n")
-                binary = target / "release" / "qjs"
-                binary.write_bytes(b"qjs binary")
+                binary = target / "release" / "tachyon"
+                binary.write_bytes(b"tachyon binary")
                 return SimpleNamespace(returncode=0)
 
             argv = ["build.py", "--repo", str(source),
@@ -50,15 +50,15 @@ class BuildReceiptTests(unittest.TestCase):
                  mock.patch.object(build, "cargo_configuration_hashes", return_value={}), \
                  mock.patch.object(build.subprocess, "run", side_effect=run):
                 build.main()
-            receipt = json.loads((target / "release" / "qjs.build.json").read_text())
+            receipt = json.loads((target / "release" / "tachyon.build.json").read_text())
             self.assertEqual(receipt["source"]["commit"]["stdout"], "a" * 40)
             self.assertEqual(receipt["tooling"]["repository"]["commit"]["stdout"], "b" * 40)
             self.assertEqual(Path(receipt["tooling"]["snapshots"]["build.py"]["path"]).read_bytes(),
                              Path(build.__file__).read_bytes())
             self.assertEqual(receipt["release_profile"]["manifest"], {"lto": '"fat"', "codegen-units": "1"})
-            self.assertEqual(receipt["release_profile"]["qjs_rustc_invocation"]["codegen"]["lto"], "fat")
+            self.assertEqual(receipt["release_profile"]["tachyon_rustc_invocation"]["codegen"]["lto"], "fat")
             self.assertEqual(receipt["release_profile"]["observed_rustc_compilations"], 1)
-            self.assertEqual(receipt["release_profile"]["observed_codegen_groups"][0]["crates"], ["qjs"])
+            self.assertEqual(receipt["release_profile"]["observed_codegen_groups"][0]["crates"], ["tachyon"])
             self.assertEqual(receipt["target"]["observed_target_cpu"], "apple-m1")
             self.assertEqual(receipt["target"]["observed_target_feature"], "+neon")
             self.assertEqual(Path(receipt["stdout"]["path"]).read_bytes(), b"complete stdout\n")

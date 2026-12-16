@@ -1,7 +1,7 @@
 //! Internal AOT execution boundary: `AotStatus`, `AotCx`, `AotEntry` and the
 //! interpreter <-> AOT dispatch bridge.
 //!
-//! This module is the one AOT-boundary module in `oxide-core` that allows
+//! This module is the one AOT-boundary module in `tachyon-core` that allows
 //! `unsafe_code` (like `heap::region`), strictly for invoking C-ABI AOT
 //! function pointers with raw `Value` bit patterns.
 

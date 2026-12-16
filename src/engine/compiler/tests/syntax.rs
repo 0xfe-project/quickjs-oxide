@@ -31,7 +31,7 @@ fn statement_and_binary_keywords_in_expression_position_are_syntax_errors() {
 }
 
 #[test]
-fn statement_keywords_in_primary_expression_use_quickjs_syntax_diagnostics() {
+fn statement_keywords_in_primary_expression_use_reference_syntax_diagnostics() {
     for (source, keyword, column) in [
         ("({[if (0) 0;]})", "if", 4),
         ("[for (x of [1]) x]", "for", 2),

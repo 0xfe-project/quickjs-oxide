@@ -1,13 +1,13 @@
 """Peak RSS of each engine over the fixed-work matrix, with the heap's figures.
 
-Engines are `--engine NAME=PATH`, normally the base and candidate `qjs`; the
+Engines are `--engine NAME=PATH`, normally the base and candidate `tachyon`; the
 first is the reference of every ratio. QuickJS takes part only when it is
 named as an engine. The programs are a `bench.py run` manifest's, by default
 the 37 of `bench.py suite build` in `target/suite-matrix`. Every sample is one
 process started by a small C helper (`vfork`, `execvp`, `wait4`), so
 `ru_maxrss` is the measured process's own peak and never the image of a larger
 parent. Every sample must exit 0 and print the manifest's expected output.
-Each engine that accepts `--gc-stats --memory-report` (quickjs-oxide's `qjs`)
+Each engine that accepts `--gc-stats --memory-report` (tachyon's `tachyon`)
 runs once more per program for the collector's and the heap's figures at exit.
 
 A binary's resident file pages depend on how its page cache was filled: pages
@@ -113,10 +113,10 @@ def parse_reports(stderr):
     return figures
 
 
-def massif_peak(valgrind, qjs, path, scratch):
+def massif_peak(valgrind, tachyon, path, scratch):
     """The compile-phase heap peak in bytes: `--disassemble`'s peak under massif."""
     out = scratch / "massif.out"
-    subprocess.run([valgrind, "--tool=massif", f"--massif-out-file={out}", str(qjs), "--disassemble", str(path)],
+    subprocess.run([valgrind, "--tool=massif", f"--massif-out-file={out}", str(tachyon), "--disassemble", str(path)],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     peak = 0
     snapshot = {}

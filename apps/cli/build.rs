@@ -1,4 +1,4 @@
-//! Links `qjs` with `qjs.order` first in `.text`: the functions that realm
+//! Links `tachyon` with `tachyon.order` first in `.text`: the functions that realm
 //! initialization, a script's compile and the loop's common paths execute
 //! (`scripts/release/gen-symbol-order.py` writes the file). Placed together,
 //! they touch few of the kernel's fault-around windows over the binary's file
@@ -11,8 +11,8 @@ use std::env;
 use std::path::Path;
 
 fn main() {
-    let order = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("qjs.order");
-    let layout = order.with_file_name("qjs-layout.ld");
+    let order = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("tachyon.order");
+    let layout = order.with_file_name("tachyon-layout.ld");
     println!("cargo:rerun-if-changed={}", order.display());
     println!("cargo:rerun-if-changed={}", layout.display());
     println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");

@@ -11,17 +11,17 @@ fixture=$root/apps/cli/tests/fixtures/inputs/host_gc_reentrant.js
 expected=$root/apps/cli/tests/fixtures/expected/host_gc_reentrant.quickjs-2026-06-04.txt
 fixture_sha256=0cb5dd063148070cd18507c51057a6664e3726705fca5af051b9f7486ee3d740
 expected_sha256=4081eb2feb9f81b57c58beae27d863136ca69c94825687b09fe96edc5bbdf931
-run_oxide=false
+run_tachyon=false
 
 usage() {
-    printf 'usage: %s [--check | --oxide]\n' "${0##*/}"
+    printf 'usage: %s [--check | --tachyon]\n' "${0##*/}"
     printf '  --check  verify hashes and the pinned QuickJS transcript (default)\n'
-    printf '  --oxide  also run the Rust integration differential\n'
+    printf '  --tachyon  also run the Rust integration differential\n'
 }
 
 case ${1-} in
     "" | --check) ;;
-    --oxide) run_oxide=true ;;
+    --tachyon) run_tachyon=true ;;
     -h | --help)
         usage
         exit 0
@@ -74,7 +74,7 @@ if [[ ! -x "$oracle" ]]; then
     exit 1
 fi
 
-tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-host-gc-oracle.XXXXXX")
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-host-gc-oracle.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT HUP INT TERM
 
 if ! "$oracle" -N "$fixture" >"$tmp_dir/quickjs.out" 2>"$tmp_dir/quickjs.err"; then
@@ -93,7 +93,7 @@ if ! cmp -s -- "$expected" "$tmp_dir/quickjs.out"; then
     exit 1
 fi
 
-if [[ "$run_oxide" == true ]]; then
+if [[ "$run_tachyon" == true ]]; then
     test_filter=test262_host_gc::test262_gc_reentry_matches_pinned_quickjs_lifecycle_transcript
     listed_tests=$(cargo test --locked --manifest-path "$root/Cargo.toml" \
         --features test262-host \
@@ -110,7 +110,7 @@ if [[ "$run_oxide" == true ]]; then
         --test oracle \
         "$test_filter" \
         -- --exact
-    echo 'host GC differential passed: quickjs-oxide matches QuickJS 2026-06-04'
+    echo 'host GC differential passed: tachyon matches QuickJS 2026-06-04'
 else
     echo 'host GC oracle passed: pinned QuickJS 2026-06-04 transcript is stable'
 fi

@@ -1,11 +1,11 @@
 use super::*;
 
 fn run_file(options: &[&str], path: &Path) -> Output {
-    qjs()
+    tachyon()
         .args(options)
         .arg(cli_path(path))
         .output()
-        .expect("run qjs file")
+        .expect("run tachyon file")
 }
 
 /// Host promise-rejection tracking (quickjs-libc.c
@@ -132,7 +132,7 @@ Possibly unhandled promise rejection: Error: job-boom\n    at <anonymous> (<cmdl
 fn unhandled_promise_rejections_match_pinned_golden() {
     for case in REJECTION_CASES {
         let output = run_cli(
-            env!("CARGO_BIN_EXE_qjs").as_ref(),
+            env!("CARGO_BIN_EXE_tachyon").as_ref(),
             case.options,
             case.source,
             case.description,
@@ -150,27 +150,27 @@ fn unhandled_promise_rejections_match_pinned_golden() {
 }
 
 #[test]
-fn unhandled_promise_rejections_match_quickjs_oracle() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP promise-rejection differential: set QJS_ORACLE to upstream qjs");
+fn unhandled_promise_rejections_match_reference_oracle() {
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP promise-rejection differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
     for case in REJECTION_CASES {
-        let quickjs = run_cli(&oracle, case.options, case.source, case.description);
-        let oxide = run_cli(
-            env!("CARGO_BIN_EXE_qjs").as_ref(),
+        let reference = run_cli(&oracle, case.options, case.source, case.description);
+        let tachyon = run_cli(
+            env!("CARGO_BIN_EXE_tachyon").as_ref(),
             case.options,
             case.source,
             case.description,
         );
         assert_eq!(
-            oxide.status.code(),
-            quickjs.status.code(),
+            tachyon.status.code(),
+            reference.status.code(),
             "{}",
             case.description
         );
-        assert_eq!(oxide.stdout, quickjs.stdout, "{}", case.description);
-        assert_eq!(oxide.stderr, quickjs.stderr, "{}", case.description);
+        assert_eq!(tachyon.stdout, reference.stdout, "{}", case.description);
+        assert_eq!(tachyon.stderr, reference.stderr, "{}", case.description);
     }
 }
 
@@ -179,7 +179,7 @@ fn no_unhandled_rejection_flag_silences_the_report_and_exit_failure() {
     let source = "Promise.reject(new Error(\"ignored\"));";
 
     let silenced = run_cli(
-        env!("CARGO_BIN_EXE_qjs").as_ref(),
+        env!("CARGO_BIN_EXE_tachyon").as_ref(),
         &["--no-unhandled-rejection"],
         source,
         "--no-unhandled-rejection silences the report",
@@ -189,7 +189,7 @@ fn no_unhandled_rejection_flag_silences_the_report_and_exit_failure() {
     assert!(silenced.stderr.is_empty());
 
     let reported = run_cli(
-        env!("CARGO_BIN_EXE_qjs").as_ref(),
+        env!("CARGO_BIN_EXE_tachyon").as_ref(),
         &[],
         source,
         "default tracking reports the rejection",
@@ -202,22 +202,22 @@ fn no_unhandled_rejection_flag_silences_the_report_and_exit_failure() {
 }
 
 #[test]
-fn no_unhandled_rejection_flag_matches_quickjs_oracle() {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP --no-unhandled-rejection differential: set QJS_ORACLE to upstream qjs");
+fn no_unhandled_rejection_flag_matches_reference_oracle() {
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP --no-unhandled-rejection differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
     let source = "Promise.reject(new Error(\"ignored\"));";
-    let quickjs = run_cli(&oracle, &["--no-unhandled-rejection"], source, "flag");
-    let oxide = run_cli(
-        env!("CARGO_BIN_EXE_qjs").as_ref(),
+    let reference = run_cli(&oracle, &["--no-unhandled-rejection"], source, "flag");
+    let tachyon = run_cli(
+        env!("CARGO_BIN_EXE_tachyon").as_ref(),
         &["--no-unhandled-rejection"],
         source,
         "flag",
     );
-    assert_eq!(oxide.status.code(), quickjs.status.code());
-    assert_eq!(oxide.stdout, quickjs.stdout);
-    assert_eq!(oxide.stderr, quickjs.stderr);
+    assert_eq!(tachyon.status.code(), reference.status.code());
+    assert_eq!(tachyon.stdout, reference.stdout);
+    assert_eq!(tachyon.stderr, reference.stderr);
 }
 
 #[test]
@@ -232,37 +232,37 @@ function(e){ print('rejected', e.name, e.message); });\n\
 print('entry continues');\n",
     );
 
-    let oxide = run_file(&[], &entry);
-    assert_eq!(oxide.status.code(), Some(1));
+    let tachyon = run_file(&[], &entry);
+    assert_eq!(tachyon.status.code(), Some(1));
     assert_eq!(
-        oxide.stdout,
+        tachyon.stdout,
         b"b ok\nrejected Error a-fails\nentry continues\n"
     );
-    let diagnostic = String::from_utf8(oxide.stderr.clone()).unwrap();
+    let diagnostic = String::from_utf8(tachyon.stderr.clone()).unwrap();
     assert!(
         diagnostic.starts_with("Possibly unhandled promise rejection: Error: a-fails\n"),
         "{diagnostic}"
     );
     assert!(diagnostic.contains("a.mjs:2:16"), "{diagnostic}");
 
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP module-rejection differential: set QJS_ORACLE to upstream qjs");
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP module-rejection differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
-    let quickjs = Command::new(oracle)
+    let reference = Command::new(oracle)
         .arg(cli_path(&entry))
         .output()
         .expect("run QuickJS module rejection case");
-    assert_eq!(oxide.status.code(), quickjs.status.code());
-    assert_eq!(oxide.stdout, quickjs.stdout);
-    assert_eq!(oxide.stderr, quickjs.stderr);
+    assert_eq!(tachyon.status.code(), reference.status.code());
+    assert_eq!(tachyon.stdout, reference.stdout);
+    assert_eq!(tachyon.stderr, reference.stderr);
 }
 
 /// A2-1 (cross-family review): a dynamic import of a missing file from a
 /// module must surface the host loader's `ReferenceError`
 /// ("could not load module filename '<name>'") exactly once. Previously the
 /// engine re-wrapped the host message, doubling it. Covers both the rejection
-/// line on stderr and the caught channel (name/message), byte-exact vs qjs.
+/// line on stderr and the caught channel (name/message), byte-exact vs tachyon.
 #[test]
 fn failed_dynamic_import_message_is_not_doubled() {
     let fixture = ModuleFixture::new();
@@ -317,23 +317,23 @@ fn failed_dynamic_import_message_is_not_doubled() {
     );
     assert!(caught.stderr.is_empty());
 
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP module-load-failure differential: set QJS_ORACLE to upstream qjs");
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP module-load-failure differential: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
     for path in [&entry, &caught_entry] {
-        let quickjs = Command::new(&oracle)
+        let reference = Command::new(&oracle)
             .arg(cli_path(path))
             .output()
             .expect("run QuickJS module load failure case");
-        let oxide = run_file(&[], path);
+        let tachyon = run_file(&[], path);
         assert_eq!(
-            oxide.status.code(),
-            quickjs.status.code(),
+            tachyon.status.code(),
+            reference.status.code(),
             "{}",
             path.display()
         );
-        assert_eq!(oxide.stdout, quickjs.stdout, "{}", path.display());
-        assert_eq!(oxide.stderr, quickjs.stderr, "{}", path.display());
+        assert_eq!(tachyon.stdout, reference.stdout, "{}", path.display());
+        assert_eq!(tachyon.stderr, reference.stderr, "{}", path.display());
     }
 }

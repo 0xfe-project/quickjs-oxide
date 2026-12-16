@@ -13,7 +13,7 @@ impl Fixture {
     fn new() -> Self {
         let id = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "quickjs-oxide-rust-only-{}-{id}",
+            "tachyon-rust-only-{}-{id}",
             std::process::id()
         ));
         if root.exists() {

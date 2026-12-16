@@ -4,9 +4,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
-use oxide_core::builtins::agent::{AgentHost, Message, ScriptRunner};
-use oxide_core::vm::compile::CompileFn;
-use oxide_core::{HeapLimits, Runtime};
+use tachyon_core::builtins::agent::{AgentHost, Message, ScriptRunner};
+use tachyon_core::vm::compile::CompileFn;
+use tachyon_core::{HeapLimits, Runtime};
 
 #[derive(Default)]
 struct HubState {

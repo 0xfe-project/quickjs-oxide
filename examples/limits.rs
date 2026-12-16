@@ -5,7 +5,7 @@
 //! cargo run --quiet --example limits
 //! ```
 
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     GcPolicy, HeapLimits, NativeErrorKind, Runtime, RuntimeError, RuntimeOptions, Value,
     declare_thread_stack,
 };
@@ -217,7 +217,7 @@ fn collector() {
     let report = runtime.memory_report().unwrap();
     assert!(report.objects.live > 0);
     assert_eq!(report.cap, usize::MAX);
-    // Display formats it as `qjs --memory-report` prints it.
+    // Display formats it as `tachyon --memory-report` prints it.
     assert!(report.to_string().contains("heap reserved"));
     // docs:end collector
 }

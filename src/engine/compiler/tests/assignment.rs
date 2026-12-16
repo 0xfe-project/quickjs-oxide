@@ -3,7 +3,7 @@ use crate::engine::test_support::assert_script_true;
 use crate::engine::test_support::test_context;
 
 #[test]
-fn source_members_preserve_quickjs_reads_keys_references_and_method_receivers() {
+fn source_members_preserve_reference_reads_keys_references_and_method_receivers() {
     let (runtime, mut context) = test_context();
     let global = context.global_object().unwrap();
     let data = |value| OrdinaryPropertyDescriptor {
@@ -150,7 +150,7 @@ fn source_members_preserve_quickjs_reads_keys_references_and_method_receivers() 
 }
 
 #[test]
-fn member_assignment_and_delete_lower_through_quickjs_lvalue_shapes() {
+fn member_assignment_and_delete_lower_through_reference_lvalue_shapes() {
     let (runtime, context) = test_context();
 
     let fixed = context.compile("Function.fixed = 1").unwrap();
@@ -261,7 +261,7 @@ fn member_assignment_and_delete_lower_through_quickjs_lvalue_shapes() {
 }
 
 #[test]
-fn direct_identifier_delete_uses_quickjs_scope_resolution() {
+fn direct_identifier_delete_uses_reference_scope_resolution() {
     let (runtime, mut context) = test_context();
 
     assert_script_true(&mut context, "delete __qjo_missing_delete");
@@ -391,7 +391,7 @@ fn direct_identifier_delete_uses_quickjs_scope_resolution() {
 }
 
 #[test]
-fn bitwise_compound_assignment_reuses_quickjs_lvalue_shapes() {
+fn bitwise_compound_assignment_reuses_reference_lvalue_shapes() {
     let (runtime, context) = test_context();
 
     let fixed = context.compile("Function.bits &= 3").unwrap();
@@ -566,7 +566,7 @@ fn bitwise_compound_assignment_reuses_quickjs_lvalue_shapes() {
 }
 
 #[test]
-fn shift_compound_assignment_reuses_quickjs_lvalue_shapes() {
+fn shift_compound_assignment_reuses_reference_lvalue_shapes() {
     let (runtime, context) = test_context();
 
     let fixed = context.compile("Function.shift <<= 3").unwrap();
@@ -671,7 +671,7 @@ fn shift_compound_assignment_reuses_quickjs_lvalue_shapes() {
 }
 
 #[test]
-fn exponent_compound_assignment_reuses_quickjs_lvalue_shapes() {
+fn exponent_compound_assignment_reuses_reference_lvalue_shapes() {
     let (runtime, context) = test_context();
 
     let fixed = context.compile("Function.power **= 3").unwrap();
@@ -796,7 +796,7 @@ fn exponent_compound_assignment_reuses_quickjs_lvalue_shapes() {
 }
 
 #[test]
-fn logical_member_assignment_uses_quickjs_branch_cleanup_shapes() {
+fn logical_member_assignment_uses_reference_branch_cleanup_shapes() {
     let (runtime, context) = test_context();
 
     let fixed = context.compile("Function.fixed &&= 3").unwrap();

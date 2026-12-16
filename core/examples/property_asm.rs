@@ -1,5 +1,5 @@
 //! Release-assembly probe for the property-hit path.
-//! `cargo build --release -p quickjs-oxide-core --example property_asm`, then
+//! `cargo build --release -p tachyon-core --example property_asm`, then
 //! disassemble the `probe_*` functions.
 //!
 //! - `probe_get_slot`: the load an inline cache performs after a shape hit,
@@ -9,8 +9,8 @@
 
 use std::hint::black_box;
 
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::{Heap, ObjectId, PropertyFlags, PropertyKey, Runtime, ShapeId, Value};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::{Heap, ObjectId, PropertyFlags, PropertyKey, Runtime, ShapeId, Value};
 
 #[inline(never)]
 pub fn probe_get_slot(heap: &Heap, object: ObjectId, slot: u32) -> Value {

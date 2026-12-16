@@ -1,7 +1,7 @@
 use crate::object_graph_observation::expect_object;
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::property_callable;
-use quickjs_oxide::engine::api::core::{CallableRef, Context, JsString, SymbolRef, Value};
+use tachyon::engine::api::core::{CallableRef, Context, JsString, SymbolRef, Value};
 
 #[test]
 fn symbol_primitives_do_not_retain_realms_but_wrappers_do_and_atoms_survive() {

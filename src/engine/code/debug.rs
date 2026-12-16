@@ -67,12 +67,12 @@ impl Pc2LineTable {
 mod tests {
     use super::{LineColumn, Pc2LineEntry, Pc2LineTable};
     use crate::source::DebugMetadataError;
-    use crate::source::{QuickJsSourceLocator, SourceOffset};
+    use crate::source::{SourceLocator, SourceOffset};
 
     #[test]
-    fn quickjs_locator_only_treats_lf_as_a_newline() {
+    fn reference_locator_only_treats_lf_as_a_newline() {
         let source = "a\rb\r\nc\u{2028}d\u{2029}e\nf";
-        let locator = QuickJsSourceLocator::new(source);
+        let locator = SourceLocator::new(source);
 
         assert_eq!(locator.locate_byte_offset(0), Ok(LineColumn::new(0, 0)));
         assert_eq!(
@@ -98,9 +98,9 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_locator_counts_utf8_lead_bytes_not_raw_bytes() {
+    fn reference_locator_counts_utf8_lead_bytes_not_raw_bytes() {
         let source = "é中x";
-        let locator = QuickJsSourceLocator::new(source);
+        let locator = SourceLocator::new(source);
         assert_eq!(
             locator.locate_byte_offset(source.find('x').unwrap()),
             Ok(LineColumn::new(0, 2))
@@ -112,11 +112,11 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_raw_locator_preserves_cesu8_and_malformed_byte_columns() {
-        let canonical = QuickJsSourceLocator::from_bytes(b"/*\xf0\x9f\x98\x80*/@");
-        let cesu8 = QuickJsSourceLocator::from_bytes(b"/*\xed\xa0\xbd\xed\xb8\x80*/@");
-        let continuation = QuickJsSourceLocator::from_bytes(b"/*\x80*/@");
-        let invalid_lead = QuickJsSourceLocator::from_bytes(b"/*\xff*/@");
+    fn reference_raw_locator_preserves_cesu8_and_malformed_byte_columns() {
+        let canonical = SourceLocator::from_bytes(b"/*\xf0\x9f\x98\x80*/@");
+        let cesu8 = SourceLocator::from_bytes(b"/*\xed\xa0\xbd\xed\xb8\x80*/@");
+        let continuation = SourceLocator::from_bytes(b"/*\x80*/@");
+        let invalid_lead = SourceLocator::from_bytes(b"/*\xff*/@");
 
         assert_eq!(canonical.locate_byte_offset(8), Ok(LineColumn::new(0, 5)));
         assert_eq!(cesu8.locate_byte_offset(10), Ok(LineColumn::new(0, 6)));

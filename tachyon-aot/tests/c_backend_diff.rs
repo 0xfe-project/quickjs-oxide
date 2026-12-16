@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use quickjs_oxide::engine::api::core::{
-    EvalOptions, Host, QjsHelpers, Runtime, RuntimeOptions, Stream,
+use tachyon::engine::api::core::{
+    EvalOptions, Host, CliHelpers, Runtime, RuntimeOptions, Stream,
 };
 use tachyon_aot::{
     CBackend, CBackendConfig, NativeBuildConfig, ParseGoal, SourceKind, compile_source_to_native,
@@ -70,8 +70,8 @@ fn run_interpreter(source: &str, source_kind: SourceKind) -> (bool, String) {
         let _ = rt.set_gc_stress(Some(1));
     }
     let ctx = rt.context();
-    ctx.install_qjs_helpers(&QjsHelpers::default())
-        .expect("install_qjs_helpers");
+    ctx.install_tachyon_helpers(&CliHelpers::default())
+        .expect("install_tachyon_helpers");
     let ok = match ctx.eval_with_options(&js, &EvalOptions::default()) {
         Ok(_) => {
             let _ = rt.run_jobs();

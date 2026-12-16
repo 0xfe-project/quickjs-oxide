@@ -25,7 +25,7 @@ if [[ ! -f "$root/Cargo.toml" ]]; then
     exit 2
 fi
 
-tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-rust-only.XXXXXX")
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-rust-only.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT HUP INT TERM
 
 cd -- "$root"
@@ -73,9 +73,13 @@ check_matches() {
 # engine, or hidden WebAssembly engine. Headers are included here because this
 # check is about current product build inputs. A future generated C ABI facade
 # can be allowed narrowly without weakening the external-engine checks below.
+# These are the two public C interfaces and three interop test programs.
+# Keep scanning all five for upstream imports and runtime delegation.
+rg -v '^(tachyon-abi/(include/tachyon_abi_v1\.h|csrc/(aot_kernels|static_link_smoke)\.c)|tachyon-ffi/(include/tachyon\.h|csrc/smoke\.c))$' \
+    "$tmp_dir/product-files" >"$tmp_dir/rust-files"
 check_matches "native source or binary in a product path" -i \
     '\.(c|cc|cpp|cxx|h|hh|hpp|hxx|s|asm|a|o|obj|so|dylib|dll|lib|wasm)(\.in)?$' \
-    "$tmp_dir/product-files"
+    "$tmp_dir/rust-files"
 
 # Archives named for QuickJS are native engine inputs even when their contents
 # have not been unpacked into the repository yet.
@@ -118,7 +122,7 @@ check_matches "foreign QuickJS C API import" -n -U \
 # Product code must not delegate parsing or execution to a qjs subprocess.
 # Test oracle calls are excluded by the same explicit test-path boundary.
 check_matches "external qjs execution in product code" -n -i \
-    '(QJS_ORACLE|Command::new[[:space:]]*\([[:space:]]*(r#*)?\x22([^\x22]*/)?(qjs|quickjs)(\.exe)?\x22)' \
+    '(REFERENCE_ORACLE|Command::new[[:space:]]*\([[:space:]]*(r#*)?\x22([^\x22]*/)?(qjs|quickjs)(\.exe)?\x22)' \
     . \
     -g '*.rs' \
     -g '!target/**' -g '!**/target/**' \

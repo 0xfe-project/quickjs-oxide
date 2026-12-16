@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use oxide_core::vm::compile::{CompileError, Compiler};
+use tachyon_core::vm::compile::{CompileError, Compiler};
 
 use super::RuntimeError;
 use super::compile::{
@@ -49,7 +49,7 @@ impl ModuleSource {
 /// A module compiled through a [`ModuleScope`], to return from the loader.
 pub struct CompiledModule {
     function: ObjectRef,
-    tables: oxide_core::vm::module::ModuleTables,
+    tables: tachyon_core::vm::module::ModuleTables,
     import_meta: Vec<(String, Value)>,
 }
 
@@ -90,8 +90,8 @@ pub struct ModuleScope<'a> {
 }
 
 impl ModuleScope<'_> {
-    fn hold(&mut self, value: oxide_core::Value) -> Value {
-        use oxide_core::value::Kind;
+    fn hold(&mut self, value: tachyon_core::Value) -> Value {
+        use tachyon_core::value::Kind;
         match value.kind() {
             Kind::Object => Value::Object(ObjectRef {
                 slot: slot(self.shared, self.compiler.hold(value), value),
@@ -121,13 +121,13 @@ impl ModuleScope<'_> {
     pub fn new_object(&mut self) -> Result<ObjectRef, RuntimeError> {
         let prototype = self
             .compiler
-            .intrinsic(oxide_core::Intrinsic::ObjectPrototype);
+            .intrinsic(tachyon_core::Intrinsic::ObjectPrototype);
         let object = self.compiler.heap_mut().alloc_object(
-            oxide_core::ObjectKind::Ordinary,
+            tachyon_core::ObjectKind::Ordinary,
             Some(prototype),
             4,
         )?;
-        match self.hold(oxide_core::Value::object(object)) {
+        match self.hold(tachyon_core::Value::object(object)) {
             Value::Object(object) => Ok(object),
             _ => Err(RuntimeError::Invariant("a new object")),
         }
@@ -152,7 +152,7 @@ impl ModuleScope<'_> {
             &data,
             body,
         )?;
-        match self.hold(oxide_core::Value::object(object)) {
+        match self.hold(tachyon_core::Value::object(object)) {
             Value::Object(object) => Ok(CallableRef(object)),
             _ => Err(RuntimeError::Invariant("a new function")),
         }
@@ -169,7 +169,7 @@ impl ModuleScope<'_> {
         let object = self
             .compiler
             .new_host_object(prototype, std::rc::Rc::new(value))?;
-        match self.hold(oxide_core::Value::object(object)) {
+        match self.hold(tachyon_core::Value::object(object)) {
             Value::Object(object) => Ok(object),
             _ => Err(RuntimeError::Invariant("a new host object")),
         }
@@ -196,12 +196,12 @@ impl ModuleScope<'_> {
         let debug_info = self.shared.debug_info.get();
         match compile_module(&mut self.compiler, name, text, debug_info) {
             Ok((
-                oxide_core::vm::module::ModuleSource::Compiled {
+                tachyon_core::vm::module::ModuleSource::Compiled {
                     function, tables, ..
                 },
                 _,
             )) => {
-                let Value::Object(function) = self.hold(oxide_core::Value::object(function)) else {
+                let Value::Object(function) = self.hold(tachyon_core::Value::object(function)) else {
                     unreachable!("a module function is an object");
                 };
                 Ok(CompiledModule {
@@ -223,21 +223,21 @@ impl ModuleScope<'_> {
     }
 
     /// The core value of `value`, kept alive until the next entry.
-    fn lower(&mut self, value: &Value) -> oxide_core::Value {
+    fn lower(&mut self, value: &Value) -> tachyon_core::Value {
         let lowered = match value {
-            Value::Undefined => oxide_core::Value::UNDEFINED,
-            Value::Null => oxide_core::Value::NULL,
-            Value::Bool(value) => oxide_core::Value::bool(*value),
-            Value::Int(value) => oxide_core::Value::int32(*value),
-            Value::Float(value) => oxide_core::Value::number(*value),
+            Value::Undefined => tachyon_core::Value::UNDEFINED,
+            Value::Null => tachyon_core::Value::NULL,
+            Value::Bool(value) => tachyon_core::Value::bool(*value),
+            Value::Int(value) => tachyon_core::Value::int32(*value),
+            Value::Float(value) => tachyon_core::Value::number(*value),
             Value::String(text) => {
                 let units: Vec<u16> = text.utf16_units().collect();
                 match self.compiler.heap_mut().alloc_string_units(&units) {
-                    Ok(id) => oxide_core::Value::string(id),
-                    Err(_) => oxide_core::Value::UNDEFINED,
+                    Ok(id) => tachyon_core::Value::string(id),
+                    Err(_) => tachyon_core::Value::UNDEFINED,
                 }
             }
-            Value::BigInt(_) => oxide_core::Value::UNDEFINED,
+            Value::BigInt(_) => tachyon_core::Value::UNDEFINED,
             Value::Symbol(symbol) => symbol.core_value(),
             Value::Object(object) => object.core_value(),
         };
@@ -250,29 +250,29 @@ impl ModuleScope<'_> {
     }
 }
 
-fn core_error_kind(kind: NativeErrorKind) -> oxide_core::ErrorKind {
+fn core_error_kind(kind: NativeErrorKind) -> tachyon_core::ErrorKind {
     match kind {
-        NativeErrorKind::Eval => oxide_core::ErrorKind::Eval,
-        NativeErrorKind::Range => oxide_core::ErrorKind::Range,
-        NativeErrorKind::Reference => oxide_core::ErrorKind::Reference,
-        NativeErrorKind::Syntax => oxide_core::ErrorKind::Syntax,
-        NativeErrorKind::Type => oxide_core::ErrorKind::Type,
-        NativeErrorKind::Uri => oxide_core::ErrorKind::Uri,
-        NativeErrorKind::Internal => oxide_core::ErrorKind::Internal,
-        NativeErrorKind::Aggregate => oxide_core::ErrorKind::Aggregate,
+        NativeErrorKind::Eval => tachyon_core::ErrorKind::Eval,
+        NativeErrorKind::Range => tachyon_core::ErrorKind::Range,
+        NativeErrorKind::Reference => tachyon_core::ErrorKind::Reference,
+        NativeErrorKind::Syntax => tachyon_core::ErrorKind::Syntax,
+        NativeErrorKind::Type => tachyon_core::ErrorKind::Type,
+        NativeErrorKind::Uri => tachyon_core::ErrorKind::Uri,
+        NativeErrorKind::Internal => tachyon_core::ErrorKind::Internal,
+        NativeErrorKind::Aggregate => tachyon_core::ErrorKind::Aggregate,
     }
 }
 
 /// The error a failed module compilation throws, as a value (no backtrace:
 /// no frame runs the module yet).
-fn throw_value(compiler: &mut Compiler<'_>, failure: &CompileError) -> oxide_core::Value {
+fn throw_value(compiler: &mut Compiler<'_>, failure: &CompileError) -> tachyon_core::Value {
     let created = match &failure.location {
         Some((file, line, column)) => {
             compiler.new_located_error(failure.kind, &failure.message, file, *line, *column)
         }
         None => compiler.new_error(failure.kind, &failure.message),
     };
-    created.unwrap_or(oxide_core::Value::UNDEFINED)
+    created.unwrap_or(tachyon_core::Value::UNDEFINED)
 }
 
 /// The attributes the core passes, in the front end's form.
@@ -304,7 +304,7 @@ pub(crate) fn normalize_shim(
     };
     let Ok(mut loader) = shared.loader.try_borrow_mut() else {
         return Err(CompileError::new(
-            oxide_core::ErrorKind::Internal,
+            tachyon_core::ErrorKind::Internal,
             "the module loader was re-entered",
         ));
     };
@@ -326,10 +326,10 @@ pub(crate) fn load_shim(
     compiler: &mut Compiler<'_>,
     name: &str,
     pairs: &[(String, String)],
-) -> Result<oxide_core::vm::module::ModuleSource, CompileError> {
+) -> Result<tachyon_core::vm::module::ModuleSource, CompileError> {
     let Some(shared) = current() else {
         return Err(CompileError::new(
-            oxide_core::ErrorKind::Internal,
+            tachyon_core::ErrorKind::Internal,
             "unsupported: modules",
         ));
     };
@@ -350,13 +350,13 @@ pub(crate) fn load_shim(
     }
     let Ok(mut loader) = shared.loader.try_borrow_mut() else {
         return Err(CompileError::new(
-            oxide_core::ErrorKind::Internal,
+            tachyon_core::ErrorKind::Internal,
             "the module loader was re-entered",
         ));
     };
     let Some(loader) = loader.as_mut() else {
         return Err(CompileError::new(
-            oxide_core::ErrorKind::Reference,
+            tachyon_core::ErrorKind::Reference,
             format!("could not load module filename '{name}'"),
         ));
     };
@@ -387,9 +387,9 @@ pub(crate) fn load_shim(
         )),
         ModuleSource::Synthetic { exports } => Ok(synthetic_source(&mut scope, &exports)),
         ModuleSource::Json(text) => {
-            Ok(oxide_core::vm::module::ModuleSource::Json(json_text(&text)))
+            Ok(tachyon_core::vm::module::ModuleSource::Json(json_text(&text)))
         }
-        ModuleSource::Json5(text) => Ok(oxide_core::vm::module::ModuleSource::Json5(json_text(
+        ModuleSource::Json5(text) => Ok(tachyon_core::vm::module::ModuleSource::Json5(json_text(
             &text,
         ))),
     }
@@ -400,8 +400,8 @@ pub(crate) fn load_shim(
 fn synthetic_source(
     scope: &mut ModuleScope<'_>,
     exports: &[(String, Value)],
-) -> oxide_core::vm::module::ModuleSource {
-    oxide_core::vm::module::ModuleSource::Synthetic {
+) -> tachyon_core::vm::module::ModuleSource {
+    tachyon_core::vm::module::ModuleSource::Synthetic {
         exports: exports
             .iter()
             .map(|(name, value)| (name.clone(), scope.lower(value)))
@@ -410,16 +410,16 @@ fn synthetic_source(
 }
 
 /// A JSON module's bytes as QuickJS's byte-level parser reads them.
-fn json_text(bytes: &[u8]) -> oxide_core::vm::module::JsonText {
-    oxide_core::vm::module::JsonText::from_bytes(bytes, crate::engine::value::decode_quickjs_utf8)
+fn json_text(bytes: &[u8]) -> tachyon_core::vm::module::JsonText {
+    tachyon_core::vm::module::JsonText::from_bytes(bytes, crate::engine::value::decode_reference_utf8)
 }
 
 fn compiled_source(
     scope: &mut ModuleScope<'_>,
     function: ObjectRef,
-    tables: oxide_core::vm::module::ModuleTables,
+    tables: tachyon_core::vm::module::ModuleTables,
     import_meta: &[(String, Value)],
-) -> oxide_core::vm::module::ModuleSource {
+) -> tachyon_core::vm::module::ModuleSource {
     let import_meta = import_meta
         .iter()
         .map(|(key, value)| (key.clone(), scope.lower(value)))
@@ -430,7 +430,7 @@ fn compiled_source(
         .expect("a module function");
     // The function stays rooted by a handle released at the next entry.
     let _ = scope.lower(&Value::Object(function));
-    oxide_core::vm::module::ModuleSource::Compiled {
+    tachyon_core::vm::module::ModuleSource::Compiled {
         function: id,
         tables,
         import_meta,

@@ -8,7 +8,7 @@
 
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
-use oxide_regexp::CompiledRegExp;
+use tachyon_regexp::CompiledRegExp;
 
 use super::error::{self, ErrorKind};
 use super::{Cx, Throw};
@@ -69,8 +69,8 @@ impl RegExpStore {
                 .units()
                 .collect()
         };
-        let program = oxide_regexp::compile(&units(source), &units(flags))
-            .map_err(|error| oxide_regexp::javascript_compile_error_message(&error).to_owned())?;
+        let program = tachyon_regexp::compile(&units(source), &units(flags))
+            .map_err(|error| tachyon_regexp::javascript_compile_error_message(&error).to_owned())?;
         self.bytes += program_bytes(&program);
         self.live += 1;
         let entry = Some((RegExpRecord { source, flags }, program));
@@ -293,9 +293,9 @@ mod tests {
 
     fn assert_owned_payload_bytes(pattern: &str, payload_bytes: usize) {
         let program =
-            oxide_regexp::compile(&pattern.encode_utf16().collect::<Vec<_>>(), &[]).unwrap();
+            tachyon_regexp::compile(&pattern.encode_utf16().collect::<Vec<_>>(), &[]).unwrap();
         assert!(program.group_names().is_none());
-        let inline_bytes = size_of::<Option<(super::RegExpRecord, oxide_regexp::CompiledRegExp)>>()
+        let inline_bytes = size_of::<Option<(super::RegExpRecord, tachyon_regexp::CompiledRegExp)>>()
             + core::mem::size_of_val(program.instructions());
         assert_eq!(
             super::program_bytes(&program),
@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn program_bytes_includes_character_ranges() {
-        assert_owned_payload_bytes("[aceg]", 4 * size_of::<oxide_regexp::CharacterRange>());
+        assert_owned_payload_bytes("[aceg]", 4 * size_of::<tachyon_regexp::CharacterRange>());
     }
 
     #[test]
@@ -323,13 +323,13 @@ mod tests {
     fn program_bytes_includes_repeat_descriptors_and_search_literals() {
         assert_owned_payload_bytes(
             "[aceg]+",
-            size_of::<oxide_regexp::ClassRepeat>() + 4 * size_of::<oxide_regexp::CharacterRange>(),
+            size_of::<tachyon_regexp::ClassRepeat>() + 4 * size_of::<tachyon_regexp::CharacterRange>(),
         );
         let pattern: Vec<u16> = "abcdef".encode_utf16().collect();
-        let program = oxide_regexp::compile(&pattern, &[]).unwrap();
+        let program = tachyon_regexp::compile(&pattern, &[]).unwrap();
         assert!(
             super::program_bytes(&program)
-                >= size_of::<Option<(super::RegExpRecord, oxide_regexp::CompiledRegExp)>>()
+                >= size_of::<Option<(super::RegExpRecord, tachyon_regexp::CompiledRegExp)>>()
                     + core::mem::size_of_val(program.instructions())
                     + pattern.len() * size_of::<u16>()
         );

@@ -8,8 +8,8 @@ use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::{Intrinsic, NativeCx, ObjectId, Runtime, Value};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::{Intrinsic, NativeCx, ObjectId, Runtime, Value};
 
 /// What keeps a caller's bytes alive: a reference the test can drop, and the
 /// flag it sets when it does.
@@ -57,7 +57,7 @@ fn uint8(cx: &mut NativeCx<'_>, buffer: ObjectId) -> ObjectId {
 }
 
 /// The property key of a decimal index below ten.
-fn index(cx: &mut NativeCx<'_>, digit: u16) -> oxide_core::PropertyKey {
+fn index(cx: &mut NativeCx<'_>, digit: u16) -> tachyon_core::PropertyKey {
     cx.key_from_units(&[b'0' as u16 + digit]).unwrap()
 }
 

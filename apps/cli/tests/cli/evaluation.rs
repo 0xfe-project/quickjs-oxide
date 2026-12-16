@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn eval_executes_the_rust_compiler_and_vm() {
-    let output = qjs().args(["-e", "(6 + 1) * 6"]).output().unwrap();
+    let output = tachyon().args(["-e", "(6 + 1) * 6"]).output().unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -13,7 +13,7 @@ fn eval_executes_the_rust_compiler_and_vm() {
 
 #[test]
 fn print_result_exposes_the_completion_value_without_changing_eval_default() {
-    let output = qjs()
+    let output = tachyon()
         .args([
             "--print-result",
             "-e",
@@ -27,8 +27,8 @@ fn print_result_exposes_the_completion_value_without_changing_eval_default() {
 }
 
 #[test]
-fn qjs_keeps_quickjs_default_non_blocking_host_policy() {
-    let output = qjs()
+fn tachyon_keeps_reference_default_non_blocking_host_policy() {
+    let output = tachyon()
         .args([
             "-e",
             "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 1, 0)",
@@ -45,13 +45,13 @@ fn qjs_keeps_quickjs_default_non_blocking_host_policy() {
 
 #[test]
 fn eval_executes_source_level_functions_and_formats_native_errors() {
-    let function = qjs()
+    let function = tachyon()
         .args(["-e", "(function(a, b) { return a + b; })(20, 22)"])
         .output()
         .unwrap();
     assert!(function.status.success());
 
-    let error = qjs().args(["-e", "1n + 1"]).output().unwrap();
+    let error = tachyon().args(["-e", "1n + 1"]).output().unwrap();
     assert_eq!(error.status.code(), Some(1));
     assert_eq!(
         String::from_utf8(error.stderr).unwrap(),
@@ -60,9 +60,9 @@ fn eval_executes_source_level_functions_and_formats_native_errors() {
 }
 
 #[test]
-fn unparenthesized_power_unary_error_omits_a_source_frame_like_quickjs() {
+fn unparenthesized_power_unary_error_omits_a_source_frame_like_reference() {
     for source in ["-2 ** 2", "-value++ ** 2"] {
-        let output = qjs().args(["-e", source]).output().unwrap();
+        let output = tachyon().args(["-e", source]).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{source}");
         assert!(output.stdout.is_empty(), "{source}");
         assert_eq!(
@@ -72,7 +72,7 @@ fn unparenthesized_power_unary_error_omits_a_source_frame_like_quickjs() {
         );
     }
 
-    let dynamic = qjs()
+    let dynamic = tachyon()
         .args(["-e", "Function(\"return -2 ** 2\")"])
         .output()
         .unwrap();
@@ -90,7 +90,7 @@ fn eval_executes_the_dynamic_function_constructor_path() {
         "throw Function(\"a\", \"return a + 1\")(41)",
         "throw new Function(\"return 42\")()",
     ] {
-        let output = qjs().args(["-e", source]).output().unwrap();
+        let output = tachyon().args(["-e", source]).output().unwrap();
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
         assert_eq!(String::from_utf8(output.stderr).unwrap(), "42\n");
@@ -107,7 +107,7 @@ fn exception_output_quotes_strings_and_marks_bigints() {
         ),
         ("throw -0", "-0\n"),
     ] {
-        let output = qjs().args(["-e", source]).output().unwrap();
+        let output = tachyon().args(["-e", source]).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{source}");
         assert!(output.stdout.is_empty(), "{source}");
         assert_eq!(
@@ -120,13 +120,13 @@ fn exception_output_quotes_strings_and_marks_bigints() {
 
 #[test]
 fn unsupported_source_fails_instead_of_falling_back_to_an_external_engine() {
-    let output = qjs().args(["-e", "answer"]).output().unwrap();
+    let output = tachyon().args(["-e", "answer"]).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("'answer' is not defined"));
 }
 
 #[test]
-fn expression_position_statement_keywords_expose_quickjs_syntax_errors() {
+fn expression_position_statement_keywords_expose_reference_syntax_errors() {
     for keyword in [
         "return",
         "instanceof",
@@ -140,7 +140,7 @@ fn expression_position_statement_keywords_expose_quickjs_syntax_errors() {
         "with",
     ] {
         let source = format!("var x = {keyword};");
-        let output = qjs().args(["-e", &source]).output().unwrap();
+        let output = tachyon().args(["-e", &source]).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{source:?}");
         assert!(output.stdout.is_empty(), "{source:?}");
         assert_eq!(

@@ -21,7 +21,7 @@
 //! private-name failure and a genuinely invalid non-ASCII character remain
 //! lexical errors for the parser's fallible token advance.
 
-use crate::engine::value::{JsString as RuntimeJsString, JsStringError, decode_quickjs_utf8};
+use crate::engine::value::{JsString as RuntimeJsString, JsStringError, decode_reference_utf8};
 use crate::source::text::{INVALID_BYTE_CARRIER, SourceText};
 use std::fmt;
 use std::iter::FusedIterator;
@@ -839,7 +839,7 @@ impl<'a> Lexer<'a> {
 
         let ch = self.source.get(self.offset..)?.chars().next()?;
         let byte_len = ch.len_utf8();
-        let column_delta = self.quickjs_column_delta(self.offset, byte_len);
+        let column_delta = self.reference_column_delta(self.offset, byte_len);
         self.offset += byte_len;
         if is_line_terminator(ch) {
             self.line = self.line.saturating_add(1);
@@ -850,7 +850,7 @@ impl<'a> Lexer<'a> {
         Some(ch)
     }
 
-    fn quickjs_column_delta(&self, byte_offset: usize, byte_len: usize) -> u32 {
+    fn reference_column_delta(&self, byte_offset: usize, byte_len: usize) -> u32 {
         let Some(raw) = self.source_text.and_then(|source| {
             source
                 .raw_bytes()
@@ -888,7 +888,7 @@ impl<'a> Lexer<'a> {
             } else {
                 end.column = end
                     .column
-                    .saturating_add(self.quickjs_column_delta(self.offset, byte_len));
+                    .saturating_add(self.reference_column_delta(self.offset, byte_len));
             }
         }
         LexError {
@@ -2470,7 +2470,7 @@ fn is_line_terminator(ch: char) -> bool {
 /// CR/LF, even though direct U+2028/U+2029 trivia is a LineTerminator. Keep
 /// this quirk separate from normal token metadata, which remains
 /// ECMAScript-correct for ASI and restricted productions.
-pub fn quickjs_simple_lookahead_has_line_terminator(mut source: &str) -> bool {
+pub fn reference_simple_lookahead_has_line_terminator(mut source: &str) -> bool {
     loop {
         let Some(ch) = source.chars().next() else {
             return false;
@@ -2504,7 +2504,7 @@ pub fn quickjs_simple_lookahead_has_line_terminator(mut source: &str) -> bool {
 /// This is intentionally a raw scanner rather than a normal Lexer pass:
 /// Annex B HTML comments are not trivia here, and a backslash immediately
 /// after raw `of` is not decoded as an IdentifierPart by `match_identifier`.
-pub fn quickjs_simple_lookahead_is_of(mut source: &str) -> bool {
+pub fn reference_simple_lookahead_is_of(mut source: &str) -> bool {
     loop {
         let Some(ch) = source.chars().next() else {
             return false;
@@ -2546,8 +2546,8 @@ pub fn quickjs_simple_lookahead_is_of(mut source: &str) -> bool {
 /// matches, and only distinguishes the first token after raw `import`.
 #[must_use]
 #[cfg(test)]
-pub fn quickjs_detect_module(source: &str) -> bool {
-    quickjs_detect_module_bytes(source.as_bytes())
+pub fn reference_detect_module(source: &str) -> bool {
+    reference_detect_module_bytes(source.as_bytes())
 }
 
 /// Apply QuickJS's module-detection heuristic to an explicitly sized source
@@ -2558,25 +2558,25 @@ pub fn quickjs_detect_module(source: &str) -> bool {
 /// NUL as end of input. Malformed UTF-8 is skipped inside comments and a
 /// shebang but remains a non-identifier token everywhere else.
 #[must_use]
-pub fn quickjs_detect_module_bytes(mut source: &[u8]) -> bool {
-    source = quickjs_detect_module_skip_shebang(source);
-    let Some((token, rest)) = quickjs_detect_module_token(source) else {
+pub fn reference_detect_module_bytes(mut source: &[u8]) -> bool {
+    source = reference_detect_module_skip_shebang(source);
+    let Some((token, rest)) = reference_detect_module_token(source) else {
         return false;
     };
     match token {
-        QuickJsDetectModuleToken::Export => true,
-        QuickJsDetectModuleToken::Import => !matches!(
-            quickjs_detect_module_token(rest).map(|(token, _)| token),
-            Some(QuickJsDetectModuleToken::Dot | QuickJsDetectModuleToken::LeftParen)
+        ReferenceDetectModuleToken::Export => true,
+        ReferenceDetectModuleToken::Import => !matches!(
+            reference_detect_module_token(rest).map(|(token, _)| token),
+            Some(ReferenceDetectModuleToken::Dot | ReferenceDetectModuleToken::LeftParen)
         ),
-        QuickJsDetectModuleToken::Dot
-        | QuickJsDetectModuleToken::LeftParen
-        | QuickJsDetectModuleToken::Other => false,
+        ReferenceDetectModuleToken::Dot
+        | ReferenceDetectModuleToken::LeftParen
+        | ReferenceDetectModuleToken::Other => false,
     }
 }
 
 #[derive(Clone, Copy)]
-enum QuickJsDetectModuleToken {
+enum ReferenceDetectModuleToken {
     Import,
     Export,
     Dot,
@@ -2584,7 +2584,7 @@ enum QuickJsDetectModuleToken {
     Other,
 }
 
-fn quickjs_detect_module_skip_shebang(source: &[u8]) -> &[u8] {
+fn reference_detect_module_skip_shebang(source: &[u8]) -> &[u8] {
     if !source.starts_with(b"#!") {
         return source;
     }
@@ -2593,7 +2593,7 @@ fn quickjs_detect_module_skip_shebang(source: &[u8]) -> &[u8] {
     while offset < source.len() {
         match source[offset] {
             b'\r' | b'\n' => break,
-            byte if byte >= 0x80 => match decode_quickjs_utf8(&source[offset..]) {
+            byte if byte >= 0x80 => match decode_reference_utf8(&source[offset..]) {
                 Some((0x2028 | 0x2029, consumed)) => {
                     offset += consumed;
                     break;
@@ -2607,7 +2607,7 @@ fn quickjs_detect_module_skip_shebang(source: &[u8]) -> &[u8] {
     &source[offset..]
 }
 
-fn quickjs_detect_module_token(mut source: &[u8]) -> Option<(QuickJsDetectModuleToken, &[u8])> {
+fn reference_detect_module_token(mut source: &[u8]) -> Option<(ReferenceDetectModuleToken, &[u8])> {
     loop {
         let &byte = source.first()?;
         if source.starts_with(b"//") {
@@ -2637,7 +2637,7 @@ fn quickjs_detect_module_token(mut source: &[u8]) -> Option<(QuickJsDetectModule
             let (code_point, consumed) = if byte < 0x80 {
                 (u32::from(byte), 1)
             } else {
-                let Some(decoded) = decode_quickjs_utf8(source) else {
+                let Some(decoded) = decode_reference_utf8(source) else {
                     break;
                 };
                 decoded
@@ -2652,23 +2652,23 @@ fn quickjs_detect_module_token(mut source: &[u8]) -> Option<(QuickJsDetectModule
     }
 
     if let Some(rest) = source.strip_prefix(b"import")
-        && !quickjs_detect_module_starts_identifier_continue(rest)
+        && !reference_detect_module_starts_identifier_continue(rest)
     {
-        return Some((QuickJsDetectModuleToken::Import, rest));
+        return Some((ReferenceDetectModuleToken::Import, rest));
     } else if let Some(rest) = source.strip_prefix(b"export")
-        && !quickjs_detect_module_starts_identifier_continue(rest)
+        && !reference_detect_module_starts_identifier_continue(rest)
     {
-        return Some((QuickJsDetectModuleToken::Export, rest));
+        return Some((ReferenceDetectModuleToken::Export, rest));
     } else if let Some(rest) = source.strip_prefix(b".") {
-        return Some((QuickJsDetectModuleToken::Dot, rest));
+        return Some((ReferenceDetectModuleToken::Dot, rest));
     } else if let Some(rest) = source.strip_prefix(b"(") {
-        return Some((QuickJsDetectModuleToken::LeftParen, rest));
+        return Some((ReferenceDetectModuleToken::LeftParen, rest));
     }
-    Some((QuickJsDetectModuleToken::Other, source))
+    Some((ReferenceDetectModuleToken::Other, source))
 }
 
-fn quickjs_detect_module_starts_identifier_continue(source: &[u8]) -> bool {
-    decode_quickjs_utf8(source)
+fn reference_detect_module_starts_identifier_continue(source: &[u8]) -> bool {
+    decode_reference_utf8(source)
         .is_some_and(|(code_point, _)| is_identifier_continue_code_point(code_point))
 }
 
@@ -2916,7 +2916,7 @@ mod tests {
     }
 
     #[test]
-    fn classifies_keywords_with_quickjs_context_rules() {
+    fn classifies_keywords_with_reference_context_rules() {
         let tokens = Lexer::new("const let yield await").tokenize().unwrap();
         assert!(matches!(tokens[0].kind, TokenKind::Keyword(Keyword::Const)));
         for token in &tokens[1..4] {
@@ -3224,7 +3224,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_number_diagnostic_matches_quickjs_wording() {
+    fn malformed_number_diagnostic_matches_reference_wording() {
         // Pinned QuickJS 2026-06-04 reports a single `invalid number literal`
         // message for every malformed numeric literal (quickjs.c:22928,
         // js_parse_get_number), regardless of the specific grammar failure.
@@ -3540,7 +3540,7 @@ mod tests {
     }
 
     #[test]
-    fn raw_source_string_diagnostics_keep_quickjs_token_context() {
+    fn raw_source_string_diagnostics_keep_reference_token_context() {
         for (raw, kind, message, expected_offset) in [
             (
                 b"'\x80'".as_slice(),
@@ -3607,7 +3607,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_string_escapes_share_pinned_quickjs_wording_and_span() {
+    fn malformed_string_escapes_share_pinned_reference_wording_and_span() {
         for source in [
             r"'\u00'",
             r"'\uz'",
@@ -4122,7 +4122,7 @@ mod tests {
 
     #[test]
     fn hashbang_and_comments_feed_line_terminator_metadata() {
-        let source = "#!/usr/bin/env qjs\nconst a = 1 // comment\n++a";
+        let source = "#!/usr/bin/env tachyon\nconst a = 1 // comment\n++a";
         let tokens = Lexer::new(source).tokenize().unwrap();
         assert!(tokens[0].line_terminator_before);
         let increment = tokens
@@ -4133,15 +4133,15 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_module_detection_keeps_the_raw_upstream_heuristic() {
+    fn reference_module_detection_keeps_the_raw_upstream_heuristic() {
         for source in [
             "export const answer = 42",
-            "#!/usr/bin/env qjs\nexport const answer = 42",
+            "#!/usr/bin/env tachyon\nexport const answer = 42",
             "/* leading */ import answer from './answer.js'",
             r"export\u0061 = 1",
             r"import\u0061 = 1",
         ] {
-            assert!(quickjs_detect_module(source), "{source:?}");
+            assert!(reference_detect_module(source), "{source:?}");
         }
         for source in [
             "import('./answer.js')",
@@ -4155,14 +4155,14 @@ mod tests {
             "const importValue = 42",
             "/* unterminated import",
         ] {
-            assert!(!quickjs_detect_module(source), "{source:?}");
+            assert!(!reference_detect_module(source), "{source:?}");
         }
-        assert!(quickjs_detect_module("import /* unterminated"));
-        assert!(quickjs_detect_module("import /*\0*/ ("));
+        assert!(reference_detect_module("import /* unterminated"));
+        assert!(reference_detect_module("import /*\0*/ ("));
     }
 
     #[test]
-    fn quickjs_module_detection_preserves_raw_bytes() {
+    fn reference_module_detection_preserves_raw_bytes() {
         for source in [
             b"/*\x80*/export const answer = 42".as_slice(),
             b"//\xff\nimport answer from './answer.js'",
@@ -4171,7 +4171,7 @@ mod tests {
             b"import\x80",
             b"/*\xed\xa0\x80*/export const answer = 42",
         ] {
-            assert!(quickjs_detect_module_bytes(source), "{source:?}");
+            assert!(reference_detect_module_bytes(source), "{source:?}");
         }
         for source in [
             b"/*\x80\0*/export const answer = 42".as_slice(),
@@ -4181,7 +4181,7 @@ mod tests {
             b"import/*\x80*/('./answer.js')",
             b"import/*\xff*/.meta",
         ] {
-            assert!(!quickjs_detect_module_bytes(source), "{source:?}");
+            assert!(!reference_detect_module_bytes(source), "{source:?}");
         }
     }
 
@@ -4339,7 +4339,7 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_simple_lookahead_preserves_its_block_comment_unicode_quirk() {
+    fn reference_simple_lookahead_preserves_its_block_comment_unicode_quirk() {
         for source in [
             "\nmethod",
             "\rmethod",
@@ -4350,7 +4350,7 @@ mod tests {
             "// comment at eof",
         ] {
             assert!(
-                quickjs_simple_lookahead_has_line_terminator(source),
+                reference_simple_lookahead_has_line_terminator(source),
                 "{source:?}"
             );
         }
@@ -4363,14 +4363,14 @@ mod tests {
             "<!-- comment\nmethod",
         ] {
             assert!(
-                !quickjs_simple_lookahead_has_line_terminator(source),
+                !reference_simple_lookahead_has_line_terminator(source),
                 "{source:?}"
             );
         }
     }
 
     #[test]
-    fn quickjs_simple_of_lookahead_keeps_raw_scanner_boundaries() {
+    fn reference_simple_of_lookahead_keeps_raw_scanner_boundaries() {
         for source in [
             "of",
             " of",
@@ -4380,7 +4380,7 @@ mod tests {
             r"of\u0061",
             "of<",
         ] {
-            assert!(quickjs_simple_lookahead_is_of(source), "{source:?}");
+            assert!(reference_simple_lookahead_is_of(source), "{source:?}");
         }
         for source in [
             "other",
@@ -4391,7 +4391,7 @@ mod tests {
             "--> comment\nof",
             "// comment\u{2028}of",
         ] {
-            assert!(!quickjs_simple_lookahead_is_of(source), "{source:?}");
+            assert!(!reference_simple_lookahead_is_of(source), "{source:?}");
         }
     }
 

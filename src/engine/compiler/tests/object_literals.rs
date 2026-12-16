@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn object_literals_lower_quickjs_data_proto_computed_and_spread_paths() {
+fn object_literals_lower_reference_data_proto_computed_and_spread_paths() {
     let fixed = compile_unlinked_script("({a:1,if:2,'x':3,0x10:4,a:5})").unwrap();
     assert!(
         fixed
@@ -160,7 +160,7 @@ fn object_literal_accessors_lower_fixed_and_computed_zero_one_arity_functions() 
 }
 
 #[test]
-fn object_literal_super_references_authenticate_home_object_and_quickjs_stack_forms() {
+fn object_literal_super_references_authenticate_home_object_and_reference_stack_forms() {
     let script = compile_unlinked_script(
         "({get read(){return super.value},set write(value){super.value=value},call(key){return super[key]()},update(){return super.value++},remove(){return delete super.value},iterate(values){for(super.value of values){}}})",
     )

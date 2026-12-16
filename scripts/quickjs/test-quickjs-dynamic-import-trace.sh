@@ -65,7 +65,7 @@ if [[ "$mode" == --validate ]]; then
     exit 0
 fi
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-dynamic-import-trace-test.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-dynamic-import-trace-test.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
 build_root=$tmp/build
 oracle_archive=${QJS_ORACLE_ARCHIVE:-"${QJS_ORACLE_CACHE:-$root/target/oracle}/quickjs-2026-06-04.tar.xz"}

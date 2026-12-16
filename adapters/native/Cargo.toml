@@ -1,12 +1,12 @@
 [package]
-name = "quickjs-oxide-host"
+name = "tachyon-host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Native host services (time, timezone, randomness, output) for quickjs-oxide"
+description = "Native host services (time, timezone, randomness, output) for tachyon"
 
 include = ["/src", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES"]
 
@@ -14,7 +14,7 @@ include = ["/src", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES"]
 workspace = true
 
 [dependencies]
-quickjs-oxide = { workspace = true }
+tachyon = { workspace = true }
 tz-rs = { workspace = true }
 
 [features]

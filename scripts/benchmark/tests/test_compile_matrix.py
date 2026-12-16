@@ -22,12 +22,12 @@ class CompileMatrixTests(unittest.TestCase):
         return dict(timed_out=timed_out, exit_code=exit_code, stdout=str(stdout_path), stderr=str(stderr_path))
 
     def test_probe_versions_classify_or_fail(self):
-        self.assertEqual(classify("oxide-compile-probe 1\n"), "oxide")
+        self.assertEqual(classify("tachyon-compile-probe 1\n"), "tachyon")
         self.assertEqual(classify("quickjs-compile-probe 1\n"), "quickjs")
         with self.assertRaises(ValueError):
-            classify("qjs 2026-06-04\n")
+            classify("tachyon 2026-06-04\n")
         with self.assertRaises(ValueError):
-            classify("oxide-compile-alloc-probe 1\n")
+            classify("tachyon-compile-alloc-probe 1\n")
 
     def test_output_requires_exact_framing_and_empty_stderr(self):
         self.assertEqual(admit(self.sample("compile_ns:42\n")), ("ok", {"compile_ns": 42}))
@@ -43,7 +43,7 @@ class CompileMatrixTests(unittest.TestCase):
         directory.mkdir()
         path = directory / "functions-64.js"
         path.write_text(generate("functions", 64))
-        manifest = {"schema": "oxide-compile-corpus-v1",
+        manifest = {"schema": "tachyon-compile-corpus-v1",
                     "workloads": [{"case": "functions-64", "path": str(path), "bytes": path.stat().st_size,
                                    "sha256": digest(path)}]}
         (directory / "manifest.json").write_text(json.dumps(manifest))

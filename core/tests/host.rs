@@ -6,9 +6,9 @@ use std::any::Any;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::vm::native::{HostFn, NativeCall};
-use oxide_core::{ErrorKind, NativeCx, Runtime, Throw, Value};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::vm::native::{HostFn, NativeCall};
+use tachyon_core::{ErrorKind, NativeCx, Runtime, Throw, Value};
 
 fn runtime() -> Runtime {
     Runtime::new(HeapLimits::default()).unwrap()

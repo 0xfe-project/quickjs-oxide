@@ -470,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn verifier_models_eval_with_the_quickjs_call_stack_shape() {
+    fn verifier_models_eval_with_the_reference_call_stack_shape() {
         for (argument_count, code, maximum) in [
             (
                 0,
@@ -1090,7 +1090,7 @@ mod tests {
     }
 
     #[test]
-    fn verifier_models_quickjs_lexical_frame_operations() {
+    fn verifier_models_reference_lexical_frame_operations() {
         let initialized_then_updated = DetachedBytecode::<Value> {
             code: vec![
                 Instruction::SetLocalUninitialized(0),

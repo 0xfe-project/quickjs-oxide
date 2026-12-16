@@ -4,7 +4,7 @@
 use std::fmt;
 use std::rc::{Rc, Weak};
 
-use oxide_core::Handle;
+use tachyon_core::Handle;
 
 use super::RuntimeError;
 use super::runtime::Shared;
@@ -204,7 +204,7 @@ pub(crate) struct Slot {
     pub(crate) shared: Weak<Shared>,
     pub(crate) handle: Handle,
     /// The held value; it never changes, and objects do not move.
-    pub(crate) value: oxide_core::Value,
+    pub(crate) value: tachyon_core::Value,
 }
 
 impl Drop for Slot {
@@ -250,7 +250,7 @@ macro_rules! reference {
                 self.slot.of(&runtime.shared)
             }
 
-            pub(crate) fn core_value(&self) -> oxide_core::Value {
+            pub(crate) fn core_value(&self) -> tachyon_core::Value {
                 self.slot.value
             }
         }

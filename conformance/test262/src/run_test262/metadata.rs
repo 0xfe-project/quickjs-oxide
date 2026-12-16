@@ -228,7 +228,7 @@ $DONOTEVALUATE();"#,
     }
 
     #[test]
-    fn variant_matrix_matches_quickjs_all_mode() {
+    fn variant_matrix_matches_reference_all_mode() {
         let plain = Metadata::default();
         assert_eq!(
             plain.variants(TestMode::Both),

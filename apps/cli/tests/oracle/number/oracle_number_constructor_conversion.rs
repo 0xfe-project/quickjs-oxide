@@ -4,7 +4,7 @@ use crate::object_graph_observation::{
 };
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::property_callable;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     AccessorValue, CallableRef, Context, DescriptorField, JsString, ObjectRef,
     OrdinaryPropertyDescriptor, PropertyKey, Runtime, RuntimeError, Value, WellKnownSymbol,
 };

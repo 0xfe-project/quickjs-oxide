@@ -103,8 +103,8 @@ const tombstoneSources = [
     replacement:
       "runtime_completion_oracle::compare_eval_completion_cases_with_prelude",
     source: String.raw`fn compare_cases(group: &str, cases: &[(&str, &str)]) {
-    let Some(oracle) = std::env::var_os("QJS_ORACLE") else {
-        eprintln!("SKIP {group}: set QJS_ORACLE to upstream qjs");
+    let Some(oracle) = std::env::var_os("REFERENCE_ORACLE") else {
+        eprintln!("SKIP {group}: set REFERENCE_ORACLE to upstream qjs");
         return;
     };
     for &(description, source) in cases {

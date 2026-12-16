@@ -16,7 +16,7 @@ die() {
 
 command -v rg >/dev/null 2>&1 || die "ripgrep is required"
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-anticheat.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-anticheat.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
 # Production modules must remain under the scanned source tree. Internal
@@ -70,12 +70,17 @@ printf '%s\n' \
     "src/engine/compiler/lexer.rs:    } else if let Some(rest) = source.strip_prefix(b\"export\")" \
     "src/engine/compiler/lexer.rs:    } else if let Some(rest) = source.strip_prefix(b\".\") {" \
     "src/engine/compiler/lexer.rs:    } else if let Some(rest) = source.strip_prefix(b\"(\") {" \
+    'src/engine/compiler/parser/oxc.rs:            if source[offset..].starts_with("/*") {' \
+    'src/engine/compiler/parser/oxc.rs:                let Some(end) = source[offset + 2..].find("*/") else {' \
+    'src/engine/compiler/parser/oxc.rs:            if source[offset..].starts_with("//") {' \
+    'src/engine/compiler/parser/oxc.rs:            if source[offset..].starts_with("static")' \
+    'src/engine/compiler/parser/oxc.rs:        if source[offset..].starts_with("async")' \
     > "$source_probe_allowlist"
 
 filename_probe_allowlist=$tmp/filename-probe-allowlist.txt
 printf '%s\n' \
     "apps/cli/src/main.rs:        if filename.ends_with(\".json\") || import_type_is(attributes, \"json\") {" \
-    "apps/cli/src/main.rs:    filename.ends_with(\".mjs\") || quickjs_detect_module_bytes(source)" \
+    "apps/cli/src/main.rs:    filename.ends_with(\".mjs\") || reference_detect_module_bytes(source)" \
     "apps/cli/examples/compile_probe.rs:    if path == \"--version\" {" \
     "apps/cli/examples/compile_probe_thread.rs:    if path == \"--version\" {" \
     > "$filename_probe_allowlist"

@@ -63,7 +63,7 @@ if [[ -n ${QJS_DYNAMIC_IMPORT_TRACE_BUILD_DIR:-} ]]; then
         || die "trace build directory already exists: $work_dir"
     mkdir -p -- "$work_dir"
 else
-    work_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-dynamic-import-trace.XXXXXX")
+    work_dir=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-dynamic-import-trace.XXXXXX")
 fi
 
 complete=0

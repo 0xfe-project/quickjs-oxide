@@ -1,10 +1,10 @@
-use quickjs_oxide::engine::api::core::{JsBigInt, number_to_string};
+use tachyon::engine::api::core::{JsBigInt, number_to_string};
 use std::ffi::OsStr;
 use std::process::Command;
 
 #[test]
-fn bigint_to_number_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("BigInt-to-Number differential");
+fn bigint_to_number_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("BigInt-to-Number differential");
 
     let mut inputs = [
         "0",

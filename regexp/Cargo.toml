@@ -1,5 +1,5 @@
 [package]
-name = "quickjs-oxide-regexp"
+name = "tachyon-regexp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,13 +7,13 @@ rust-version.workspace = true
 license = "MIT AND Unicode-3.0"
 repository.workspace = true
 publish.workspace = true
-description = "The quickjs-oxide regular-expression engine and Unicode tables, over UTF-16 code units"
+description = "The tachyon regular-expression engine and Unicode tables, over UTF-16 code units"
 homepage.workspace = true
 
 include = ["/src", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES"]
 
 [lib]
-name = "oxide_regexp"
+name = "tachyon_regexp"
 
 [lints]
 workspace = true

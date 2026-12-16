@@ -1,12 +1,12 @@
 //! Compile once, then time fixed guest work without CLI startup or compilation.
-use quickjs_oxide::engine::api::core::{Runtime, Value};
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::{Runtime, Value};
+use tachyon_host::SystemHost;
 use std::{env, hint::black_box, time::Instant};
 
 fn main() {
     let case = env::args().nth(1).expect("case name");
     if case == "--version" {
-        println!("oxide-c2-execute-probe 1");
+        println!("tachyon-c2-execute-probe 1");
         return;
     }
     let (source, expected) = match case.as_str() {

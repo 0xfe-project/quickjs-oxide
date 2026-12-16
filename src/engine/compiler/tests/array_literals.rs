@@ -80,7 +80,7 @@ fn array_literals_lower_dense_fixed_hole_and_spread_phases() {
 }
 
 #[test]
-fn array_literal_grammar_keeps_quickjs_boundaries_and_reference_state() {
+fn array_literal_grammar_keeps_reference_boundaries_and_reference_state() {
     for source in [
         "[]",
         "[,]",

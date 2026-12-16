@@ -1,4 +1,4 @@
-"""Front-end compile matrix for Oxide and the pinned QuickJS over an external corpus.
+"""Front-end compile matrix for Tachyon and the pinned QuickJS over an external corpus.
 
 Every probe compiles the same Script-goal files in a fresh process and prints
 one exact line (compile_ns:N). Runtime/Context construction, source I/O and
@@ -17,7 +17,7 @@ from pathlib import Path
 from .common import binary_metadata, command_output, digest, machine_metadata, run_sample
 
 METRIC = "compile"
-VERSION_MAGIC = {"oxide-compile-probe": "oxide", "quickjs-compile-probe": "quickjs"}
+VERSION_MAGIC = {"tachyon-compile-probe": "tachyon", "quickjs-compile-probe": "quickjs"}
 OUTPUT_LINE = re.compile(r"compile_ns:(\d+)\n")
 
 
@@ -49,7 +49,7 @@ def load_corpus(directory, cases):
     workloads = []
     if manifest_path.is_file():
         manifest = json.loads(manifest_path.read_text())
-        if manifest.get("schema") != "oxide-compile-corpus-v1":
+        if manifest.get("schema") != "tachyon-compile-corpus-v1":
             raise ValueError(f"unrecognized corpus manifest: {manifest_path}")
         for entry in manifest["workloads"]:
             path = Path(entry["path"])
@@ -165,7 +165,7 @@ def main(argv=None):
         parser.error(f"output directory already exists: {output}")
     output.mkdir(parents=True)
     (output / "raw").mkdir()
-    metadata = {"schema": "oxide-compile-matrix-v1",
+    metadata = {"schema": "tachyon-compile-matrix-v1",
                 "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "metric": METRIC, "goal": "script", "repeat": args.repeat, "timeout_seconds": args.timeout,
                 "order": "serial, alternating per repetition", "instrumentation": "off (no profiling flags)",

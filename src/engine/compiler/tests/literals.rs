@@ -59,7 +59,7 @@ fn unlinked_script_converts_every_compiled_constant_to_a_primitive() {
 }
 
 #[test]
-fn detached_string_literals_follow_quickjs_atom_identity_boundaries() {
+fn detached_string_literals_follow_reference_atom_identity_boundaries() {
     let atomized = compile_script("['same','same']").unwrap();
     let crate::engine::value::PrimitiveValue::String(first) = &atomized.constants[0] else {
         panic!("first atomized literal was not a String");

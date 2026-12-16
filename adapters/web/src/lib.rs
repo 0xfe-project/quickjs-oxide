@@ -20,8 +20,8 @@ fn monotonic_ns() -> u64 {
 #[derive(Debug, Default)]
 pub struct WebHost;
 
-impl quickjs_oxide::engine::api::core::Host for WebHost {
-    fn write(&mut self, _: quickjs_oxide::engine::api::core::Stream, _: &[u8]) {}
+impl tachyon::engine::api::core::Host for WebHost {
+    fn write(&mut self, _: tachyon::engine::api::core::Stream, _: &[u8]) {}
 
     fn now_ms(&mut self) -> f64 {
         Date::now()
@@ -43,8 +43,8 @@ impl quickjs_oxide::engine::api::core::Host for WebHost {
         None
     }
 
-    fn monotonic(&mut self) -> quickjs_oxide::engine::api::core::Monotonic {
-        quickjs_oxide::engine::api::core::Monotonic::new(monotonic_ns)
+    fn monotonic(&mut self) -> tachyon::engine::api::core::Monotonic {
+        tachyon::engine::api::core::Monotonic::new(monotonic_ns)
     }
 
     fn performance_now_ms(&mut self) -> f64 {

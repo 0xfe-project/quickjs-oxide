@@ -31,7 +31,7 @@ use std::ffi::OsString;
 use std::{env, fs};
 
 use admissions::AdmissionCatalog;
-use capabilities::OxideProfile;
+use capabilities::TachyonProfile;
 
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
@@ -60,9 +60,9 @@ const TEST262_METADATA_SHA256: &str =
     "a37219960819e56a5c5c1723d31d6a33095c778bf5347385187fde96f927a06a";
 const QUICKJS_VERSION: &str = "2026-06-04";
 const DEFAULT_TIMEOUT_MS: u64 = 5_000;
-const ENGINE_SEMANTICS_ENV: &str = "QUICKJS_OXIDE_TEST262_ENGINE_SEMANTICS_SHA256";
+const ENGINE_SEMANTICS_ENV: &str = "TACHYON_TEST262_ENGINE_SEMANTICS_SHA256";
 const COMPILED_ENGINE_SEMANTICS_SHA256: Option<&str> =
-    option_env!("QUICKJS_OXIDE_TEST262_ENGINE_SEMANTICS_SHA256");
+    option_env!("TACHYON_TEST262_ENGINE_SEMANTICS_SHA256");
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Variant {
@@ -125,7 +125,7 @@ struct CoordinatorOptions {
     config: PathBuf,
     admissions: PathBuf,
     admissions_sha256: String,
-    oxide_profile: PathBuf,
+    tachyon_profile: PathBuf,
     negative_diagnostics: PathBuf,
     negative_diagnostics_sha256: String,
     negative_diagnostic_exemptions: PathBuf,
@@ -302,7 +302,7 @@ fn parse_args(arguments: impl Iterator<Item = OsString>) -> Result<Invocation, S
     let mut config = None;
     let mut admissions = None;
     let mut admissions_sha256 = None;
-    let mut oxide_profile = None;
+    let mut tachyon_profile = None;
     let mut negative_diagnostics = None;
     let mut negative_diagnostics_sha256 = None;
     let mut negative_diagnostic_exemptions = None;
@@ -354,8 +354,8 @@ fn parse_args(arguments: impl Iterator<Item = OsString>) -> Result<Invocation, S
                 }
                 admissions_sha256 = Some(value);
             }
-            "--oxide-profile" => {
-                oxide_profile = Some(PathBuf::from(take_value("--oxide-profile")?));
+            "--tachyon-profile" => {
+                tachyon_profile = Some(PathBuf::from(take_value("--tachyon-profile")?));
             }
             "--negative-diagnostics" => {
                 negative_diagnostics = Some(PathBuf::from(take_value("--negative-diagnostics")?));
@@ -448,7 +448,7 @@ fn parse_args(arguments: impl Iterator<Item = OsString>) -> Result<Invocation, S
             || config.is_some()
             || admissions.is_some()
             || admissions_sha256.is_some()
-            || oxide_profile.is_some()
+            || tachyon_profile.is_some()
             || negative_diagnostics.is_some()
             || negative_diagnostics_sha256.is_some()
             || negative_diagnostic_exemptions.is_some()
@@ -475,7 +475,7 @@ fn parse_args(arguments: impl Iterator<Item = OsString>) -> Result<Invocation, S
             || tests.len() != 1
             || report.is_some()
             || config.is_some()
-            || oxide_profile.is_some()
+            || tachyon_profile.is_some()
             || negative_diagnostics.is_some()
             || negative_diagnostics_sha256.is_some()
             || negative_diagnostic_exemptions.is_some()
@@ -522,7 +522,7 @@ fn parse_args(arguments: impl Iterator<Item = OsString>) -> Result<Invocation, S
             .unwrap_or(Path::new("."))
             .join("test262.conf")
     });
-    let oxide_profile = oxide_profile.ok_or_else(|| "--oxide-profile is required".to_owned())?;
+    let tachyon_profile = tachyon_profile.ok_or_else(|| "--tachyon-profile is required".to_owned())?;
     let admissions = admissions.ok_or_else(|| "--admissions is required".to_owned())?;
     let admissions_sha256 =
         admissions_sha256.ok_or_else(|| "--admissions-sha256 is required".to_owned())?;
@@ -542,7 +542,7 @@ fn parse_args(arguments: impl Iterator<Item = OsString>) -> Result<Invocation, S
         config,
         admissions,
         admissions_sha256,
-        oxide_profile,
+        tachyon_profile,
         negative_diagnostics,
         negative_diagnostics_sha256,
         negative_diagnostic_exemptions,
@@ -562,8 +562,8 @@ fn parse_args(arguments: impl Iterator<Item = OsString>) -> Result<Invocation, S
 fn print_help() {
     let default_workers = default_worker_count();
     println!(
-        "run-test262 (quickjs-oxide)\n\
-usage: run-test262 --suite DIR --config FILE --admissions FILE --admissions-sha256 SHA256 --oxide-profile FILE --negative-diagnostics FILE --negative-diagnostics-sha256 SHA256 --negative-diagnostic-exemptions FILE --negative-diagnostic-exemptions-sha256 SHA256 --engine-semantics-sha256 SHA256 (--manifest FILE | --test FILE... | --all) --report FILE [options]\n\
+        "run-test262 (tachyon)\n\
+usage: run-test262 --suite DIR --config FILE --admissions FILE --admissions-sha256 SHA256 --tachyon-profile FILE --negative-diagnostics FILE --negative-diagnostics-sha256 SHA256 --negative-diagnostic-exemptions FILE --negative-diagnostic-exemptions-sha256 SHA256 --engine-semantics-sha256 SHA256 (--manifest FILE | --test FILE... | --all) --report FILE [options]\n\
 \n\
   --admissions FILE   source-authenticated module and host admission data\n\
   --admissions-sha256 SHA256\n\
@@ -587,12 +587,12 @@ unless the data profile opts into the job-draining Test262 host."
 
 fn default_worker_count() -> usize {
     let available = thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
-    let quickjs_style = if available >= 8 {
+    let reference_style = if available >= 8 {
         available - 1
     } else {
         available
     };
-    quickjs_style.clamp(1, 16)
+    reference_style.clamp(1, 16)
 }
 
 struct PlannedTest {
@@ -619,7 +619,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
     validate_config(&options.config)?;
     let config = parse_config(&options.config)?;
     let admissions = AdmissionCatalog::load(&options.admissions, &options.admissions_sha256)?;
-    let oxide_profile = OxideProfile::load(&options.oxide_profile)?;
+    let tachyon_profile = TachyonProfile::load(&options.tachyon_profile)?;
     let negative_diagnostics = NegativeDiagnostics::load(
         &options.negative_diagnostics,
         &options.negative_diagnostics_sha256,
@@ -630,20 +630,20 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
         &options.negative_diagnostic_exemptions_sha256,
         &options.suite,
     )?;
-    validate_oxide_profile(
+    validate_tachyon_profile(
         &admissions,
-        &oxide_profile,
+        &tachyon_profile,
         &negative_diagnostics,
         &negative_diagnostic_exemptions,
         &options.suite,
     )?;
-    let audited_negative_paths = oxide_profile
+    let audited_negative_paths = tachyon_profile
         .audited_negative_paths()
         .collect::<BTreeSet<_>>();
     for expectation in negative_diagnostics.iter() {
         if !audited_negative_paths.contains(expectation.path.as_str()) {
             return Err(format!(
-                "negative diagnostic contract is not admitted by the Oxide profile: {}",
+                "negative diagnostic contract is not admitted by the Tachyon profile: {}",
                 expectation.path
             ));
         }
@@ -651,7 +651,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
     for exemption in negative_diagnostic_exemptions.iter() {
         if !audited_negative_paths.contains(exemption.path.as_str()) {
             return Err(format!(
-                "negative diagnostic exemption is not admitted by the Oxide profile: {}",
+                "negative diagnostic exemption is not admitted by the Tachyon profile: {}",
                 exemption.path
             ));
         }
@@ -666,7 +666,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
             ));
         }
     }
-    let oxide_profile_sha256 = sha256_file(&options.oxide_profile)?;
+    let tachyon_profile_sha256 = sha256_file(&options.tachyon_profile)?;
     let harness_dir = config
         .harness_dir
         .clone()
@@ -708,7 +708,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
             &source,
             &metadata,
         )?;
-        let allow_agent_host = if oxide_profile.allows_agent_host(&relative) {
+        let allow_agent_host = if tachyon_profile.allows_agent_host(&relative) {
             if !is_exact_agent_host_test(&admissions, &relative, &source, &metadata)? {
                 return Err(format!(
                     "Test262 agent host profile admitted an unaudited path: {}",
@@ -725,7 +725,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
             &relative,
             &source,
             &metadata,
-            oxide_profile.allows_async_execution(),
+            tachyon_profile.allows_async_execution(),
         );
         if exact_module.is_some() {
             missing_host.retain(|capability| capability != "module");
@@ -743,7 +743,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
             required_features.retain(|feature| feature != "dynamic-import");
         }
         let capability =
-            oxide_profile.classify(&relative, &required_features, metadata.negative.is_some());
+            tachyon_profile.classify(&relative, &required_features, metadata.negative.is_some());
         let selection_result = if let Some((outcome, detail)) = &skip {
             Some(WorkerResult::failure(outcome, "selection", "", detail))
         } else if let Some(result) = missing_host_result(&missing_host) {
@@ -755,7 +755,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
                 "EngineCapability",
                 classification.detail,
             ))
-        } else if !oxide_profile.allows_async_execution()
+        } else if !tachyon_profile.allows_async_execution()
             && generator_destructuring_source_needs_async_guard(&source, &metadata)
         {
             Some(WorkerResult::failure(
@@ -816,7 +816,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
             admissions_sha256: &options.admissions_sha256,
             variant: job.variant,
             timeout: options.timeout,
-            allow_async_host: oxide_profile.allows_async_execution(),
+            allow_async_host: tachyon_profile.allows_async_execution(),
             allow_agent_host: test.allow_agent_host,
         })
     })?;
@@ -848,7 +848,7 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
         ));
     }
 
-    write_report(options, &rows, &summary, &oxide_profile_sha256)?;
+    write_report(options, &rows, &summary, &tachyon_profile_sha256)?;
     let total = rows.len();
     let passed = summary.get("pass").copied().unwrap_or(0);
     let skipped = summary
@@ -874,9 +874,9 @@ fn run_coordinator(options: &CoordinatorOptions) -> Result<bool, String> {
     Ok(options.allow_failures || failed == 0)
 }
 
-fn validate_oxide_profile(
+fn validate_tachyon_profile(
     admissions: &AdmissionCatalog,
-    profile: &OxideProfile,
+    profile: &TachyonProfile,
     diagnostics: &NegativeDiagnostics,
     exemptions: &NegativeDiagnosticExemptions,
     suite: &Path,
@@ -895,7 +895,7 @@ fn validate_oxide_profile(
         })?;
         if metadata.negative.is_none() {
             return Err(format!(
-                "oxide profile path is not a negative test: {}",
+                "tachyon profile path is not a negative test: {}",
                 relative.display()
             ));
         }
@@ -930,7 +930,7 @@ fn validate_oxide_profile(
         })?;
         if !is_exact_agent_host_test(admissions, relative, &source, &metadata)? {
             return Err(format!(
-                "oxide profile agent host path is not source-audited: {}",
+                "tachyon profile agent host path is not source-audited: {}",
                 relative.display()
             ));
         }
@@ -1208,7 +1208,7 @@ mod cli_tests {
         let invocation = parse(&[
             "--suite",
             "suite",
-            "--oxide-profile",
+            "--tachyon-profile",
             "profiles/current.conf",
             "--negative-diagnostics",
             "dev-support/test262/negative-diagnostics.tsv",
@@ -1231,7 +1231,7 @@ mod cli_tests {
         let Invocation::Coordinator(options) = invocation else {
             panic!("coordinator arguments selected another invocation");
         };
-        assert_eq!(options.oxide_profile, Path::new("profiles/current.conf"));
+        assert_eq!(options.tachyon_profile, Path::new("profiles/current.conf"));
         assert_eq!(
             options.admissions,
             Path::new("dev-support/test262/admissions.tsv")
@@ -1254,7 +1254,7 @@ mod cli_tests {
     #[test]
     fn checked_in_profile_hash_is_computed_from_its_contents() {
         let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("compat/test262-oxide.conf");
+            .join("compat/test262-tachyon.conf");
         let hash = sha256_file(&path).unwrap();
         assert_eq!(hash.len(), 64);
         assert!(hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -1266,7 +1266,7 @@ mod cli_tests {
             [
                 "--suite",
                 "suite",
-                "--oxide-profile",
+                "--tachyon-profile",
                 "profile",
                 "--all",
                 "--report",
@@ -1298,7 +1298,7 @@ mod cli_tests {
         let zero = parse_error(&[
             "--suite",
             "suite",
-            "--oxide-profile",
+            "--tachyon-profile",
             "profile",
             "--all",
             "--report",
@@ -1309,7 +1309,7 @@ mod cli_tests {
         assert_eq!(zero, "--workers must be greater than zero");
 
         let missing = parse_error(&["--suite", "suite", "--all", "--report", "report.tsv"]);
-        assert_eq!(missing, "--oxide-profile is required");
+        assert_eq!(missing, "--tachyon-profile is required");
     }
 
     #[test]
@@ -1317,7 +1317,7 @@ mod cli_tests {
         let missing = parse_error(&[
             "--suite",
             "suite",
-            "--oxide-profile",
+            "--tachyon-profile",
             "profile",
             "--all",
             "--report",
@@ -1328,7 +1328,7 @@ mod cli_tests {
         let invalid = parse_error(&[
             "--suite",
             "suite",
-            "--oxide-profile",
+            "--tachyon-profile",
             "profile",
             "--engine-semantics-sha256",
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -1401,11 +1401,11 @@ mod cli_tests {
         assert!(validate_runner_provenance_binding(Some(current), current).is_ok());
         assert_eq!(
             validate_runner_provenance_binding(None, current).unwrap_err(),
-            "runner was built without QUICKJS_OXIDE_TEST262_ENGINE_SEMANTICS_SHA256; use scripts/test262/test-test262.sh"
+            "runner was built without TACHYON_TEST262_ENGINE_SEMANTICS_SHA256; use scripts/test262/test-test262.sh"
         );
         assert_eq!(
             validate_runner_provenance_binding(Some("invalid"), current).unwrap_err(),
-            "runner contains an invalid QUICKJS_OXIDE_TEST262_ENGINE_SEMANTICS_SHA256 binding"
+            "runner contains an invalid TACHYON_TEST262_ENGINE_SEMANTICS_SHA256 binding"
         );
         assert_eq!(
             validate_runner_provenance_binding(Some(stale), current).unwrap_err(),
@@ -1443,7 +1443,7 @@ mod cli_tests {
         let coordinator = parse_error(&[
             "--suite",
             "suite",
-            "--oxide-profile",
+            "--tachyon-profile",
             "profile",
             "--all",
             "--report",
@@ -1458,7 +1458,7 @@ mod cli_tests {
         let coordinator = parse_error(&[
             "--suite",
             "suite",
-            "--oxide-profile",
+            "--tachyon-profile",
             "profile",
             "--all",
             "--report",

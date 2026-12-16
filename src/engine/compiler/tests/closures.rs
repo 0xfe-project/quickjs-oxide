@@ -108,7 +108,7 @@ fn named_function_self_binding_captures_through_relays_and_is_per_instance() {
 }
 
 #[test]
-fn named_function_self_assignment_matches_quickjs_strict_and_sloppy_rules() {
+fn named_function_self_assignment_matches_reference_strict_and_sloppy_rules() {
     assert_eq!(
         evaluate_in_context("(function named() { return named = 1; })()"),
         Value::Int(1)

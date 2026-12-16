@@ -161,12 +161,12 @@ pub(super) fn skip_reason(
     config: &SuiteConfig,
 ) -> Option<(String, String)> {
     let path = path.to_string_lossy().replace('\\', "/");
-    let quickjs_path = format!("test262/{path}");
+    let reference_path = format!("test262/{path}");
     if config.excluded_tests.iter().any(|excluded| {
         excluded
             .strip_suffix('/')
-            .is_some_and(|prefix| quickjs_path.starts_with(&format!("{prefix}/")))
-            || excluded == &quickjs_path
+            .is_some_and(|prefix| reference_path.starts_with(&format!("{prefix}/")))
+            || excluded == &reference_path
     }) {
         return Some((
             "skipped-config-exclude".to_owned(),

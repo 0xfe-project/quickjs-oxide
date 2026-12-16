@@ -231,7 +231,7 @@ impl Big {
 
     /// The limbs of QuickJS's normalized two's complement representation
     /// (`JSBigInt.len`): one sign bit above the value's bits.
-    pub fn qjs_limbs(&self) -> usize {
+    pub fn tachyon_limbs(&self) -> usize {
         let bits = bit_length(&self.limbs);
         // -2^k needs only k bits besides the sign.
         let power_of_two = self.limbs.last().is_some_and(|top| top.is_power_of_two())
@@ -378,18 +378,18 @@ impl Big {
         };
         if !digits.is_empty()
             && digits.chars().all(|c| c.is_digit(radix))
-            && let Err(error) = qjs::from_string_check(digits, radix, &Big::zero())
+            && let Err(error) = tachyon::from_string_check(digits, radix, &Big::zero())
         {
             return Some(Err(error));
         }
         let value = Big::parse(text)?;
-        Some(qjs::from_string_check("", radix, &value).map(|()| value))
+        Some(tachyon::from_string_check("", radix, &value).map(|()| value))
     }
 }
 
 /// The QuickJS operations on JavaScript BigInts: the results of the
 /// arithmetic above, failing where `js_bigint_*` would fail to allocate.
-pub(crate) mod qjs {
+pub(crate) mod tachyon {
     use super::{Big, BigError, MAX_LIMBS};
 
     fn too_large(limbs: usize) -> Result<(), BigError> {
@@ -412,24 +412,24 @@ pub(crate) mod qjs {
 
     /// `js_bigint_add`: `a + b`, or `a - b`.
     pub fn add(a: &Big, b: &Big, subtract: bool) -> Result<Big, BigError> {
-        too_large(a.qjs_limbs().max(b.qjs_limbs()))?;
+        too_large(a.tachyon_limbs().max(b.tachyon_limbs()))?;
         if subtract { a.sub(b) } else { a.add(b) }
     }
 
     /// `js_bigint_neg`, an addition to zero.
     pub fn neg(a: &Big) -> Result<Big, BigError> {
-        too_large(a.qjs_limbs())?;
+        too_large(a.tachyon_limbs())?;
         Ok(a.neg())
     }
 
     /// `js_bigint_not`.
     pub fn not(a: &Big) -> Result<Big, BigError> {
-        too_large(a.qjs_limbs())?;
+        too_large(a.tachyon_limbs())?;
         Ok(a.bit_not())
     }
 
     pub fn mul(a: &Big, b: &Big) -> Result<Big, BigError> {
-        too_large(a.qjs_limbs() + b.qjs_limbs())?;
+        too_large(a.tachyon_limbs() + b.tachyon_limbs())?;
         a.mul(b)
     }
 
@@ -438,21 +438,21 @@ pub(crate) mod qjs {
         if b.is_zero() {
             return Err(BigError::DivisionByZero);
         }
-        too_large(a.qjs_limbs() + 2)?;
+        too_large(a.tachyon_limbs() + 2)?;
         let (quotient, rest) = a.div_rem(b)?;
         Ok(if remainder { rest } else { quotient })
     }
 
     /// `js_bigint_logic`.
     pub fn logic(a: &Big, b: &Big, op: impl Fn(&Big, &Big) -> Big) -> Result<Big, BigError> {
-        too_large(a.qjs_limbs().max(b.qjs_limbs()))?;
+        too_large(a.tachyon_limbs().max(b.tachyon_limbs()))?;
         Ok(op(a, b))
     }
 
     /// `<<` (`>>` with `right`): the count saturated to `±INT32_MAX`, then
     /// `js_bigint_shl` or `js_bigint_shr`.
     pub fn shift(a: &Big, b: &Big, right: bool) -> Result<Big, BigError> {
-        let count = if b.qjs_limbs() == 1 {
+        let count = if b.tachyon_limbs() == 1 {
             short(b)
         } else if b.negative {
             i64::MIN
@@ -463,7 +463,7 @@ pub(crate) mod qjs {
         if right {
             count = -count;
         }
-        let limbs = a.qjs_limbs();
+        let limbs = a.tachyon_limbs();
         if count >= 0 {
             if a.is_zero() {
                 return Ok(Big::zero());
@@ -493,13 +493,13 @@ pub(crate) mod qjs {
             return Ok(Big::from_i64(1));
         }
         let exponent = || -> Result<u32, BigError> {
-            if b.qjs_limbs() > 1 || b.limbs[0] > i32::MAX as u64 {
+            if b.tachyon_limbs() > 1 || b.limbs[0] > i32::MAX as u64 {
                 Err(BigError::PowTooLarge)
             } else {
                 Ok(b.limbs[0] as u32)
             }
         };
-        if a.qjs_limbs() == 1 {
+        if a.tachyon_limbs() == 1 {
             let value = short(a);
             if value == 0 || value == 1 {
                 return Ok(a.clone());
@@ -520,7 +520,7 @@ pub(crate) mod qjs {
             }
         }
         let e = exponent()?;
-        too_large(a.qjs_limbs())?;
+        too_large(a.tachyon_limbs())?;
         let mut result = a.clone();
         for bit in (0..31 - e.leading_zeros()).rev() {
             result = mul(&result, &result)?;
@@ -534,7 +534,7 @@ pub(crate) mod qjs {
     /// The scratch `js_bigint_to_string1` allocates: the negation of a
     /// negative value, a copy for a radix not a power of two.
     pub fn to_string_check(a: &Big, radix: u32) -> Result<(), BigError> {
-        let limbs = a.qjs_limbs();
+        let limbs = a.tachyon_limbs();
         if limbs == 1 {
             return Ok(());
         }
@@ -559,7 +559,7 @@ pub(crate) mod qjs {
         };
         too_large((bits / 64 + 1).max(1))?;
         if value.negative {
-            too_large(value.neg().qjs_limbs())?;
+            too_large(value.neg().tachyon_limbs())?;
         }
         Ok(())
     }
@@ -573,7 +573,7 @@ pub(crate) mod qjs {
         if bits == 0 {
             return Ok(Big::zero());
         }
-        let limbs = a.qjs_limbs();
+        let limbs = a.tachyon_limbs();
         if limbs == 1 && bits < 64 {
             let shift = 64 - bits as u32;
             let value = (short(a) as u64) << shift;

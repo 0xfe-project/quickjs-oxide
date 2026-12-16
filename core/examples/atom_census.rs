@@ -6,12 +6,12 @@
 //! runs every file (the worst case for a strong table), and for the largest
 //! single file with the harness prelude (one runtime per test).
 //!
-//! `cargo run --release -p quickjs-oxide-core --example atom_census -- <test262>/harness <test262>/test`
+//! `cargo run --release -p tachyon-core --example atom_census -- <test262>/harness <test262>/test`
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oxide_core::Heap;
+use tachyon_core::Heap;
 
 fn collect(path: &Path, out: &mut Vec<PathBuf>) {
     if path.is_dir() {
@@ -85,7 +85,7 @@ fn measure(heap: &Heap) -> Size {
         atoms: table.len(),
         content,
         // Records, contents and the table itself.
-        bytes: table.len() * size_of::<oxide_core::heap::string::StringRecord>()
+        bytes: table.len() * size_of::<tachyon_core::heap::string::StringRecord>()
             + content
             + table.bytes(),
     }

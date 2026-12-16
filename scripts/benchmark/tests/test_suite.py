@@ -66,8 +66,8 @@ class TableTests(unittest.TestCase):
             return {"case": case, "engine": engine, "status": status, "process_wall_ns": wall_ms * 1e6,
                     "hardware_counters": {"values": {"instructions": instructions}}}
         results = {"samples": [sample("a", "quickjs", 100, 1e9), sample("a", "quickjs", 120, 1e9),
-                               sample("a", "oxide", 400, 4e9), sample("a", "oxide", 410, 4e9),
-                               sample("b", "quickjs", 50, 5e8), sample("b", "oxide", 0, 0, "wrong-output")]}
+                               sample("a", "tachyon", 400, 4e9), sample("a", "tachyon", 410, 4e9),
+                               sample("b", "quickjs", 50, 5e8), sample("b", "tachyon", 0, 0, "wrong-output")]}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "results.json"
             path.write_text(json.dumps(results))

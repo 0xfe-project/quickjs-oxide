@@ -1,8 +1,8 @@
 //! Internal `tachyon_abi_v1` C ABI for AOT-compiled JavaScript functions.
 //!
 //! Unlike `tachyon-ffi` (the external C embedder API with slot tables and
-//! handle release), `tachyon-abi` operates directly on `oxide_core::AotCx` and
-//! raw 64-bit NaN-boxed `oxide_core::Value` bit patterns.
+//! handle release), `tachyon-abi` operates directly on `tachyon_core::AotCx` and
+//! raw 64-bit NaN-boxed `tachyon_core::Value` bit patterns.
 
 #![allow(unsafe_code)]
 
@@ -13,15 +13,15 @@ use alloc::vec::Vec;
 use core::ffi::c_void;
 use core::slice;
 
-use oxide_core::shape::PropertyFlags;
-use oxide_core::{AotCx, AotEntry, AotStatus, CmpOp, ObjectId, PropertyKey, RootMark, Value};
+use tachyon_core::shape::PropertyFlags;
+use tachyon_core::{AotCx, AotEntry, AotStatus, CmpOp, ObjectId, PropertyKey, RootMark, Value};
 
 #[inline]
-fn key_from_str(cx: &mut AotCx<'_>, s: &str) -> Result<PropertyKey, oxide_core::HeapError> {
+fn key_from_str(cx: &mut AotCx<'_>, s: &str) -> Result<PropertyKey, tachyon_core::HeapError> {
     let units: Vec<u16> = s.encode_utf16().collect();
     cx.native_mut().key_from_units(&units)
 }
-use quickjs_oxide::engine::api::core::{EvalOptions, QjsHelpers, Runtime};
+use tachyon::engine::api::core::{EvalOptions, CliHelpers, Runtime};
 use safer_ffi::prelude::*;
 
 /// Status returned by `tachyon_abi_v1` runtime helpers and AOT entry points.
@@ -178,14 +178,14 @@ pub extern "C" fn tachyon_take_exception(cx: *mut c_void) -> u64 {
 
 // ---- Value Conversions ----
 
-/// Boxes an `f64` into a canonical 64-bit `oxide_core::Value`.
+/// Boxes an `f64` into a canonical 64-bit `tachyon_core::Value`.
 /// Canonicalizes any boxed-range NaN and preserves `-0.0`.
 #[ffi_export]
 pub extern "C" fn tachyon_val_from_f64(value: f64) -> u64 {
     Value::number(value).bits()
 }
 
-/// Boxes an `i32` into a 64-bit `oxide_core::Value`.
+/// Boxes an `i32` into a 64-bit `tachyon_core::Value`.
 #[ffi_export]
 pub extern "C" fn tachyon_val_from_i32(value: i32) -> u64 {
     Value::int32(value).bits()
@@ -251,7 +251,7 @@ pub extern "C" fn tachyon_new_string(
         Err(_) => {
             let exc = cx
                 .native_mut()
-                .new_error(oxide_core::ErrorKind::Range, "out of memory")
+                .new_error(tachyon_core::ErrorKind::Range, "out of memory")
                 .unwrap_or(Value::UNDEFINED);
             cx.set_exception(exc);
             TachyonAbiStatus::Threw
@@ -379,7 +379,7 @@ pub extern "C" fn tachyon_new_object_lit_cached(
             match cx
                 .native_mut()
                 .heap_mut()
-                .alloc_object_with_cached_shape(oxide_core::ShapeId::from_index(sh), ep, val_slice)
+                .alloc_object_with_cached_shape(tachyon_core::ShapeId::from_index(sh), ep, val_slice)
             {
                 Ok(Some(obj)) => {
                     if !out_val.is_null() {
@@ -415,7 +415,7 @@ pub extern "C" fn tachyon_new_object_lit_cached(
     match cx.native_mut().new_object_literal(&entries) {
         Ok(obj) => {
             if !has_proto && !cached_shape.is_null() && !cached_epoch.is_null() {
-                let proto = cx.native().intrinsic(oxide_core::Intrinsic::ObjectPrototype);
+                let proto = cx.native().intrinsic(tachyon_core::Intrinsic::ObjectPrototype);
                 let heap = cx.native().heap();
                 let hdr = heap.header(obj);
                 let shape = hdr.shape;
@@ -508,7 +508,7 @@ pub extern "C" fn tachyon_prop_ic_get(
     if key_str == "length" {
         let heap = cx.native().heap();
         let len = obj_val.as_string().map(|id| heap.string_len(id) as u32).or_else(|| {
-            obj_val.as_object().filter(|&id| heap.object_kind(id) == oxide_core::ObjectKind::Array)
+            obj_val.as_object().filter(|&id| heap.object_kind(id) == tachyon_core::ObjectKind::Array)
                 .map(|id| heap.array_length(id))
         });
         if let Some(len) = len {
@@ -832,7 +832,7 @@ pub extern "C" fn tachyon_len_get(
         return TachyonAbiStatus::Ok;
     }
     if let Some(obj_id) = cont_val.as_object() {
-        if cx.native().heap().object_kind(obj_id) == oxide_core::ObjectKind::Array {
+        if cx.native().heap().object_kind(obj_id) == tachyon_core::ObjectKind::Array {
             let len = cx.native().heap().array_length(obj_id);
             if !out_len.is_null() {
                 unsafe { *out_len = len };
@@ -938,7 +938,7 @@ pub extern "C" fn tachyon_new_array_sized(
     out_val: *mut u64,
 ) -> TachyonAbiStatus {
     let cx = unsafe { cx_mut(cx) };
-    let proto = cx.native().intrinsic(oxide_core::Intrinsic::ArrayPrototype);
+    let proto = cx.native().intrinsic(tachyon_core::Intrinsic::ArrayPrototype);
     match cx.native_mut().heap_mut().alloc_array(Some(proto), len) {
         Ok(arr) => {
             if len > 0 {
@@ -975,7 +975,7 @@ pub extern "C" fn tachyon_make_env(
         cx.root_push(v);
     }
     let res = cx.native_mut().heap_mut().alloc_object(
-        oxide_core::ObjectKind::Ordinary,
+        tachyon_core::ObjectKind::Ordinary,
         None,
         count as u32,
     );
@@ -1089,7 +1089,7 @@ pub extern "C" fn tachyon_make_closure(
     out_val: *mut u64,
 ) -> TachyonAbiStatus {
     let cx = unsafe { cx_mut(cx) };
-    let entry_fn: oxide_core::AotEntryFn = unsafe { core::mem::transmute(entry) };
+    let entry_fn: tachyon_core::AotEntryFn = unsafe { core::mem::transmute(entry) };
     let cap_slice: &[Value] = if capture_count > 0 && !captures.is_null() {
         unsafe { slice::from_raw_parts(captures.cast::<Value>(), capture_count) }
     } else {
@@ -1101,7 +1101,7 @@ pub extern "C" fn tachyon_make_closure(
     }
     let env_obj = if capture_count > 0 {
         match cx.native_mut().heap_mut().alloc_object(
-            oxide_core::ObjectKind::Ordinary,
+            tachyon_core::ObjectKind::Ordinary,
             None,
             capture_count as u32,
         ) {
@@ -1434,8 +1434,8 @@ pub extern "C" fn tachyon_to_number(
 // ---- Standalone Native Runtime & Hybrid Interpreter <-> AOT Bootstrap ----
 
 
-fn api_value_to_bits(rt: &Runtime, val: &quickjs_oxide::engine::api::core::Value) -> u64 {
-    use quickjs_oxide::engine::api::core::Value as ApiVal;
+fn api_value_to_bits(rt: &Runtime, val: &tachyon::engine::api::core::Value) -> u64 {
+    use tachyon::engine::api::core::Value as ApiVal;
     match val {
         ApiVal::Undefined => Value::UNDEFINED.bits(),
         ApiVal::Null => Value::NULL.bits(),
@@ -1468,7 +1468,7 @@ pub extern "C" fn tachyon_rt_new(gc_stress_interval: u32) -> *mut c_void {
         let _ = rt.set_gc_stress(Some(gc_stress_interval));
     }
     let ctx = rt.context();
-    let _ = ctx.install_qjs_helpers(&QjsHelpers::default());
+    let _ = ctx.install_tachyon_helpers(&CliHelpers::default());
     Box::into_raw(Box::new(StandaloneRuntime { rt })).cast()
 }
 
@@ -1497,7 +1497,7 @@ pub extern "C" fn tachyon_rt_run_main(
     let holder = unsafe { &mut *rt_ptr.cast::<StandaloneRuntime>() };
 
     if use_hybrid == 0 && !entry.is_null() {
-        let entry_fn: oxide_core::AotEntryFn = unsafe { core::mem::transmute(entry) };
+        let entry_fn: tachyon_core::AotEntryFn = unsafe { core::mem::transmute(entry) };
         let outcome = holder.rt.with_core_mut(|core| {
             let global = Value::object(core.global_object());
             let mut out_bits = Value::UNDEFINED.bits();
@@ -1555,12 +1555,12 @@ pub extern "C" fn tachyon_rt_run_main(
             .filter(|b| !b.entry.is_null())
             .map(|b| {
                 let name = unsafe { b.name.as_str() };
-                let f: oxide_core::AotEntryFn = unsafe { core::mem::transmute(b.entry) };
+                let f: tachyon_core::AotEntryFn = unsafe { core::mem::transmute(b.entry) };
                 (name, AotEntry::new(f))
             })
             .collect();
         let _ = holder.rt.with_core_mut(|core| {
-            let mut matched: Vec<(oxide_core::CodeUnitId, AotEntry)> = Vec::new();
+            let mut matched: Vec<(tachyon_core::CodeUnitId, AotEntry)> = Vec::new();
             for (unit_id, unit) in core.units().all() {
                 if let Some(atom) = unit.name_atom {
                     let units: Vec<u16> = core.heap().string(atom).repr().units().collect();
@@ -1628,7 +1628,7 @@ fn generate_c_header() -> std::io::Result<()> {
         .generate()?;
     let text = std::fs::read_to_string(&path)?;
     let helper = r#"
-/* Value constants matching oxide_core::value::Value bit patterns. */
+/* Value constants matching tachyon_core::value::Value bit patterns. */
 #define TACHYON_VAL_UNDEFINED 0xFFFA000000000001ULL
 #define TACHYON_VAL_NULL      0xFFFA000000000002ULL
 #define TACHYON_VAL_FALSE     0xFFFA000000000000ULL
@@ -1641,7 +1641,7 @@ fn generate_c_header() -> std::io::Result<()> {
 #define TACHYON_GC_STRESS_INTERVAL 0U
 #endif
 
-/* C-visible shadow root frame (matches oxide_core::aot::AotRootFrame).
+/* C-visible shadow root frame (matches tachyon_core::aot::AotRootFrame).
  * AotCx stores `TachyonRootFrame **shadow_head` at byte offset 0 so AOT C
  * functions link/unlink frames inline with zero FFI at safepoints. */
 typedef struct TachyonRootFrame {
@@ -1670,7 +1670,7 @@ static inline void tachyon_shadow_pop(void *cx, TachyonRootFrame *frame) {
     *head = frame->prev;
 }
 
-/* C-visible object header & heap view (matches oxide_core::heap::object::ObjectHeader & AotHeapView). */
+/* C-visible object header & heap view (matches tachyon_core::heap::object::ObjectHeader & AotHeapView). */
 typedef struct TachyonObjHeader {
     uint32_t shape;
     uint32_t slots_start;

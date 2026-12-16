@@ -64,7 +64,7 @@ class CounterTests(unittest.TestCase):
         directory = Path(temp.name)
         config = directory / 'cache.json'
         config.write_text(json.dumps(CACHES))
-        engine = directory / 'qjs'
+        engine = directory / 'tachyon'
         engine.write_text('#!/usr/bin/env python3\nprint(42)\n')
         engine.chmod(0o755)
         tool = directory / 'valgrind'

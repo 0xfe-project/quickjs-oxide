@@ -3,15 +3,15 @@
 //! `vm::interp::run`.
 //!
 //! ```sh
-//! cargo build --release -p quickjs-oxide-core --example loop_probe
+//! cargo build --release -p tachyon-core --example loop_probe
 //! perf stat -e instructions:u target/release/examples/loop_probe empty 1000000
 //! nm -C --size-sort -S target/release/examples/loop_probe | grep interp::run
 //! ```
 
-use oxide_core::bytecode::builder::UnitLayout;
-use oxide_core::bytecode::{CodeBuilder, Opcode, flags};
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::{Runtime, Value};
+use tachyon_core::bytecode::builder::UnitLayout;
+use tachyon_core::bytecode::{CodeBuilder, Opcode, flags};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::{Runtime, Value};
 
 fn main() {
     let mut args = std::env::args().skip(1);

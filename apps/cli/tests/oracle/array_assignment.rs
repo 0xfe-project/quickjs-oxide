@@ -45,7 +45,7 @@ fn invalid_object_assignment_leaf_is_syntax() {
 }
 
 #[test]
-fn array_assignment_rest_diagnostics_have_quickjs_priority() {
+fn array_assignment_rest_diagnostics_have_reference_priority() {
     for (source, message) in [
         ("var a;[...]=[];", "missing binding pattern..."),
         (

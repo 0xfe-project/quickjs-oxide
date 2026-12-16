@@ -27,7 +27,7 @@ function run(arguments_, expectedStatus = 0) {
 }
 
 const before = new Map(protectedFiles.map((path) => [path, readFileSync(path)]));
-const output = mkdtempSync(join(tmpdir(), "quickjs-oxide-import-attributes-a-"));
+const output = mkdtempSync(join(tmpdir(), "tachyon-import-attributes-a-"));
 try {
   const generated = run(["--output", output]);
   assert.match(generated.stdout, /generated 12 candidate files/u);

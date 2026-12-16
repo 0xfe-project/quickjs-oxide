@@ -594,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_tables_are_pinned_to_quickjs_unicode_17() {
+    fn generated_tables_are_pinned_to_reference_unicode_17() {
         assert_eq!(
             tables::SOURCE_SHA256,
             "cf782bc7a07549e976f606bd3cb8555858482b279574554dcb8d46412986006c"
@@ -608,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_and_compatibility_forms_match_quickjs_samples() {
+    fn canonical_and_compatibility_forms_match_reference_samples() {
         assert_eq!(normalized("e\u{301}", NormalizationForm::Nfc), "é");
         assert_eq!(normalized("é", NormalizationForm::Nfd), "e\u{301}");
         assert_eq!(normalized("\u{fb01}", NormalizationForm::Nfc), "ﬁ");
@@ -636,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn hangul_decomposition_and_composition_follow_quickjs_boundaries() {
+    fn hangul_decomposition_and_composition_follow_reference_boundaries() {
         assert_eq!(normalized("각", NormalizationForm::Nfd), "각");
         assert_eq!(normalized("각", NormalizationForm::Nfc), "각");
         assert_eq!(compose_pair(0x1100, 0x1161), Some(0xac00));
@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn output_uses_quickjs_narrow_or_wide_storage_from_content() {
+    fn output_uses_reference_narrow_or_wide_storage_from_content() {
         let narrow = normalize(&js("plain latin-1 ÿ")[..], NormalizationForm::Nfc).unwrap();
         assert!(matches!(narrow, CodeUnitBuf::Latin1(_)));
 
@@ -744,7 +744,7 @@ mod tests {
     }
 
     #[test]
-    fn exhaustive_table_readers_match_pinned_quickjs_c_fingerprints() {
+    fn exhaustive_table_readers_match_pinned_reference_c_fingerprints() {
         use crate::unicode::tests::hash_u32;
 
         let mut decomposition_hash = 14_695_981_039_346_656_037_u64;

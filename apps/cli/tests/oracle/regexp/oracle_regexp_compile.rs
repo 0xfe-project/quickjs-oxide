@@ -24,7 +24,7 @@ const RECURSION_CASES: &[(&str, &str)] = &[(
 )];
 
 #[test]
-fn regexp_compile_recursion_is_catchable_and_recovers_like_pinned_quickjs() {
+fn regexp_compile_recursion_is_catchable_and_recovers_like_pinned_reference() {
     std::thread::Builder::new()
         .name("regexp-compile-stack-proof".into())
         .stack_size(2 * 1024 * 1024)

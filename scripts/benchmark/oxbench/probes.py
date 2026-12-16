@@ -105,16 +105,16 @@ def parse_callgrind(path: Path):
     return events, totals, costs
 
 
-def callgrind(qjs, script, out, cache_sim=False):
+def callgrind(tachyon, script, out, cache_sim=False):
     command = ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}",
-               f"--cache-sim={'yes' if cache_sim else 'no'}", qjs, str(script)]
+               f"--cache-sim={'yes' if cache_sim else 'no'}", tachyon, str(script)]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:
         sys.exit(f"callgrind failed for {script}: {result.stderr[-600:]}")
     return result.stdout
 
 
-def measure_probe(qjs, name, n, out: Path):
+def measure_probe(tachyon, name, n, out: Path):
     template, expected = PROBES[name]
     slug = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_")
     runs = {}
@@ -123,7 +123,7 @@ def measure_probe(qjs, name, n, out: Path):
         script = out / f"{slug}_{size}.js"
         script.write_text(template + f"print(work({size}));\n")
         data = out / f"{slug}_{size}.callgrind"
-        stdout = callgrind(qjs, script, data).strip()
+        stdout = callgrind(tachyon, script, data).strip()
         if stdout != str(expected(size)):
             sys.exit(f"{name}: unexpected output {stdout!r}, expected {expected(size)!r}")
         _, totals, costs = parse_callgrind(data)
@@ -164,7 +164,7 @@ BENCHMARKS = {
 }
 SUITE_DECL = re.compile(r"\bnew\s+BenchmarkSuite\s*\(\s*(['\"])([^'\"]+)\1")
 BENCH_DECL = re.compile(r"\bnew\s+Benchmark\s*\(\s*(['\"])([^'\"]+)\1")
-MARKER = "__oxide_v8_fixed_profile_complete__"
+MARKER = "__tachyon_v8_fixed_profile_complete__"
 
 
 def declared_benchmarks(source_text, case):
@@ -181,7 +181,7 @@ def fixed_driver(suite_name, benchmark_names, iterations):
     suite_literal = json.dumps(suite_name)
     names_literal = json.dumps(list(benchmark_names))
     return f"""
-// OXIDE DIAGNOSTIC DRIVER: fixed coverage only; no adaptive timing or V8 Score.
+// TACHYON DIAGNOSTIC DRIVER: fixed coverage only; no adaptive timing or V8 Score.
 (function() {{
   var expectedSuite = {suite_literal};
   var expectedNames = {names_literal};
@@ -209,7 +209,7 @@ def fixed_driver(suite_name, benchmark_names, iterations):
 """.encode()
 
 
-def measure_v8(qjs, v8_root: Path, case, iterations, out: Path, top):
+def measure_v8(tachyon, v8_root: Path, case, iterations, out: Path, top):
     code = v8_root / "v8-v7" if (v8_root / "v8-v7").is_dir() else v8_root
     body = (code / f"{case}.js").read_text()
     suite, benchmarks = declared_benchmarks(body, case)
@@ -217,7 +217,7 @@ def measure_v8(qjs, v8_root: Path, case, iterations, out: Path, top):
     script = out / f"{case}.js"
     script.write_text((code / "base.js").read_text() + "\n" + body + "\n" + driver)
     data = out / f"{case}.callgrind"
-    stdout = callgrind(qjs, script, data, cache_sim=True)
+    stdout = callgrind(tachyon, script, data, cache_sim=True)
     marker = f"{MARKER}:{suite}:{len(benchmarks)}:{iterations}:{len(benchmarks) * iterations}"
     if stdout.strip() != marker:
         sys.exit(f"{case}: unexpected output {stdout[-300:]!r}")
@@ -241,7 +241,7 @@ def v8_cases(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="bench.py probes", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--qjs", required=True, help="ordinary release qjs (with symbols)")
+    parser.add_argument("--tachyon", required=True, help="ordinary release tachyon (with symbols)")
     parser.add_argument("--n", type=int, default=100_000)
     parser.add_argument("--probe", action="append", choices=list(PROBES),
                         help="limit to these probes (empty_loop is always included)")
@@ -258,10 +258,10 @@ def main(argv=None):
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=False)
     names = ["empty_loop"] + [p for p in (args.probe or PROBES) if p != "empty_loop"]
-    report = {"n": args.n, "qjs": args.qjs, "probes": {}, "v8": {}}
+    report = {"n": args.n, "tachyon": args.tachyon, "probes": {}, "v8": {}}
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        probe_jobs = {name: pool.submit(measure_probe, args.qjs, name, args.n, out) for name in names}
-        v8_jobs = {case: pool.submit(measure_v8, args.qjs, args.v8, case, iterations, out, args.top)
+        probe_jobs = {name: pool.submit(measure_probe, args.tachyon, name, args.n, out) for name in names}
+        v8_jobs = {case: pool.submit(measure_v8, args.tachyon, args.v8, case, iterations, out, args.top)
                    for case, iterations in (v8_cases(args) if args.v8 else ())}
         for name, job in probe_jobs.items():
             report["probes"][name] = job.result()

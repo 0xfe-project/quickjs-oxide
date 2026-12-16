@@ -1,13 +1,12 @@
-//! `qjs`: the command-line interpreter. Its options are QuickJS's `qjs`'s,
+//! `tachyon`: the command-line interpreter. It provides script and module execution,
 //! plus the core's measurement and test options.
 
-use quickjs_oxide::QUICKJS_COMPAT_VERSION;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     Context, DebugInfoMode, HeapLimits, JsString, ModuleImportAttributes, ModuleLoader,
-    ModuleScope, ModuleSource, NativeErrorKind, PromiseState, QjsHelpers, Runtime, RuntimeError,
-    RuntimeOptions, Value, declare_thread_stack, number_to_string, quickjs_detect_module_bytes,
+    ModuleScope, ModuleSource, NativeErrorKind, PromiseState, CliHelpers, Runtime, RuntimeError,
+    RuntimeOptions, Value, declare_thread_stack, number_to_string, reference_detect_module_bytes,
 };
-use quickjs_oxide_host::SystemHost;
+use tachyon_host::SystemHost;
 use std::io::Write as _;
 use std::process::ExitCode;
 
@@ -35,7 +34,7 @@ const EVALUATION_STACK_SIZE: usize = 256 * 1024 * 1024;
 const EVALUATION_STACK_SIZE: usize = 32 * 1024 * 1024;
 
 const USAGE: &str = "\
-usage: qjs [options] [file [args]]
+usage: tachyon [options] [file [args]]
   -e, --eval EXPR       evaluate EXPR
   -m, --module          load as an ES module
       --script          load as a script
@@ -45,7 +44,7 @@ usage: qjs [options] [file [args]]
       --print-result    print the script completion value
   -q, --quit            create the runtime and exit
       --std             define load and read
-  -v, --version         show version and compatibility target
+  -v, --version         show Tachyon version
 memory and measurement:
       --heap-cap-mib N  cap the heap at N MiB
       --min-heap-mib N  reserved heap budget floor (default 1)
@@ -65,7 +64,7 @@ Test262:
 /// on the worker thread for its whole lifetime.
 fn run_on_evaluation_stack(task: impl FnOnce() -> ExitCode + Send + 'static) -> ExitCode {
     let handle = match std::thread::Builder::new()
-        .name("qjs-evaluation".to_owned())
+        .name("tachyon-evaluation".to_owned())
         .stack_size(EVALUATION_STACK_SIZE)
         .spawn(|| {
             declare_thread_stack(EVALUATION_STACK_SIZE);
@@ -73,7 +72,7 @@ fn run_on_evaluation_stack(task: impl FnOnce() -> ExitCode + Send + 'static) -> 
         }) {
         Ok(handle) => handle,
         Err(error) => {
-            eprintln!("qjs: unable to start evaluation thread: {error}");
+            eprintln!("tachyon: unable to start evaluation thread: {error}");
             return ExitCode::from(1);
         }
     };
@@ -120,9 +119,8 @@ impl Options {
 
 fn version() -> ExitCode {
     println!(
-        "quickjs-oxide {} (QuickJS {} compatibility target)",
-        env!("CARGO_PKG_VERSION"),
-        QUICKJS_COMPAT_VERSION
+        "Tachyon {}",
+        env!("CARGO_PKG_VERSION")
     );
     ExitCode::SUCCESS
 }
@@ -139,7 +137,7 @@ fn main() -> ExitCode {
     match parse_and_run(&args) {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("qjs: {message}");
+            eprintln!("tachyon: {message}");
             ExitCode::from(2)
         }
     }
@@ -408,7 +406,7 @@ fn import_meta(url: &str, is_main: bool) -> Vec<(String, Value)> {
 }
 
 fn is_module_file(filename: &str, source: &[u8]) -> bool {
-    filename.ends_with(".mjs") || quickjs_detect_module_bytes(source)
+    filename.ends_with(".mjs") || reference_detect_module_bytes(source)
 }
 
 fn evaluate(request: &EvaluationRequest) -> ExitCode {
@@ -419,17 +417,17 @@ fn evaluate(request: &EvaluationRequest) -> ExitCode {
         runtime.set_debug_info_mode(options.debug_info)?;
         runtime.set_gc_stress(options.gc_stress)?;
         runtime.set_record_gc_pauses(options.gc_stats)?;
-        // QuickJS's `qjs` main thread may not block (`Atomics.wait` throws);
+        // The upstream CLI's main thread may not block (`Atomics.wait` throws);
         // `--cannot-block` keeps that explicit for the Test262 shells.
         let _ = options.cannot_block;
         runtime.set_can_block(false)?;
-        // Upstream qjs installs its filesystem loader for every process,
+        // The upstream CLI installs its filesystem loader for every process,
         // including Script-goal `-e`, so dynamic import has the same host
         // boundary everywhere.
         runtime.set_module_loader(FileModuleLoader)?;
         // `js_std_promise_rejection_tracker`.
         runtime.set_track_rejections(options.dump_unhandled_rejection)?;
-        context.install_qjs_helpers(&QjsHelpers {
+        context.install_tachyon_helpers(&CliHelpers {
             std: options.std,
             script_args: Some(request.script_args.clone()),
         })?;
@@ -440,7 +438,7 @@ fn evaluate(request: &EvaluationRequest) -> ExitCode {
         Ok(())
     })();
     if let Err(error) = setup {
-        eprintln!("qjs: {error}");
+        eprintln!("tachyon: {error}");
         return ExitCode::FAILURE;
     }
     if options.disassemble {
@@ -521,7 +519,7 @@ fn report_unhandled_rejections(runtime: &Runtime) -> bool {
     let mut stderr = stderr.lock();
     for (_, reason) in &rejections {
         let _ = stderr.write_all(b"Possibly unhandled promise rejection: ");
-        match runtime.qjs_print_value_bytes(reason) {
+        match runtime.tachyon_print_value_bytes(reason) {
             Ok(text) => {
                 let _ = stderr.write_all(&text);
             }
@@ -606,7 +604,7 @@ fn report_runtime_error(error: &RuntimeError) {
 fn report_exception(runtime: &Runtime, exception: &Value) {
     let stderr = std::io::stderr();
     let mut stderr = stderr.lock();
-    match runtime.qjs_print_value_bytes(exception).ok() {
+    match runtime.tachyon_print_value_bytes(exception).ok() {
         Some(text) => {
             let _ = stderr.write_all(&text);
             let _ = stderr.write_all(b"\n");
@@ -644,7 +642,7 @@ fn report_statistics(runtime: &Runtime, options: &Options) {
 #[cfg(test)]
 mod tests {
     use super::format_exception;
-    use quickjs_oxide::engine::api::core::{
+    use tachyon::engine::api::core::{
         AccessorValue, CallableRef, DescriptorField, JsString, OrdinaryPropertyDescriptor, Runtime,
         Value,
     };
@@ -671,7 +669,7 @@ mod tests {
 
     #[test]
     fn error_dump_uses_raw_shadowing_and_never_executes_getters() {
-        let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+        let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
         let context = runtime.context();
         let Value::Object(error) = context.eval("new Error(\"boom\")").unwrap() else {
             panic!("Error constructor did not return an object");
@@ -728,7 +726,7 @@ mod tests {
 
     #[test]
     fn error_dump_reads_exactly_one_raw_prototype_level() {
-        let runtime = Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default());
+        let runtime = Runtime::new_with_host_services(tachyon_host::SystemHost::default());
         let context = runtime.context();
         let Value::Object(error) = context.eval("new Error()").unwrap() else {
             panic!("Error constructor did not return an object");

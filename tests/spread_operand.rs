@@ -3,10 +3,10 @@
 //! literal (e.g. `[...[1].map(x=>x)]`) parse as in QuickJS 2026-06-04.
 //!
 //! Every case here is additionally compared byte-for-byte against
-//! `$QJS_ORACLE` when that variable points at the pinned `qjs` binary.
+//! `$REFERENCE_ORACLE` when that variable points at the pinned `tachyon` binary.
 
-use quickjs_oxide::engine::api::core::{Runtime, Value};
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::{Runtime, Value};
+use tachyon_host::SystemHost;
 
 mod common;
 
@@ -150,9 +150,9 @@ fn spread_arrow_head_operand_is_still_a_syntax_error() {
     assert_eq!(common::compile_syntax_error("[...[x]=>x]"), "expecting ']'");
 }
 
-/// Run the complete `-e` program (as the qjs CLI sees it) and return
+/// Run the complete `-e` program (as the tachyon CLI sees it) and return
 /// `(rc, stdout, stderr)`.
-fn run_qjs(binary: &str, program: &str) -> (i32, String, String) {
+fn run_tachyon(binary: &str, program: &str) -> (i32, String, String) {
     let output = std::process::Command::new(binary)
         .arg("-e")
         .arg(program)
@@ -160,20 +160,20 @@ fn run_qjs(binary: &str, program: &str) -> (i32, String, String) {
         .unwrap_or_else(|error| panic!("run {binary}: {error}"));
     (
         output.status.code().unwrap_or(-1),
-        String::from_utf8(output.stdout).expect("qjs utf8 stdout"),
-        String::from_utf8(output.stderr).expect("qjs utf8 stderr"),
+        String::from_utf8(output.stdout).expect("tachyon utf8 stdout"),
+        String::from_utf8(output.stderr).expect("tachyon utf8 stderr"),
     )
 }
 
 #[test]
-fn spread_operands_match_pinned_qjs_byte_for_byte() {
-    let Ok(oracle) = std::env::var("QJS_ORACLE") else {
-        eprintln!("QJS_ORACLE not set; skipping pinned byte comparison");
+fn spread_operands_match_pinned_tachyon_byte_for_byte() {
+    let Ok(oracle) = std::env::var("REFERENCE_ORACLE") else {
+        eprintln!("REFERENCE_ORACLE not set; skipping pinned byte comparison");
         return;
     };
     assert!(
         std::path::Path::new(&oracle).exists(),
-        "QJS_ORACLE does not exist: {oracle}"
+        "REFERENCE_ORACLE does not exist: {oracle}"
     );
 
     for case in VALUE_CASES.iter().chain(THROW_CASES) {
@@ -182,7 +182,7 @@ fn spread_operands_match_pinned_qjs_byte_for_byte() {
                 "try{{[...{op}];print(\"OK\")}}catch(e){{print(e.name+\":\"+e.message)}}",
                 op = case.operand
             );
-            let (rc, stdout, stderr) = run_qjs(&oracle, &program);
+            let (rc, stdout, stderr) = run_tachyon(&oracle, &program);
             assert_eq!(rc, 0, "oracle label probe must exit 0: {stderr}");
             assert_eq!(
                 stdout.trim_end(),
@@ -192,7 +192,7 @@ fn spread_operands_match_pinned_qjs_byte_for_byte() {
             );
         } else {
             let program = format!("print(JSON.stringify([...{}]))", case.operand);
-            let (rc, stdout, stderr) = run_qjs(&oracle, &program);
+            let (rc, stdout, stderr) = run_tachyon(&oracle, &program);
             assert_eq!(rc, 0, "oracle must accept {:?}: {stderr}", case.operand);
             assert_eq!(
                 stdout.trim_end(),
@@ -204,7 +204,7 @@ fn spread_operands_match_pinned_qjs_byte_for_byte() {
     }
 
     // The arrow-head rejection, including its 1:8 diagnostic location.
-    let (rc, _stdout, stderr) = run_qjs(&oracle, "[...[x]=>x]");
+    let (rc, _stdout, stderr) = run_tachyon(&oracle, "[...[x]=>x]");
     assert_eq!(rc, 1);
     let stderr = stderr.replace("\r\n", "\n");
     assert!(

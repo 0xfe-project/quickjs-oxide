@@ -19,7 +19,7 @@ const html = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const page = `<!doctype html>
 <meta charset="utf-8">
-<title>quickjs-oxide has moved</title>
+<title>tachyon has moved</title>
 <link rel="canonical" href="${html(site)}">
 <script>
   const old = ${JSON.stringify(oldPath.replace(/\/$/, ""))};
@@ -27,7 +27,7 @@ const page = `<!doctype html>
   location.replace(new URL(rest + location.search + location.hash, ${JSON.stringify(site)}));
 </script>
 <noscript><meta http-equiv="refresh" content="0; url=${html(site)}"></noscript>
-<p>quickjs-oxide has moved to <a href="${html(site)}">${html(site)}</a>.</p>
+<p>tachyon has moved to <a href="${html(site)}">${html(site)}</a>.</p>
 `;
 
 mkdirSync(out, { recursive: true });

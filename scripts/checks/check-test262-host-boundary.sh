@@ -17,8 +17,8 @@ die() {
 command -v cargo >/dev/null 2>&1 || die "cargo is required"
 command -v python3 >/dev/null 2>&1 || die "python3 is required"
 
-metadata=$(mktemp "${TMPDIR:-/tmp}/quickjs-oxide-metadata.XXXXXX")
-fake_runner=$(mktemp "${TMPDIR:-/tmp}/quickjs-oxide-fake-runner.XXXXXX")
+metadata=$(mktemp "${TMPDIR:-/tmp}/tachyon-metadata.XXXXXX")
+fake_runner=$(mktemp "${TMPDIR:-/tmp}/tachyon-fake-runner.XXXXXX")
 fake_runner_marker=$fake_runner.invoked
 trap 'rm -f -- "$metadata" "$fake_runner" "$fake_runner_marker"' EXIT
 cargo metadata --locked --format-version 1 --no-deps > "$metadata"

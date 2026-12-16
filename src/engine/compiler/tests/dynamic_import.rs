@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn dynamic_import_keyword_edges_preserve_quickjs_diagnostics_and_spans() {
+fn dynamic_import_keyword_edges_preserve_reference_diagnostics_and_spans() {
     for (source, message, line, column) in [
         (
             r#"im\u0070ort("module")"#,
@@ -41,7 +41,7 @@ fn dynamic_import_keyword_edges_preserve_quickjs_diagnostics_and_spans() {
 }
 
 #[test]
-fn dynamic_import_retains_quickjs_specifier_and_options_stack_shape() {
+fn dynamic_import_retains_reference_specifier_and_options_stack_shape() {
     for (source, expected_options) in [
         ("import(20)", None),
         ("import(20,)", None),

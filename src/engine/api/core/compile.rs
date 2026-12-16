@@ -2,8 +2,8 @@
 //! scripts, `eval` code and modules are compiled by the
 //! shared front end and lowered to register code in the running runtime.
 
-use oxide_core::vm::compile::{CompileError, CompileKind, CompileRequest, Compiler};
-use oxide_core::vm::module::ModuleSource;
+use tachyon_core::vm::compile::{CompileError, CompileKind, CompileRequest, Compiler};
+use tachyon_core::vm::module::ModuleSource;
 
 use crate::engine::api::error::{Error, ErrorKind};
 use crate::engine::code::debug::DebugInfoMode;
@@ -15,13 +15,13 @@ use crate::engine::compiler::{
 use crate::source::SourceText;
 
 /// The core's error kind for a front-end error.
-pub(crate) fn core_error_kind(error: &Error) -> oxide_core::ErrorKind {
+pub(crate) fn core_error_kind(error: &Error) -> tachyon_core::ErrorKind {
     match error.kind() {
-        ErrorKind::Syntax => oxide_core::ErrorKind::Syntax,
-        ErrorKind::Range => oxide_core::ErrorKind::Range,
-        ErrorKind::Reference => oxide_core::ErrorKind::Reference,
-        ErrorKind::Type => oxide_core::ErrorKind::Type,
-        _ => oxide_core::ErrorKind::Internal,
+        ErrorKind::Syntax => tachyon_core::ErrorKind::Syntax,
+        ErrorKind::Range => tachyon_core::ErrorKind::Range,
+        ErrorKind::Reference => tachyon_core::ErrorKind::Reference,
+        ErrorKind::Type => tachyon_core::ErrorKind::Type,
+        _ => tachyon_core::ErrorKind::Internal,
     }
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn syntax_location(error: &Error, source: &[u8]) -> Option<(u32, u32)
         return None;
     }
     let span = error.span()?;
-    crate::source::coordinates::QuickJsSourceLocator::from_bytes(source)
+    crate::source::coordinates::SourceLocator::from_bytes(source)
         .locate_byte_offset(span.start.byte_offset)
         .ok()?
         .one_based()
@@ -51,8 +51,8 @@ pub(crate) fn front_compile_error(error: &Error, source: &[u8], filename: &str) 
 /// A lowering failure as the error the core throws.
 pub(crate) fn lower_compile_error(error: LowerError) -> CompileError {
     match error {
-        LowerError::Syntax(message) => CompileError::new(oxide_core::ErrorKind::Syntax, message),
-        other => CompileError::new(oxide_core::ErrorKind::Internal, other.to_string()),
+        LowerError::Syntax(message) => CompileError::new(tachyon_core::ErrorKind::Syntax, message),
+        other => CompileError::new(tachyon_core::ErrorKind::Internal, other.to_string()),
     }
 }
 
@@ -88,9 +88,9 @@ fn eval_debug_info() -> DebugInfoMode {
 pub(crate) fn compile_for_core(
     compiler: &mut Compiler<'_>,
     request: &CompileRequest<'_>,
-) -> Result<oxide_core::ObjectId, CompileError> {
+) -> Result<tachyon_core::ObjectId, CompileError> {
     let source = SourceText::try_from_utf16(request.source.iter().copied())
-        .map_err(|error| CompileError::new(oxide_core::ErrorKind::Range, error.to_string()))?;
+        .map_err(|error| CompileError::new(tachyon_core::ErrorKind::Range, error.to_string()))?;
     let debug_info = eval_debug_info();
     let compiled = match request.kind {
         CompileKind::Script => {
@@ -159,12 +159,12 @@ pub(crate) fn compile_module(
     name: &str,
     source: &[u8],
     debug_info: DebugInfoMode,
-) -> Result<(ModuleSource, oxide_core::CodeUnitId), ModuleCompileError> {
-    let failure = |kind: oxide_core::ErrorKind, message: String| {
+) -> Result<(ModuleSource, tachyon_core::CodeUnitId), ModuleCompileError> {
+    let failure = |kind: tachyon_core::ErrorKind, message: String| {
         ModuleCompileError::Core(CompileError::new(kind, message))
     };
     let module_name = crate::engine::value::JsString::try_from_utf8(name)
-        .map_err(|error| failure(oxide_core::ErrorKind::Internal, error.to_string()))?;
+        .map_err(|error| failure(tachyon_core::ErrorKind::Internal, error.to_string()))?;
     let module = crate::engine::compiler::compile_unlinked_module_bytes_with_name(
         source,
         module_name,
@@ -178,7 +178,7 @@ pub(crate) fn compile_module(
 /// `$262.agent.start`'s runner: an agent's script and then its jobs.
 #[cfg(feature = "test262-host")]
 pub(crate) fn run_agent_script(
-    runtime: &mut oxide_core::Runtime,
+    runtime: &mut tachyon_core::Runtime,
     source: &str,
 ) -> Result<(), String> {
     let lowered = compile_script(
@@ -191,12 +191,12 @@ pub(crate) fn run_agent_script(
         ScriptCompileError::Front(error) => error.to_string(),
         ScriptCompileError::Lower(error) => error.to_string(),
     })?;
-    let function = oxide_core::Value::object(lowered.function);
+    let function = tachyon_core::Value::object(lowered.function);
     let handle = runtime.hold(function);
     let mut result = runtime.run_script(lowered.function);
     runtime.release(handle);
     if result.is_ok() {
-        result = runtime.run_jobs().map(|()| oxide_core::Value::UNDEFINED);
+        result = runtime.run_jobs().map(|()| tachyon_core::Value::UNDEFINED);
     }
     result.map(drop).map_err(|thrown| {
         runtime

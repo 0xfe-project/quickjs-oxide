@@ -191,7 +191,7 @@ impl Iterator for BorrowedUtf16Units<'_> {
 
 impl ExactSizeIterator for BorrowedUtf16Units<'_> {}
 
-struct QuickJsUtf8Bytes {
+struct ReferenceUtf8Bytes {
     units: std::iter::Peekable<Utf16Units>,
     cesu8: bool,
     pending: [u8; 4],
@@ -367,7 +367,7 @@ impl ExactSizeIterator for Utf16Units {
 
 impl FusedIterator for Utf16Units {}
 
-impl QuickJsUtf8Bytes {
+impl ReferenceUtf8Bytes {
     fn new(string: &JsString, cesu8: bool) -> Self {
         Self {
             units: Utf16Units::new(string).peekable(),
@@ -379,7 +379,7 @@ impl QuickJsUtf8Bytes {
     }
 }
 
-impl Iterator for QuickJsUtf8Bytes {
+impl Iterator for ReferenceUtf8Bytes {
     type Item = u8;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -405,13 +405,13 @@ impl Iterator for QuickJsUtf8Bytes {
         } else {
             u32::from(unit)
         };
-        self.pending_len = encode_quickjs_utf8(&mut self.pending, code_point);
+        self.pending_len = encode_reference_utf8(&mut self.pending, code_point);
         self.pending_index = 1;
         Some(self.pending[0])
     }
 }
 
-impl FusedIterator for QuickJsUtf8Bytes {}
+impl FusedIterator for ReferenceUtf8Bytes {}
 
 impl NativeErrorMessage {
     pub fn to_js_string(&self) -> Result<JsString, JsStringError> {
@@ -476,7 +476,7 @@ impl JsString {
         if let Some(hash) = self.0.content_hash.get() {
             return hash;
         }
-        let hash = self.quickjs_hash(0);
+        let hash = self.reference_hash(0);
         self.0.content_hash.set(Some(hash));
         hash
     }
@@ -589,13 +589,13 @@ impl JsString {
                 continue;
             }
 
-            match decode_quickjs_utf8(&value[index..]) {
+            match decode_reference_utf8(&value[index..]) {
                 Some((code_point, consumed)) if code_point <= 0x10_ffff => {
                     output.push_code_point(code_point)?;
                     index += consumed;
                 }
                 Some(_) | None => {
-                    index = skip_quickjs_invalid_utf8(value, index);
+                    index = skip_reference_invalid_utf8(value, index);
                     output.push_code_point(0xfffd)?;
                 }
             }
@@ -859,7 +859,7 @@ impl JsString {
         }
     }
 
-    fn quickjs_hash(&self, seed: u32) -> u32 {
+    fn reference_hash(&self, seed: u32) -> u32 {
         let step = |hash: u32, unit: u16| hash.wrapping_mul(263).wrapping_add(u32::from(unit));
         match self.0.data() {
             StringData::Latin1(units) => units.iter().copied().map(u16::from).fold(seed, step),
@@ -1442,14 +1442,14 @@ impl JsString {
     /// # Errors
     /// Returns [`TryReserveError`] if the output buffer cannot be reserved.
     pub fn try_to_wtf8_bytes(&self) -> Result<Vec<u8>, TryReserveError> {
-        self.try_to_quickjs_utf8_bytes(false)
+        self.try_to_reference_utf8_bytes(false)
     }
 
     /// Append the WTF-8 bytes exposed by `JS_ToCStringLen2(..., false)` to an
     /// existing buffer while preserving the same rope-linearization side
     /// effect as [`Self::try_to_wtf8_bytes`].
     pub fn try_append_wtf8_bytes(&self, output: &mut Vec<u8>) -> Result<(), TryReserveError> {
-        self.try_append_quickjs_utf8_bytes(output, false)
+        self.try_append_reference_utf8_bytes(output, false)
     }
 
     /// Encode the byte slice exposed by QuickJS `JS_ToCStringLen2` when its
@@ -1463,16 +1463,16 @@ impl JsString {
     /// # Errors
     /// Returns [`TryReserveError`] if the output buffer cannot be reserved.
     pub fn try_to_cesu8_bytes(&self) -> Result<Vec<u8>, TryReserveError> {
-        self.try_to_quickjs_utf8_bytes(true)
+        self.try_to_reference_utf8_bytes(true)
     }
 
-    fn try_to_quickjs_utf8_bytes(&self, cesu8: bool) -> Result<Vec<u8>, TryReserveError> {
+    fn try_to_reference_utf8_bytes(&self, cesu8: bool) -> Result<Vec<u8>, TryReserveError> {
         let mut output = Vec::new();
-        self.try_append_quickjs_utf8_bytes(&mut output, cesu8)?;
+        self.try_append_reference_utf8_bytes(&mut output, cesu8)?;
         Ok(output)
     }
 
-    fn try_append_quickjs_utf8_bytes(
+    fn try_append_reference_utf8_bytes(
         &self,
         output: &mut Vec<u8>,
         cesu8: bool,
@@ -1481,16 +1481,16 @@ impl JsString {
         // root keeps its rope identity, but later diagnostics observe one
         // logical leaf instead of the former tree boundary.
         let value = self.linearize();
-        let encoded_len = quickjs_utf8_length(value.utf16_units(), cesu8);
+        let encoded_len = reference_utf8_length(value.utf16_units(), cesu8);
         let initial_len = output.len();
         output.try_reserve_exact(encoded_len)?;
-        output.extend(QuickJsUtf8Bytes::new(&value, cesu8));
+        output.extend(ReferenceUtf8Bytes::new(&value, cesu8));
         debug_assert_eq!(output.len(), initial_len + encoded_len);
         Ok(())
     }
 
     pub fn wtf8_bytes(&self) -> impl Iterator<Item = u8> {
-        QuickJsUtf8Bytes::new(self, false)
+        ReferenceUtf8Bytes::new(self, false)
     }
 
     pub fn push_c_string_to(&self, output: &mut NativeErrorMessage) {
@@ -1517,7 +1517,7 @@ impl JsString {
                 break;
             }
             let mut encoded = [0_u8; 4];
-            let encoded_len = encode_quickjs_utf8(&mut encoded, u32::from(unit));
+            let encoded_len = encode_reference_utf8(&mut encoded, u32::from(unit));
             scratch[len..len + encoded_len].copy_from_slice(&encoded[..encoded_len]);
             len += encoded_len;
         }
@@ -1541,7 +1541,7 @@ impl JsString {
     }
 }
 
-pub fn decode_quickjs_utf8(value: &[u8]) -> Option<(u32, usize)> {
+pub fn decode_reference_utf8(value: &[u8]) -> Option<(u32, usize)> {
     let first = *value.first()?;
     if first < 0x80 {
         return Some((u32::from(first), 1));
@@ -1570,7 +1570,7 @@ pub fn decode_quickjs_utf8(value: &[u8]) -> Option<(u32, usize)> {
     (code_point >= minimum).then_some((code_point, continuation_count + 1))
 }
 
-fn skip_quickjs_invalid_utf8(value: &[u8], mut index: usize) -> usize {
+fn skip_reference_invalid_utf8(value: &[u8], mut index: usize) -> usize {
     while value
         .get(index)
         .is_some_and(|byte| (0x80..=0xbf).contains(byte))
@@ -1589,7 +1589,7 @@ fn skip_quickjs_invalid_utf8(value: &[u8], mut index: usize) -> usize {
     index
 }
 
-fn quickjs_utf8_length(units: impl Iterator<Item = u16>, cesu8: bool) -> usize {
+fn reference_utf8_length(units: impl Iterator<Item = u16>, cesu8: bool) -> usize {
     let mut units = units.peekable();
     let mut length = 0;
     while let Some(unit) = units.next() {
@@ -1612,7 +1612,7 @@ fn quickjs_utf8_length(units: impl Iterator<Item = u16>, cesu8: bool) -> usize {
     length
 }
 
-fn encode_quickjs_utf8(output: &mut [u8; 4], code_point: u32) -> usize {
+fn encode_reference_utf8(output: &mut [u8; 4], code_point: u32) -> usize {
     match code_point {
         0x0000..=0x007f => {
             output[0] = code_point as u8;
@@ -1760,7 +1760,7 @@ impl PrimitiveValue {
 /// `Number::toString(value, 10)`, as the core prints it.
 #[must_use]
 pub fn number_to_string(value: f64) -> String {
-    oxide_core::vm::radix::to_string_radix(value, 10)
+    tachyon_core::vm::radix::to_string_radix(value, 10)
 }
 
 pub(super) const fn is_ecmascript_whitespace(unit: u16) -> bool {
@@ -2043,7 +2043,7 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_byte_constructor_preserves_wtf8_and_invalid_skip_rules() {
+    fn reference_byte_constructor_preserves_wtf8_and_invalid_skip_rules() {
         let cases = [
             (vec![], vec![]),
             (vec![0x00, 0x41], vec![0x0000, 0x0041]),
@@ -2089,7 +2089,7 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_byte_exports_distinguish_wtf8_from_cesu8_and_roundtrip_utf16() {
+    fn reference_byte_exports_distinguish_wtf8_from_cesu8_and_roundtrip_utf16() {
         let value = JsString::try_from_utf16([
             0x0041, 0x0000, 0x00e9, 0x0800, 0xd800, 0x0042, 0xdc00, 0xd83d, 0xde00,
         ])
@@ -2169,7 +2169,7 @@ mod tests {
     }
 
     #[test]
-    fn utf16_index_code_point_and_well_formed_helpers_preserve_quickjs_rules() {
+    fn utf16_index_code_point_and_well_formed_helpers_preserve_reference_rules() {
         let text = JsString::try_from_utf16([0x41, 0xd83d, 0xde80, 0xd800, 0x42, 0xdc00]).unwrap();
         assert_eq!(text.code_unit_at(0), Some(0x41));
         assert_eq!(text.code_unit_at(6), None);
@@ -2188,7 +2188,7 @@ mod tests {
     }
 
     #[test]
-    fn sub_string_linearizes_ranges_and_preserves_quickjs_width_rules() {
+    fn sub_string_linearizes_ranges_and_preserves_reference_width_rules() {
         let latin1 = JsString::from_static("abcdef");
         let latin1_full = latin1.sub_string(0, latin1.len());
         assert!(latin1_full.same_representation(&latin1));
@@ -2234,7 +2234,7 @@ mod tests {
     }
 
     #[test]
-    fn repeat_builds_one_flat_string_with_quickjs_width_and_limit_rules() {
+    fn repeat_builds_one_flat_string_with_reference_width_and_limit_rules() {
         let latin1 = JsString::from_static("ab");
         let repeated = latin1.repeat_with_limit(3, JsString::MAX_LEN).unwrap();
         assert_eq!(repeated, JsString::from_static("ababab"));
@@ -2286,7 +2286,7 @@ mod tests {
     }
 
     #[test]
-    fn pad_uses_quickjs_order_width_limit_and_recoverable_reservations() {
+    fn pad_uses_reference_order_width_limit_and_recoverable_reservations() {
         let source = JsString::from_static("ab");
         let filler = JsString::from_static("xy");
         assert_eq!(
@@ -2363,7 +2363,7 @@ mod tests {
     }
 
     #[test]
-    fn trim_uses_quickjs_whitespace_width_identity_and_reservation_rules() {
+    fn trim_uses_reference_whitespace_width_identity_and_reservation_rules() {
         let whitespace = [
             0x0009, 0x000a, 0x000b, 0x000c, 0x000d, 0x0020, 0x00a0, 0x1680, 0x2000, 0x2001, 0x2002,
             0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f,
@@ -2453,7 +2453,7 @@ mod tests {
     }
 
     #[test]
-    fn rope_thresholds_fringe_merges_and_content_identity_match_quickjs() {
+    fn rope_thresholds_fringe_merges_and_content_identity_match_reference() {
         let flat_8192 = JsString::try_from_utf8(&"a".repeat(8192)).unwrap();
         let short_512 = JsString::try_from_utf8(&"b".repeat(512)).unwrap();
         let merged_flat = flat_8192.try_concat(&short_512).unwrap();
@@ -2570,7 +2570,7 @@ mod tests {
     }
 
     #[test]
-    fn rope_rebalances_and_reaches_the_quickjs_length_guard_without_flattening() {
+    fn rope_rebalances_and_reaches_the_reference_length_guard_without_flattening() {
         let marker_chunk = |index: usize| {
             let marker = char::from(b'A' + u8::try_from(index % 26).unwrap());
             JsString::try_from_utf8(&marker.to_string().repeat(8193)).unwrap()

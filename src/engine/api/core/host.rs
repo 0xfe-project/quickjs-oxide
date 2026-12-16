@@ -1,6 +1,6 @@
 //! Process-backed host services for the embedding API.
 
-use oxide_core::host::{Monotonic, RejectionEvent, Stream};
+use tachyon_core::host::{Monotonic, RejectionEvent, Stream};
 
 /// The embedder's services. Every method has a default suitable for a
 /// standalone runtime: the process's streams, the system clock and UTC.
@@ -55,12 +55,12 @@ pub trait Host {
     /// the runtime also keeps every unhandled rejected promise alive in
     /// [`Runtime::unhandled_rejections`](super::Runtime::unhandled_rejections).
     /// The default ignores the event.
-    fn promise_rejection(&mut self, event: RejectionEvent, promise: oxide_core::Value) {
+    fn promise_rejection(&mut self, event: RejectionEvent, promise: tachyon_core::Value) {
         let _ = (event, promise);
     }
 
     /// The text of the file at `path`, for the CLI's `load` and `read`
-    /// (`qjs --std`). The default reads the process's file system.
+    /// (`tachyon --std`). The default reads the process's file system.
     fn read_file(&mut self, path: &str) -> Option<String> {
         std::fs::read_to_string(path).ok()
     }
@@ -98,7 +98,7 @@ pub trait Host {
     }
 
     /// Adapts these services for a raw core runtime without allocating.
-    fn into_core(self) -> impl oxide_core::host::Host
+    fn into_core(self) -> impl tachyon_core::host::Host
     where
         Self: Sized,
     {
@@ -123,7 +123,7 @@ impl Host for SystemHost {}
 /// Keeps the std defaults at the embedding boundary without another trait object.
 pub(super) struct Hosted<H>(pub H);
 
-impl<H: Host> oxide_core::host::Host for Hosted<H> {
+impl<H: Host> tachyon_core::host::Host for Hosted<H> {
     fn write(&mut self, stream: Stream, text: &[u8]) {
         self.0.write(stream, text);
     }
@@ -140,7 +140,7 @@ impl<H: Host> oxide_core::host::Host for Hosted<H> {
         self.0.random_seed()
     }
 
-    fn promise_rejection(&mut self, event: RejectionEvent, promise: oxide_core::Value) {
+    fn promise_rejection(&mut self, event: RejectionEvent, promise: tachyon_core::Value) {
         self.0.promise_rejection(event, promise);
     }
 

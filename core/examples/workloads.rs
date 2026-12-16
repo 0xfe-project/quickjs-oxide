@@ -21,10 +21,10 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::heap::object::ObjectKind;
-use oxide_core::host::{Host, Monotonic};
-use oxide_core::{Heap, Intrinsic, ObjectId, PropertyFlags, PropertyKey, Runtime, Value};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::heap::object::ObjectKind;
+use tachyon_core::host::{Host, Monotonic};
+use tachyon_core::{Heap, Intrinsic, ObjectId, PropertyFlags, PropertyKey, Runtime, Value};
 
 const DEFAULT: PropertyFlags = PropertyFlags::DEFAULT;
 

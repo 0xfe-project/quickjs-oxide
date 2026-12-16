@@ -1,7 +1,7 @@
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::string_units;
 use crate::runtime_oracle::eval_object;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     CompleteOrdinaryPropertyDescriptor, Context, DescriptorField, ObjectRef,
     OrdinaryPropertyDescriptor, Runtime, Value, number_to_string,
 };
@@ -31,8 +31,8 @@ const HOST_SNAPSHOT_CASES: &[(&str, &str)] = &[
 ];
 
 #[test]
-fn array_host_own_keys_and_descriptors_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("Array host descriptor differential");
+fn array_host_own_keys_and_descriptors_match_pinned_reference() {
+    let oracle = require_reference_oracle!("Array host descriptor differential");
     for &(description, source) in HOST_SNAPSHOT_CASES {
         let expected = oracle_snapshot(&oracle, source, description);
         let (runtime, mut context) = host_runtime_context();
@@ -46,8 +46,8 @@ fn array_host_own_keys_and_descriptors_match_pinned_quickjs() {
 }
 
 #[test]
-fn array_constructor_graph_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("Array constructor graph differential");
+fn array_constructor_graph_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("Array constructor graph differential");
     let expected = oracle_constructor_graph(&oracle);
     let (runtime, mut context) = host_runtime_context();
     assert_eq!(
@@ -59,7 +59,7 @@ fn array_constructor_graph_matches_pinned_quickjs() {
 
 #[test]
 fn array_host_definitions_use_array_set_length_semantics() {
-    let oracle = require_qjs_oracle!("Array host mutation differential");
+    let oracle = require_reference_oracle!("Array host mutation differential");
     let expected = oracle_host_mutation(&oracle);
     let (runtime, mut context) = host_runtime_context();
     assert_eq!(

@@ -82,7 +82,7 @@ fn try_catch_lowering_keeps_parameter_and_body_scopes_distinct() {
 }
 
 #[test]
-fn catch_binding_conflicts_and_var_initializer_follow_quickjs() {
+fn catch_binding_conflicts_and_var_initializer_follow_reference() {
     for (source, keyword) in [("catch (e) {}", "catch"), ("finally {}", "finally")] {
         let error = compile_unlinked_script(source).unwrap_err();
         assert_eq!(
@@ -241,7 +241,7 @@ fn catch_binding_patterns_compile_with_ordinary_lexical_provenance() {
 }
 
 #[test]
-fn catch_binding_pattern_diagnostics_follow_quickjs() {
+fn catch_binding_pattern_diagnostics_follow_reference() {
     for source in [
         "try {} catch ([value, value]) {}",
         "try {} catch ({first: value, second: value}) {}",

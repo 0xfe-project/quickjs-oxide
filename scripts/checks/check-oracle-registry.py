@@ -100,7 +100,7 @@ def case_inventory():
 
 
 def compiled_inventory(features=False, test_filter=None):
-    command = ['cargo', 'test', '--locked', '-p', 'quickjs-oxide-cli', '--test', 'oracle']
+    command = ['cargo', 'test', '--locked', '-p', 'tachyon-cli', '--test', 'oracle']
     if features:
         command += ['--features', 'test262-host']
     if test_filter:

@@ -3,7 +3,7 @@ use crate::runtime_observation::{
     exception_object, property_callable_with_read_context as property_callable,
     string_property_with_read_context as string_property,
 };
-use quickjs_oxide::engine::api::core::{Context, ObjectRef, Runtime, Value};
+use tachyon::engine::api::core::{Context, ObjectRef, Runtime, Value};
 
 // Pins the complete QuickJS 2026-06-04 Reflect intrinsic. In particular, the
 // construct-order vectors intentionally follow `js_reflect_construct` rather

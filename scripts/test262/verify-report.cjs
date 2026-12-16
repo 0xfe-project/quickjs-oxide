@@ -15,7 +15,7 @@ if (metadata.kind !== "metadata" || metadata.schema !== expectedSchema ||
     metadata.test262_patch_sha256 !== patch ||
     metadata.test262_config_sha256 !== config ||
     metadata.test262_metadata_sha256 !== metadataHash ||
-    metadata.oxide_profile_sha256 !== profileHash ||
+    metadata.tachyon_profile_sha256 !== profileHash ||
     (metadata.schema >= 4 &&
       metadata.negative_diagnostics_sha256 !== negativeDiagnosticsHash) ||
     (metadata.schema === 5 &&

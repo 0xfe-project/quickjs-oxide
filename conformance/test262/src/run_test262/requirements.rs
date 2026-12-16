@@ -3329,7 +3329,7 @@ mod tests {
         let root = Path::new("test/dynamic.js");
         let metadata = parse_metadata(ROOT_SOURCE).unwrap();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-dynamic-import-auth-{}-{}",
+            "tachyon-dynamic-import-auth-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -3436,7 +3436,7 @@ mod tests {
         let root = Path::new("test/static-dynamic.js");
         let metadata = parse_metadata(ROOT_SOURCE).unwrap();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-static-dynamic-import-auth-{}-{}",
+            "tachyon-static-dynamic-import-auth-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -3607,7 +3607,7 @@ mod tests {
         );
 
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-json-graph-{}-{}",
+            "tachyon-json-graph-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

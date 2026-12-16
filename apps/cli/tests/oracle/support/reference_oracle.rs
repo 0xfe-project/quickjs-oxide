@@ -3,7 +3,7 @@ use std::io::Write;
 
 use std::process::{Command, Stdio};
 
-const STDIN_SENTINEL: &str = "qjs-oxide-stdin";
+const STDIN_SENTINEL: &str = "tachyon-stdin";
 
 const COMPLETION_OBSERVER: &str = r#"
 if(os.platform==='win32')os.ttySetRaw(0);

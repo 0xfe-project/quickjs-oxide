@@ -1,8 +1,8 @@
-//! Rust embedding boundary: the API over `quickjs-oxide-core` lives in [`core`].
+//! Rust embedding boundary: the API over `tachyon-core` lives in [`core`].
 pub mod core;
 pub mod error;
 
-pub use crate::engine::compiler::lexer::quickjs_detect_module_bytes;
+pub use crate::engine::compiler::lexer::reference_detect_module_bytes;
 
 /// Declare that the current thread was spawned with `size` bytes of stack.
 ///

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Internal tachyon_abi_v1 C ABI over oxide-core for AOT-compiled functions"
+description = "Internal tachyon_abi_v1 C ABI over tachyon-core for AOT-compiled functions"
 
 include = ["/src", "/include", "/csrc", "/README.md"]
 
@@ -18,12 +18,12 @@ name = "tachyon_abi"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-oxide-core = { workspace = true }
-quickjs-oxide = { workspace = true }
+tachyon-core = { workspace = true }
+tachyon = { workspace = true }
 safer-ffi = { version = "0.1.13", default-features = false, features = ["alloc"] }
 
 [features]
 default = []
-gc-stress = ["oxide-core/gc-stress"]
+gc-stress = ["tachyon-core/gc-stress"]
 # Generates include/tachyon_abi_v1.h from the exported items.
 headers = ["safer-ffi/headers"]

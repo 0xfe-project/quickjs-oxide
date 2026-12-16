@@ -2,10 +2,10 @@
 //! (the root crate's corpus runs the others), and the runtime's call API.
 //! Passes under `--features gc-stress`.
 
-use oxide_core::bytecode::builder::UnitLayout;
-use oxide_core::bytecode::{CodeBuilder, CodeUnitId, Handler, Opcode, flags};
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::{ErrorKind, PropertyKey, Runtime, Value};
+use tachyon_core::bytecode::builder::UnitLayout;
+use tachyon_core::bytecode::{CodeBuilder, CodeUnitId, Handler, Opcode, flags};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::{ErrorKind, PropertyKey, Runtime, Value};
 
 fn runtime() -> Runtime {
     let mut runtime = Runtime::new(HeapLimits::default()).unwrap();
@@ -33,7 +33,7 @@ fn layout(registers: u16) -> UnitLayout {
 }
 
 /// Runs a unit tree with no constants as a script.
-fn run(runtime: &mut Runtime, root: CodeUnitId) -> Result<Value, oxide_core::Throw> {
+fn run(runtime: &mut Runtime, root: CodeUnitId) -> Result<Value, tachyon_core::Throw> {
     let tables: Vec<&[Value]> = runtime.units().tree(root).iter().map(|_| &[][..]).collect();
     let function = runtime.instantiate(root, &tables).unwrap();
     let handle = runtime.hold(Value::object(function));
@@ -304,7 +304,7 @@ fn a_method_callee_at_register_256_fits_the_reserved_window() {
 #[test]
 fn frameless_calls_still_poll_interrupts_without_loop_backedges() {
     struct Stop;
-    impl oxide_core::host::Host for Stop {
+    impl tachyon_core::host::Host for Stop {
         fn interrupt(&mut self) -> bool {
             true
         }

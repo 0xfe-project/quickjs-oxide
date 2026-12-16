@@ -3,7 +3,7 @@ use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::{drain, eval, integer, text};
 
 #[test]
-fn async_arrow_shape_source_and_await_match_pinned_quickjs() {
+fn async_arrow_shape_source_and_await_match_pinned_reference() {
     let (runtime, mut context) = host_runtime_context();
     assert_eq!(
         text(eval(
@@ -162,7 +162,7 @@ promise.then(undefined, function (error) {
 }
 
 #[test]
-fn async_arrow_contextual_tokens_match_pinned_quickjs() {
+fn async_arrow_contextual_tokens_match_pinned_reference() {
     const VALID: &[&str] = &[
         "var arrow = async await => 42; arrow().then(print);",
         r"var arrow = async aw\u0061it => 42; arrow().then(print);",
@@ -210,36 +210,36 @@ outer().then(function (middle) {
     ];
 
     for source in VALID {
-        let oxide = run(env!("CARGO_BIN_EXE_qjs").as_ref(), source);
+        let tachyon = run(env!("CARGO_BIN_EXE_tachyon").as_ref(), source);
         assert!(
-            oxide.status.success(),
-            "quickjs-oxide rejected a pinned QuickJS async-arrow edge {source:?}: {}",
-            String::from_utf8_lossy(&oxide.stderr)
+            tachyon.status.success(),
+            "tachyon rejected a pinned QuickJS async-arrow edge {source:?}: {}",
+            String::from_utf8_lossy(&tachyon.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&oxide.stdout), "42\n");
+        assert_eq!(String::from_utf8_lossy(&tachyon.stdout), "42\n");
     }
     for source in INVALID {
-        let oxide = run(env!("CARGO_BIN_EXE_qjs").as_ref(), source);
+        let tachyon = run(env!("CARGO_BIN_EXE_tachyon").as_ref(), source);
         assert!(
-            !oxide.status.success(),
-            "quickjs-oxide accepted an async-arrow edge rejected by pinned QuickJS: {source:?}"
+            !tachyon.status.success(),
+            "tachyon accepted an async-arrow edge rejected by pinned QuickJS: {source:?}"
         );
     }
 
-    let oracle = require_pinned_qjs_oracle!("async-arrow token differential");
+    let oracle = require_pinned_reference_oracle!("async-arrow token differential");
     for source in VALID {
-        let quickjs = run(&oracle, source);
+        let reference = run(&oracle, source);
         assert!(
-            quickjs.status.success(),
+            reference.status.success(),
             "pinned QuickJS rejected its recorded async-arrow edge {source:?}: {}",
-            String::from_utf8_lossy(&quickjs.stderr)
+            String::from_utf8_lossy(&reference.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&quickjs.stdout), "42\n");
+        assert_eq!(String::from_utf8_lossy(&reference.stdout), "42\n");
     }
     for source in INVALID {
-        let quickjs = run(&oracle, source);
+        let reference = run(&oracle, source);
         assert!(
-            !quickjs.status.success(),
+            !reference.status.success(),
             "pinned QuickJS accepted a recorded rejection edge {source:?}"
         );
     }

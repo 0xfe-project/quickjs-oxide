@@ -3,7 +3,7 @@
 (function(){
             function sameValue(a,b){return a===b?(a!==0||1/a===1/b):(a!==a&&b!==b)}
             var symbol=Symbol("identity"),bigint=9007199254740993n,minusZero=-0,nan=NaN;
-            var values=[undefined,null,false,17,"oxide",bigint,symbol,minusZero,nan],out=[];
+            var values=[undefined,null,false,17,"tachyon",bigint,symbol,minusZero,nan],out=[];
             for(var i=0;i<values.length;i++){
                 var value=values[i],returned=Object.preventExtensions(value);
                 out[out.length]=typeof value+":"+sameValue(returned,value)+":"+Object.isExtensible(value);
@@ -25,7 +25,7 @@
 // case: ordinary Array String wrapper Function and Error objects share the operation
 (function(){
             function sample(){}
-            var values=[Object(),[1,2],Object("ab"),sample,new Error("oxide")],labels=["object","array","string","function","error"],out=[];
+            var values=[Object(),[1,2],Object("ab"),sample,new Error("tachyon")],labels=["object","array","string","function","error"],out=[];
             for(var i=0;i<values.length;i++){
                 var value=values[i],before=Object.isExtensible(value);
                 var first=Object.preventExtensions(value),second=Object.preventExtensions(value);

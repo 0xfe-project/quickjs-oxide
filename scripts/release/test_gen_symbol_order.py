@@ -22,7 +22,7 @@ class PreserveLayoutTests(unittest.TestCase):
         raw = "00000020 t frame_dummy\n00000040 00000010 t mangled\n"
         demangled = "00000020 t frame_dummy\n00000040 00000010 t demo::function\n"
         with patch.object(order.subprocess, "check_output", side_effect=[raw, demangled]):
-            self.assertEqual(order.function_symbols("qjs"), [
+            self.assertEqual(order.function_symbols("tachyon"), [
                 Symbol(32, 0, "frame_dummy", "frame_dummy"),
                 Symbol(64, 16, "mangled", "demo::function"),
             ])

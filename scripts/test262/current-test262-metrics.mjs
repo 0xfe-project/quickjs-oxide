@@ -8,8 +8,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-export const PRIMARY_METRICS_TOKEN = "@@QUICKJS_OXIDE_TEST262_PRIMARY@@";
-export const DETAIL_METRICS_TOKEN = "@@QUICKJS_OXIDE_TEST262_DETAIL@@";
+export const PRIMARY_METRICS_TOKEN = "@@TACHYON_TEST262_PRIMARY@@";
+export const DETAIL_METRICS_TOKEN = "@@TACHYON_TEST262_DETAIL@@";
 export const DOC_METRICS_START = "<!-- current-test262-metrics:start -->";
 export const DOC_METRICS_END = "<!-- current-test262-metrics:end -->";
 
@@ -284,7 +284,7 @@ function currentTest262DocumentBlocks(metrics) {
     ],
     [
       "README.md",
-      `Within the Test262 scope that QuickJS 2026-06-04 runs, quickjs-oxide passes\n` +
+      `Within the Test262 scope that QuickJS 2026-06-04 runs, tachyon passes\n` +
         `**${fullPasses} of ${quickJsScope} variants (${metrics.quickJsScopePercent}%)**. QuickJS's \`test262.conf\`\n` +
         `skips the other ${quickJsSkipped} of the ${fullVariants} variants; across the full corpus the\n` +
         `pass rate is ${metrics.fullPassPercent}%.`,

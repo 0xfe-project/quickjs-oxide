@@ -1,4 +1,4 @@
-//! C ABI over the quickjs-oxide embedding API, built with `safer_ffi`.
+//! C ABI over the tachyon embedding API, built with `safer_ffi`.
 //!
 //! The engine lives behind an opaque `TachyonRuntime` pointer. Values cross
 //! the ABI as `TachyonVal`, an 8-byte NaN-boxed word:
@@ -11,7 +11,7 @@
 //! | `0xFFFB` + `u32` | slot index in the runtime's value table |
 //!
 //! Every string, BigInt, symbol and object the C side receives is a slot: a
-//! `quickjs_oxide::engine::api::core::Value` the runtime keeps until
+//! `tachyon::engine::api::core::Value` the runtime keeps until
 //! `tachyon_val_release`. A live slot also roots the value across calls that
 //! may allocate or trigger GC.
 //!
@@ -31,7 +31,7 @@ use core::slice;
 
 use safer_ffi::prelude::*;
 
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     CallableRef, Context, EvalOptions, FunctionBytecodeRef, GcPolicy, InterruptHandle, JsString,
     ModuleBytecodeRef, NativeErrorKind, ObjectRef, PromiseState, PropertyKey, Runtime, RuntimeError,
     TypedArrayKind, Value as ApiValue, WellKnownSymbol,
@@ -98,7 +98,7 @@ impl TachyonVal {
             // Any NaN in the boxed tag range (0xFFF9..=0xFFFF) would alias
             // int32/special/slot tags; rewrite it to the canonical quiet NaN.
             TachyonVal {
-                bits: oxide_core::value::CANONICAL_NAN,
+                bits: tachyon_core::value::CANONICAL_NAN,
             }
         } else {
             TachyonVal { bits }
@@ -923,8 +923,8 @@ fn generate_c_header() -> std::io::Result<()> {
 
 /// One compiled RegExp program and the scratch buffers it runs with.
 pub struct TachyonRegexp {
-    program: oxide_regexp::CompiledRegExp,
-    scratch: oxide_regexp::ScratchCache,
+    program: tachyon_regexp::CompiledRegExp,
+    scratch: tachyon_regexp::ScratchCache,
 }
 
 impl TachyonRegexp {
@@ -932,12 +932,12 @@ impl TachyonRegexp {
     fn compile(pattern: &str, flags: &str) -> Result<Box<TachyonRegexp>, String> {
         let pattern: Vec<u16> = pattern.encode_utf16().collect();
         let flags: Vec<u16> = flags.encode_utf16().collect();
-        match oxide_regexp::compile(&pattern, &flags) {
+        match tachyon_regexp::compile(&pattern, &flags) {
             Ok(program) => Ok(Box::new(TachyonRegexp {
                 program,
-                scratch: oxide_regexp::ScratchCache::new(),
+                scratch: tachyon_regexp::ScratchCache::new(),
             })),
-            Err(error) => Err(oxide_regexp::javascript_compile_error_message(&error).into()),
+            Err(error) => Err(tachyon_regexp::javascript_compile_error_message(&error).into()),
         }
     }
 }
@@ -1004,7 +1004,7 @@ pub fn tachyon_regexp_exec(
     } else {
         unsafe { slice::from_raw_parts(input, len) }
     };
-    let matched = match oxide_regexp::execute(&regexp.scratch, &regexp.program, units, start) {
+    let matched = match tachyon_regexp::execute(&regexp.scratch, &regexp.program, units, start) {
         Ok(matched) => matched,
         Err(error) => {
             runtime.error = format!("{error:?}");

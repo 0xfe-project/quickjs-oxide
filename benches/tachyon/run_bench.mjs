@@ -7,10 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '../..');
-const aotc = resolve(repoRoot, 'target/release/tachyon-aotc');
-const qjs = resolve(repoRoot, 'target/release/qjs');
-const nodeBin = process.env.NODE_BIN || '/home/lemonhx/.nvm/versions/node/v26.14.0/bin/node';
-const bunBin = process.env.BUN_BIN || '/home/lemonhx/.bun/bin/bun';
+const aotc = resolve(repoRoot, 'target/release/tachyonc');
+const nodeBin = process.env.NODE_BIN || process.execPath;
+const bunBin = process.env.BUN_BIN || 'bun';
 
 const benches = [
   { name: 'fib' },
@@ -43,8 +42,9 @@ function runTimed(cmd, args, runs = 3, timeoutMs = 180000) {
     });
     const dt = performance.now() - t0;
     times.push(dt);
+    if (i && stdout !== out.trim()) throw new Error(cmd + ": inconsistent output");
     stdout = out.trim();
-    if (dt > 8000) break;
+
   }
   times.sort((a, b) => a - b);
   const median = times[Math.floor(times.length / 2)];
@@ -62,12 +62,10 @@ for (const b of benches) {
   execFileSync(aotc, [tsPath, '--release', '--emit-js', jsPath, '-o', bin], { stdio: 'pipe' });
 
   const aotRes = runTimed(bin, [], 3);
-  const qjsRes = runTimed(qjs, [jsPath], 3);
   const nodeRes = runTimed(nodeBin, [tsPath], 3);
   const bunRes = runTimed(bunBin, [tsPath], 3);
 
   const match =
-    aotRes.stdout === qjsRes.stdout &&
     aotRes.stdout === nodeRes.stdout &&
     aotRes.stdout === bunRes.stdout;
   if (!match) allMatched = false;
@@ -76,18 +74,16 @@ for (const b of benches) {
     name: b.name,
     match,
     aotMs: aotRes.ms,
-    qjsMs: qjsRes.ms,
     nodeMs: nodeRes.ms,
     bunMs: bunRes.ms,
-    speedupVsQjs: Math.round((qjsRes.ms / aotRes.ms) * 100) / 100,
     output: aotRes.stdout,
   };
   rows.push(row);
   console.error(
-    `[${b.name}] match=${match} | AOT=${row.aotMs}ms | qjs=${row.qjsMs}ms (${row.speedupVsQjs}x) | Node=${row.nodeMs}ms | Bun=${row.bunMs}ms`
+    `[${b.name}] match=${match} | AOT=${row.aotMs}ms | Node=${row.nodeMs}ms | Bun=${row.bunMs}ms`
   );
 }
 
-writeFileSync(resolve(__dirname, 'results.json'), JSON.stringify({ allMatched, rows }, null, 2));
+writeFileSync(resolve(tmpDir, 'results.json'), JSON.stringify({ allMatched, rows }, null, 2));
 console.log(JSON.stringify({ allMatched, rows }, null, 2));
 if (!allMatched) process.exit(1);

@@ -353,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn group_name_uses_quickjs_historical_128_byte_guard() {
+    fn group_name_uses_reference_historical_128_byte_guard() {
         assert!(parsed(&format!("{}>", "a".repeat(122))).is_some());
         assert!(parsed(&format!("{}>", "a".repeat(123))).is_none());
         assert!(parsed(&format!("{}𐒤>", "a".repeat(121))).is_some());

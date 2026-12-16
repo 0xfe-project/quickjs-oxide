@@ -1,10 +1,10 @@
-use crate::quickjs_raw_source_oracle::{
+use crate::reference_raw_source_oracle::{
     RawModuleObservation, normalized_json_module_filename, observe_raw_json_module,
     raw_json_module_source,
 };
 use crate::runtime_observation::hex_bytes;
 use crate::runtime_observation::host_runtime;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     Context, ModuleImportAttributes, ModuleLoader, ModuleScope, ModuleSource, NativeErrorKind,
     Runtime, RuntimeError, Value,
 };
@@ -307,8 +307,8 @@ impl ModuleLoader for RawJsonModuleLoader {
 }
 
 #[test]
-fn raw_json_module_bytes_match_pinned_quickjs() {
-    let oracle = require_pinned_qjs_oracle!("raw JSON module byte differential");
+fn raw_json_module_bytes_match_pinned_reference() {
+    let oracle = require_pinned_reference_oracle!("raw JSON module byte differential");
     assert!(
         CASES.len() >= 40,
         "raw JSON module differential lost its broad matrix"
@@ -321,16 +321,16 @@ fn raw_json_module_bytes_match_pinned_quickjs() {
 
     let mut failures = Vec::new();
     for case in CASES {
-        let quickjs = observe_raw_json_module(
+        let reference = observe_raw_json_module(
             &oracle,
             case.authored,
             case.grammar.is_extended(),
             case.description,
         );
-        let oxide = oxide_observation(case);
-        if oxide != quickjs {
+        let tachyon = tachyon_observation(case);
+        if tachyon != reference {
             failures.push(format!(
-                "{} / {} / {:?}\nsource: {}\noxide: {oxide:?}\nquickjs: {quickjs:?}",
+                "{} / {} / {:?}\nsource: {}\ntachyon: {tachyon:?}\nquickjs: {reference:?}",
                 case.group,
                 case.description,
                 case.grammar,
@@ -347,7 +347,7 @@ fn raw_json_module_bytes_match_pinned_quickjs() {
     );
 }
 
-fn oxide_observation(case: &Case) -> RawModuleObservation {
+fn tachyon_observation(case: &Case) -> RawModuleObservation {
     let runtime = host_runtime();
     let registration = runtime.set_module_loader(RawJsonModuleLoader {
         source: case.authored.to_vec(),
@@ -372,7 +372,7 @@ fn oxide_observation(case: &Case) -> RawModuleObservation {
             )),
         },
         Err(RuntimeError::Exception(exception)) => {
-            oxide_exception(&runtime, &mut context, case, exception)
+            tachyon_exception(&runtime, &mut context, case, exception)
         }
         Err(error) => RawModuleObservation::EngineFailure(error.to_string()),
     };
@@ -380,7 +380,7 @@ fn oxide_observation(case: &Case) -> RawModuleObservation {
     observation
 }
 
-fn oxide_exception(
+fn tachyon_exception(
     runtime: &Runtime,
     context: &mut Context,
     case: &Case,

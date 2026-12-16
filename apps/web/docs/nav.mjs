@@ -4,8 +4,8 @@ export const DOC_NAV = [
   {
     title: "Start",
     items: [
-      { slug: "embed", title: "Embed quickjs-oxide" },
-      { slug: "cli", title: "Use the qjs command line" },
+      { slug: "embed", title: "Embed tachyon" },
+      { slug: "cli", title: "Use the tachyon command line" },
     ],
   },
   {

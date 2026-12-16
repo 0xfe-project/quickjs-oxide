@@ -1,7 +1,7 @@
 use crate::object_graph_observation::{eval_object, intrinsic_prototype};
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::{JsString, RuntimeError, Value};
+use tachyon::engine::api::core::{JsString, RuntimeError, Value};
 
 // Pins QuickJS 2026-06-04 `js_string_constructor`, `js_string_fromCharCode`,
 // `js_string_fromCodePoint`, `js_string_raw`, and `js_string_funcs`. The

@@ -305,7 +305,7 @@ pub(in crate::engine::compiler) struct Parser<'source> {
         std::collections::HashMap<(usize, crate::engine::compiler::model::scope::ScopeId, NameId), bool>,
     /// Lazily constructed source coordinate index for O(1) OXC span lookups.
     pub(in crate::engine::compiler) source_index:
-        std::cell::OnceCell<crate::source::coordinates::QuickJsSourceIndex<'source>>,
+        std::cell::OnceCell<crate::source::coordinates::SourceIndex<'source>>,
     /// Last resolved byte offset & coordinate for fast forward lookups within a checkpoint.
     pub(in crate::engine::compiler) source_cursor_hint:
         std::cell::Cell<Option<(usize, crate::source::LineColumn)>>,

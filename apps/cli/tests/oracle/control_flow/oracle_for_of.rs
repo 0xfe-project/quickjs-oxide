@@ -1,10 +1,10 @@
 use crate::runtime_observation::{host_runtime, host_runtime_context};
 
 use crate::runtime_oracle::error_string_property;
-use quickjs_oxide::engine::api::core::{JsString, RuntimeError, Value};
+use tachyon::engine::api::core::{JsString, RuntimeError, Value};
 
 #[test]
-fn top_level_for_await_uses_pinned_quickjs_syntax_diagnostic() {
+fn top_level_for_await_uses_pinned_reference_syntax_diagnostic() {
     let (runtime, mut context) = host_runtime_context();
     let (source, expected) = ("for await(var value of 'a')value", "expecting '('");
     let Err(RuntimeError::Exception(Value::Object(error))) = context.compile(source) else {

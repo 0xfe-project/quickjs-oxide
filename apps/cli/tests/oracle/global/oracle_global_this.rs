@@ -1,5 +1,5 @@
 use crate::runtime_observation::host_runtime;
-use quickjs_oxide::engine::api::core::{CallableRef, Context, Runtime, Value};
+use tachyon::engine::api::core::{CallableRef, Context, Runtime, Value};
 
 #[test]
 fn global_this_var_ref_cycle_is_collectable_after_context_drop() {

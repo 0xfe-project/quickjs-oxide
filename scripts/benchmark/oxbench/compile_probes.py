@@ -1,6 +1,6 @@
-"""Build the Oxide and pinned QuickJS front-end probes under one fresh output directory.
+"""Build the Tachyon and pinned QuickJS front-end probes under one fresh output directory.
 
-Oxide reuses `bench.py compile probe` and its provenance receipts. QuickJS links a
+Tachyon reuses `bench.py compile probe` and its provenance receipts. QuickJS links a
 small C probe against the pinned oracle's libquickjs.a. Benchmark corpora stay
 outside the repository.
 """
@@ -29,14 +29,14 @@ def require_new_directory(path):
     path.mkdir(parents=True)
 
 
-def build_oxide(repo, output):
-    target = output / "oxide"
+def build_tachyon(repo, output):
+    target = output / "tachyon"
     command = [sys.executable, str(ROOT / "scripts/benchmark/bench.py"), "compile", "probe",
                "--repo", str(repo), "--output", str(target)]
     result = subprocess.run(command, check=True, capture_output=True, text=True)
     binary = Path(result.stdout.strip().splitlines()[-1])
     if not binary.is_file():
-        raise ValueError(f"oxide probe build did not produce a binary: {binary}")
+        raise ValueError(f"tachyon probe build did not produce a binary: {binary}")
     return {"binary": str(binary), "build_log": str(target / "build.log")}
 
 
@@ -45,7 +45,7 @@ QUICKJS_PROBE_SOURCE = r"""/*
  *
  * Measures JS_Eval(..., JS_EVAL_FLAG_COMPILE_ONLY) on one Script-goal source
  * file. Runtime and Context construction, source I/O and teardown stay outside
- * the timed interval, matching the public Oxide compile probe boundary.
+ * the timed interval, matching the public Tachyon compile probe boundary.
  * Output is exactly one line: compile_ns:<integer>.
  */
 #include <stdio.h>
@@ -181,19 +181,19 @@ def main(argv=None):
     parser.add_argument("--repo", type=Path, default=ROOT)
     parser.add_argument("--quickjs-source", type=Path, required=True,
                         help="pinned oracle source directory containing libquickjs.a")
-    parser.add_argument("--skip-oxide", action="store_true")
+    parser.add_argument("--skip-tachyon", action="store_true")
     parser.add_argument("--cc", default="cc")
     args = parser.parse_args(argv)
     output = args.output.resolve()
     try:
         require_new_directory(output)
         probes = {}
-        if not args.skip_oxide:
-            probes["oxide"] = build_oxide(args.repo.resolve(), output)
+        if not args.skip_tachyon:
+            probes["tachyon"] = build_tachyon(args.repo.resolve(), output)
         probes["quickjs"] = build_quickjs(args.quickjs_source, output, args.cc)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
-    receipt = {"schema": "oxide-compile-probes-v1",
+    receipt = {"schema": "tachyon-compile-probes-v1",
                "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                "repository": str(args.repo.resolve()), "probes": probes,
                "runner_sha256": digest(__file__)}

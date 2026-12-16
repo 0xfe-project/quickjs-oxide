@@ -8,7 +8,7 @@ use crate::engine::compiler::model::ir::{
 };
 use crate::engine::compiler::model::scope::ScopeKind;
 
-use crate::source::coordinates::QuickJsLocatedOffsets;
+use crate::source::coordinates::ReferenceLocatedOffsets;
 
 #[cfg(test)]
 use super::DetachedBytecode;
@@ -38,17 +38,17 @@ use crate::engine::code::function::metadata::ParameterEnvironmentLayout;
 use crate::engine::code::function::metadata::ParameterPatternCopy;
 use crate::engine::compiler::flow::lowered_max_stack;
 use crate::engine::compiler::optimize::{
-    apply_quickjs_late_throw_sites, fold_quickjs_constant_branches,
+    apply_reference_late_throw_sites, fold_reference_constant_branches,
 };
 use crate::engine::compiler::relocation::relocate_lowered_instruction;
 use crate::engine::value::JsString;
 use crate::engine::value::JsStringError;
 use crate::engine::value::PrimitiveValue as Value;
-use crate::source::QuickJsSourceLocator;
+use crate::source::SourceLocator;
 use crate::source::SourceOffset;
 use crate::source::text::SourceText;
 #[cfg(test)]
-use oxide_core::FxHashMap;
+use tachyon_core::FxHashMap;
 use std::ops::Range;
 
 #[derive(Debug, Default)]
@@ -275,7 +275,7 @@ pub(super) fn lower_unlinked_tree(
         None
     } else {
         Some(
-            QuickJsSourceLocator::from_bytes(source.raw_bytes())
+            SourceLocator::from_bytes(source.raw_bytes())
                 .index()
                 .map_err(|error| Error::internal(error.to_string()))?,
         )
@@ -548,7 +548,7 @@ pub(super) fn lower_unlinked_tree(
             // must also keep the authored count. Preserve that publication
             // quirk rather than normalizing it to the specification model.
             defined_argument_count: if function.rest_pattern_start == Some(0)
-                && !quickjs_copies_defined_argument_count(
+                && !reference_copies_defined_argument_count(
                     function.parameters.len(),
                     function.locals.len(),
                     &code,
@@ -1534,8 +1534,8 @@ fn lower_ops(
             }
         }
     }
-    apply_quickjs_late_throw_sites(&code, &mut pc_sites)?;
-    fold_quickjs_constant_branches(&mut code);
+    apply_reference_late_throw_sites(&code, &mut pc_sites)?;
+    fold_reference_constant_branches(&mut code);
     Ok(LoweredOps {
         code,
         pc_sites,
@@ -1545,7 +1545,7 @@ fn lower_ops(
 
 fn build_unlinked_debug(
     source: &SourceText,
-    located: &QuickJsLocatedOffsets<'_, '_>,
+    located: &ReferenceLocatedOffsets<'_, '_>,
     filename: JsString,
     definition: SourceOffset,
     source_range: Option<Range<SourceOffset>>,
@@ -1616,7 +1616,7 @@ fn build_unlinked_debug(
 /// bytecode here while QuickJS resolves each to a hidden variable. This
 /// predicate keeps the observable empty terminal rest-BindingPattern `length`
 /// quirk.
-fn quickjs_copies_defined_argument_count(
+fn reference_copies_defined_argument_count(
     argument_count: usize,
     local_count: usize,
     code: &[Instruction],
@@ -1656,9 +1656,9 @@ mod tests {
     };
 
     #[test]
-    fn active_function_counts_as_a_quickjs_hidden_variable() {
-        assert!(!quickjs_copies_defined_argument_count(0, 0, &[]));
-        assert!(quickjs_copies_defined_argument_count(
+    fn active_function_counts_as_a_reference_hidden_variable() {
+        assert!(!reference_copies_defined_argument_count(0, 0, &[]));
+        assert!(reference_copies_defined_argument_count(
             0,
             0,
             &[Instruction::PushActiveFunction],
@@ -1667,12 +1667,12 @@ mod tests {
 
     #[test]
     fn debug_source_cache_preserves_gaps_equal_coordinates_and_error_order() {
-        use crate::source::coordinates::QuickJsSourceIndex;
-        use crate::source::{LineColumn, QuickJsSourceLocator};
+        use crate::source::coordinates::SourceIndex;
+        use crate::source::{LineColumn, SourceLocator};
         let offset = |value| SourceOffset::try_from_usize(value).unwrap();
         // The tree locates every function's definition and sites together.
         let build = |source: &SourceText,
-                     index: &QuickJsSourceIndex<'_>,
+                     index: &SourceIndex<'_>,
                      definition: SourceOffset,
                      range: Option<Range<SourceOffset>>,
                      sites: &[Option<SourceOffset>]| {
@@ -1690,7 +1690,7 @@ mod tests {
         // 1 and 2 intentionally share a coordinate and must remain valid.
         let raw = [b'a', 0x80, b'b'];
         let source = SourceText::try_from_raw_bytes(&raw).unwrap();
-        let locator = QuickJsSourceLocator::from_bytes(&raw).index().unwrap();
+        let locator = SourceLocator::from_bytes(&raw).index().unwrap();
         let debug = build(
             &source,
             &locator,
@@ -1723,7 +1723,7 @@ mod tests {
             ]
         );
         let source = SourceText::from_utf8("éx");
-        let locator = QuickJsSourceLocator::new(source.carrier()).index().unwrap();
+        let locator = SourceLocator::new(source.carrier()).index().unwrap();
         // Repeated valid offsets cannot hide a following invalid new offset;
         // the first invalid site still wins over later sites and source ranges.
         let error = build(

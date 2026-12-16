@@ -8,20 +8,20 @@ version="$1"
 repository="$2"
 
 cat <<EOF
-## Install \`qjs\`
+## Install \`tachyon\`
 
 Prebuilt binaries for Linux (static musl), macOS and Windows are attached below.
 
 \`\`\`sh
 # Prebuilt binary through cargo-binstall
-cargo binstall --git https://github.com/${repository} quickjs-oxide-cli
+cargo binstall --git https://github.com/${repository} tachyon-cli
 # Build from source (Rust 1.99 or newer)
-cargo install --locked --git https://github.com/${repository} --tag v${version} quickjs-oxide-cli
+cargo install --locked --git https://github.com/${repository} --tag v${version} tachyon-cli
 \`\`\`
 
 ## WebAssembly
 
-- \`quickjs-oxide-wasm-v${version}.tar.gz\`: wasm-bindgen packages for browsers (\`web/\`, ES module) and Node.js (\`nodejs/\`).
+- \`tachyon-wasm-v${version}.tar.gz\`: wasm-bindgen packages for browsers (\`web/\`, ES module) and Node.js (\`nodejs/\`).
 
 \`SHA256SUMS\` lists the digest of every attached file.
 EOF

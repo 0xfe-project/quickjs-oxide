@@ -9,7 +9,7 @@ fn run(binary: &str, options: &[&str], source: &str) -> (i32, Vec<u8>, Vec<u8>) 
         .args(options)
         .args(["-e", source])
         .output()
-        .expect("run qjs for parser-depth column case");
+        .expect("run tachyon for parser-depth column case");
     (
         output.status.code().unwrap_or(-1),
         output.stdout,
@@ -69,9 +69,9 @@ fn cases() -> Vec<Case> {
 
 #[test]
 fn parser_stack_overflow_points_at_the_deepest_body_token() {
-    let oxide = env!("CARGO_BIN_EXE_qjs");
+    let tachyon = env!("CARGO_BIN_EXE_tachyon");
     for case in cases() {
-        let (code, stdout, stderr) = run(oxide, &[], &case.source);
+        let (code, stdout, stderr) = run(tachyon, &[], &case.source);
         assert_eq!(code, 1, "{} must exit 1", case.name);
         assert!(stdout.is_empty(), "{} must print nothing", case.name);
         assert_eq!(

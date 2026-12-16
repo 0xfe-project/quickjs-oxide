@@ -1,6 +1,6 @@
 use crate::oracle_cases::NativeErrorObservation as Observation;
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     DescriptorField, JsString, OrdinaryPropertyDescriptor, RuntimeError, Value,
 };
 use std::ffi::OsStr;
@@ -37,8 +37,8 @@ fn atom_error_format_preserves_ascii_fast_path_and_non_ascii_scratch_boundary() 
 }
 
 #[test]
-fn atom_error_format_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("native atom-error differential");
+fn atom_error_format_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("native atom-error differential");
     let cases = atom_cases();
     assert_eq!(
         rust_observations(&cases),

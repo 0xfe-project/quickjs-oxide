@@ -389,7 +389,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-negative-diagnostics-{}-{unique}",
+            "tachyon-negative-diagnostics-{}-{unique}",
             std::process::id()
         ));
         fs::create_dir_all(suite.join("test")).unwrap();

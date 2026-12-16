@@ -99,7 +99,7 @@ pub enum ModuleSource {
     Compiled {
         function: ObjectId,
         tables: ModuleTables,
-        /// Properties of the module's `import.meta`, in order (qjs's `url`
+        /// Properties of the module's `import.meta`, in order (tachyon's `url`
         /// and `main`); the values must be rooted by the loader.
         import_meta: Vec<(String, Value)>,
     },

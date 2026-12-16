@@ -333,7 +333,7 @@ fn classify_completion(
     }
 }
 
-fn first_quickjs_stack_source_location(stack: &str) -> Option<(u32, u32)> {
+fn first_reference_stack_source_location(stack: &str) -> Option<(u32, u32)> {
     stack.lines().find_map(|raw_line| {
         let frame = raw_line.trim().strip_prefix("at ")?;
         let location = frame
@@ -360,7 +360,7 @@ mod tests {
 
     use super::{
         ExceptionDiagnostic, classify_async_print_log, classify_completion,
-        first_quickjs_stack_source_location, run_worker,
+        first_reference_stack_source_location, run_worker,
     };
     use crate::admissions::sha256;
     use crate::metadata::{Metadata, NegativeExpectation};
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn agent_host_worker_flag_revalidates_path_and_source() {
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-agent-worker-revalidation-{}-{}",
+            "tachyon-agent-worker-revalidation-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -658,7 +658,7 @@ mod tests {
     #[test]
     fn worker_rejects_every_unauthenticated_dynamic_import_test() {
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-dynamic-import-worker-deny-{}-{}",
+            "tachyon-dynamic-import-worker-deny-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -694,7 +694,7 @@ mod tests {
     #[test]
     fn worker_dynamic_import_bytecode_guard_does_not_confuse_import_named_members() {
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-dynamic-import-worker-member-name-{}-{}",
+            "tachyon-dynamic-import-worker-member-name-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -727,7 +727,7 @@ mod tests {
     #[test]
     fn dynamic_import_parse_negative_is_classified_before_bytecode_admission() {
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-dynamic-import-worker-parse-negative-{}-{}",
+            "tachyon-dynamic-import-worker-parse-negative-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn parse_rejected_dynamic_import_root_must_not_compile() {
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-dynamic-import-worker-parse-success-{}-{}",
+            "tachyon-dynamic-import-worker-parse-success-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn parse_rejected_dynamic_import_root_cannot_fall_through_to_host_policy() {
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-dynamic-import-worker-parse-capability-{}-{}",
+            "tachyon-dynamic-import-worker-parse-capability-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -832,7 +832,7 @@ mod tests {
         const FIXTURE_SOURCE: &str = "export const value = 42;\n";
         const DONE_HANDLE: &str = "function $DONE(error) { print(error ? 'Test262:AsyncTestFailure:' + error : 'Test262:AsyncTestComplete'); }\n";
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-dynamic-import-worker-allow-{}-{}",
+            "tachyon-dynamic-import-worker-allow-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -896,15 +896,15 @@ mod tests {
     }
 
     #[test]
-    fn quickjs_stack_location_parser_skips_native_frames_and_rejects_partial_coordinates() {
+    fn reference_stack_location_parser_skips_native_frames_and_rejects_partial_coordinates() {
         assert_eq!(
-            first_quickjs_stack_source_location(
+            first_reference_stack_source_location(
                 "    at nativeCall (native)\n    at <anonymous> (fixture.js:8:45)\n",
             ),
             Some((8, 45))
         );
         assert_eq!(
-            first_quickjs_stack_source_location("    at fixture.js:7:50\n"),
+            first_reference_stack_source_location("    at fixture.js:7:50\n"),
             Some((7, 50))
         );
         for stack in [
@@ -915,7 +915,7 @@ mod tests {
             "    at <anonymous> (fixture.js:8)\n",
         ] {
             assert_eq!(
-                first_quickjs_stack_source_location(stack),
+                first_reference_stack_source_location(stack),
                 None,
                 "{stack:?}"
             );
@@ -966,7 +966,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-test262-{}-{unique}",
+            "tachyon-test262-{}-{unique}",
             std::process::id()
         ));
         let relative = PathBuf::from("test/parse-negative.js");
@@ -1035,7 +1035,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-test262-async-host-{}-{unique}",
+            "tachyon-test262-async-host-{}-{unique}",
             std::process::id()
         ));
         let relative = PathBuf::from("test/async-host.js");
@@ -1086,7 +1086,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-test262-async-print-{}-{unique}",
+            "tachyon-test262-async-print-{}-{unique}",
             std::process::id()
         ));
         let relative = PathBuf::from("test/async-print.js");
@@ -1095,7 +1095,7 @@ mod tests {
         fs::write(suite.join("harness/doneprintHandle.js"), "").unwrap();
         fs::write(
             suite.join(&relative),
-            "/*---\nflags: [async, raw]\n---*/\nif (typeof globalThis.__quickjs_oxide_test262_print_log__ !== 'undefined') throw new Error('print log is visible');\nprint('ordinary output');\nprint('Test262:AsyncTestComplete');\n",
+            "/*---\nflags: [async, raw]\n---*/\nif (typeof globalThis.__tachyon_test262_print_log__ !== 'undefined') throw new Error('print log is visible');\nprint('ordinary output');\nprint('Test262:AsyncTestComplete');\n",
         )
         .unwrap();
 
@@ -1121,7 +1121,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-test262-print-{}-{unique}",
+            "tachyon-test262-print-{}-{unique}",
             std::process::id()
         ));
         let relative =
@@ -1138,10 +1138,10 @@ if (typeof assert !== "undefined") {
     throw new Error("raw worker unexpectedly installed the Test262 harness");
 }
 if (typeof print !== "function" || print.name !== "print" || print.length !== 1) {
-    throw new Error("qjs print host surface is missing");
+    throw new Error("tachyon print host surface is missing");
 }
 if (print("discarded", 1, true) !== undefined) {
-    throw new Error("qjs print host did not return undefined");
+    throw new Error("tachyon print host did not return undefined");
 }
 
 Array.print = print;
@@ -1173,13 +1173,13 @@ if (r[Symbol.replace]("aa", "b") !== "ba") {
     }
 
     #[test]
-    fn raw_worker_installs_quickjs_test262_hosts() {
+    fn raw_worker_installs_reference_test262_hosts() {
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let suite = std::env::temp_dir().join(format!(
-            "quickjs-oxide-test262-code-point-range-{}-{unique}",
+            "tachyon-test262-code-point-range-{}-{unique}",
             std::process::id()
         ));
         let relative = PathBuf::from("test/harness/code-point-range-host.js");
@@ -1366,7 +1366,7 @@ if (buffer.byteLength !== 4 || buffer.maxByteLength !== 8 ||
     !buffer.resizable || buffer.detached) {
     throw new Error("ArrayBuffer pre-detach state changed");
 }
-// A detached buffer's maxByteLength is engine semantics (quickjs-oxide
+// A detached buffer's maxByteLength is engine semantics (tachyon
 // returns 0 as ECMAScript says, QuickJS keeps 8), not the host's concern.
 if ($262.detachArrayBuffer.call(ordinary, buffer) !== undefined ||
     buffer.byteLength !== 0 || !buffer.resizable || !buffer.detached) {

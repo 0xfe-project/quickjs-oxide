@@ -11,28 +11,28 @@ new C().method().next().then(function (result) {
 });
 "#;
 
-    let oracle = std::env::var_os("QJS_ORACLE");
+    let oracle = std::env::var_os("REFERENCE_ORACLE");
     if oracle.is_none() {
         eprintln!(
             "SKIP public async-generator class method smoke oracle check: \
-             set QJS_ORACLE to pinned upstream qjs"
+             set REFERENCE_ORACLE to pinned upstream qjs"
         );
     }
-    let oxide = run(env!("CARGO_BIN_EXE_qjs").as_ref(), source);
+    let tachyon = run(env!("CARGO_BIN_EXE_tachyon").as_ref(), source);
     assert!(
-        oxide.status.success(),
-        "quickjs-oxide rejected the public async-generator class method: {}",
-        String::from_utf8_lossy(&oxide.stderr)
+        tachyon.status.success(),
+        "tachyon rejected the public async-generator class method: {}",
+        String::from_utf8_lossy(&tachyon.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&oxide.stdout), "42\n");
+    assert_eq!(String::from_utf8_lossy(&tachyon.stdout), "42\n");
 
     if let Some(oracle) = &oracle {
-        let quickjs = run(oracle, source);
+        let reference = run(oracle, source);
         assert!(
-            quickjs.status.success(),
+            reference.status.success(),
             "pinned QuickJS rejected the recorded async-generator frontier: {}",
-            String::from_utf8_lossy(&quickjs.stderr)
+            String::from_utf8_lossy(&reference.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&quickjs.stdout), "42\n");
+        assert_eq!(String::from_utf8_lossy(&reference.stdout), "42\n");
     }
 }

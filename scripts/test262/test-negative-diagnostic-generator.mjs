@@ -33,20 +33,20 @@ function argumentsFrom(commandLine) {
   for (let index = 0; index < commandLine.length; index += 2) {
     const name = commandLine[index];
     const value = commandLine[index + 1];
-    if (!/^(?:--suite|--qjs|--oxide)$/.test(name) || !value || values.has(name)) {
+    if (!/^(?:--suite|--oracle|--tachyon)$/.test(name) || !value || values.has(name)) {
       throw new Error(
         "usage: test-negative-diagnostic-generator.mjs " +
-          "--suite DIR --qjs FILE --oxide FILE",
+          "--suite DIR --oracle FILE --tachyon FILE",
       );
     }
     values.set(name, path.resolve(value));
   }
-  for (const required of ["--suite", "--qjs", "--oxide"]) {
+  for (const required of ["--suite", "--oracle", "--tachyon"]) {
     if (!values.has(required)) throw new Error(`missing ${required}`);
   }
   return {
-    oxide: values.get("--oxide"),
-    qjs: values.get("--qjs"),
+    tachyon: values.get("--tachyon"),
+    oracle: values.get("--oracle"),
     suite: values.get("--suite"),
   };
 }
@@ -73,7 +73,7 @@ function run(arguments_) {
   });
 }
 
-function generationArguments({ candidates, output, oxide, qjs, suite }) {
+function generationArguments({ candidates, output, tachyon, oracle, suite }) {
   return [
     "--generate",
     candidates,
@@ -83,10 +83,10 @@ function generationArguments({ candidates, output, oxide, qjs, suite }) {
     rules,
     "--suite",
     suite,
-    "--qjs",
-    qjs,
-    "--oxide",
-    oxide,
+    "--oracle",
+    oracle,
+    "--tachyon",
+    tachyon,
     "--workers",
     "2",
   ];
@@ -103,10 +103,10 @@ async function main() {
   const engines = argumentsFrom(process.argv.slice(2));
   await Promise.all([
     access(engines.suite, fsConstants.R_OK),
-    access(engines.qjs, fsConstants.X_OK),
-    access(engines.oxide, fsConstants.X_OK),
+    access(engines.oracle, fsConstants.X_OK),
+    access(engines.tachyon, fsConstants.X_OK),
   ]);
-  const temporary = await mkdtemp(path.join(tmpdir(), "quickjs-oxide-negative-generator-"));
+  const temporary = await mkdtemp(path.join(tmpdir(), "tachyon-negative-generator-"));
   try {
     const output = path.join(temporary, "smoke.tsv");
     const success = await run(
@@ -161,8 +161,8 @@ async function main() {
       resolutionRules,
       "--suite",
       engines.suite,
-      "--qjs",
-      engines.qjs,
+      "--oracle",
+      engines.oracle,
       "--workers",
       "1",
     ]);
@@ -185,8 +185,8 @@ async function main() {
         resolutionRules,
         "--suite",
         engines.suite,
-        "--qjs",
-        engines.qjs,
+        "--oracle",
+        engines.oracle,
         "--workers",
         "1",
       ],
@@ -255,8 +255,8 @@ async function main() {
       runtimeRules,
       "--suite",
       syntheticSuite,
-      "--qjs",
-      engines.qjs,
+      "--oracle",
+      engines.oracle,
       "--workers",
       "1",
     ];
@@ -453,8 +453,8 @@ async function main() {
         candidates: runtimeCandidates,
         output: deceptiveOutput,
         suite: syntheticSuite,
-        qjs: engines.qjs,
-        oxide: engines.oxide,
+        oracle: engines.oracle,
+        tachyon: engines.tachyon,
       }),
       /parse probe emitted no native error/u,
     );
@@ -465,10 +465,10 @@ async function main() {
         candidates: smoke,
         output: path.join(temporary, "a-a.tsv"),
         suite: engines.suite,
-        qjs: engines.qjs,
-        oxide: engines.qjs,
+        oracle: engines.oracle,
+        tachyon: engines.oracle,
       }),
-      /QuickJS and Oxide must be distinct executables/u,
+      /QuickJS and Tachyon must be distinct executables/u,
     );
 
     const hardlinkOutput = path.join(temporary, "candidate-hardlink.tsv");
@@ -492,18 +492,18 @@ async function main() {
       /generated output must be a regular non-symlink file/u,
     );
 
-    const copiedQuickJs = path.join(temporary, "copied-qjs");
-    await copyFile(engines.qjs, copiedQuickJs);
+    const copiedQuickJs = path.join(temporary, "copied-oracle");
+    await copyFile(engines.oracle, copiedQuickJs);
     await chmod(copiedQuickJs, 0o700);
     await expectFailure(
       generationArguments({
         candidates: smoke,
         output: path.join(temporary, "copied-a-a.tsv"),
         suite: engines.suite,
-        qjs: engines.qjs,
-        oxide: copiedQuickJs,
+        oracle: engines.oracle,
+        tachyon: copiedQuickJs,
       }),
-      /QuickJS and Oxide must be distinct executables/u,
+      /QuickJS and Tachyon must be distinct executables/u,
     );
 
     await writeFile(
@@ -522,10 +522,10 @@ async function main() {
         candidates: moduleCandidates,
         output: path.join(temporary, "module.tsv"),
         suite: syntheticSuite,
-        qjs: engines.qjs,
-        oxide: engines.oxide,
+        oracle: engines.oracle,
+        tachyon: engines.tachyon,
       }),
-      /module; Oxide CLI generation is script-only/u,
+      /module; Tachyon CLI generation is script-only/u,
     );
 
     await writeFile(
@@ -544,8 +544,8 @@ async function main() {
         candidates: rawCandidates,
         output: path.join(temporary, "raw.tsv"),
         suite: syntheticSuite,
-        qjs: engines.qjs,
-        oxide: engines.oxide,
+        oracle: engines.oracle,
+        tachyon: engines.tachyon,
       }),
       /strict is not selected by Test262 metadata/u,
     );
@@ -562,8 +562,8 @@ async function main() {
         candidates: symlinkCandidates,
         output: path.join(temporary, "source-link.tsv"),
         suite: syntheticSuite,
-        qjs: engines.qjs,
-        oxide: engines.oxide,
+        oracle: engines.oracle,
+        tachyon: engines.tachyon,
       }),
       /not a regular non-symlink suite source/u,
     );

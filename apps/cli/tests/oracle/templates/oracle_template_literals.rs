@@ -1,7 +1,7 @@
 use crate::runtime_completion_oracle::ORACLE_NORMALIZER;
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::normalize_rust_value_units as normalize_rust_value;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     AccessorValue, Context, DescriptorField, JsString, OrdinaryPropertyDescriptor, Runtime,
     RuntimeError, Value,
 };
@@ -9,8 +9,8 @@ use std::ffi::OsStr;
 use std::process::Command;
 
 #[test]
-fn template_concat_lookup_order_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("template getter differential");
+fn template_concat_lookup_order_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("template getter differential");
 
     for (description, source) in [
         (
@@ -36,8 +36,8 @@ fn template_concat_lookup_order_matches_pinned_quickjs() {
 }
 
 #[test]
-fn template_concat_getter_fault_sites_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("template getter stack differential");
+fn template_concat_getter_fault_sites_match_pinned_reference() {
+    let oracle = require_reference_oracle!("template getter stack differential");
 
     for (description, source) in [
         (
@@ -90,11 +90,11 @@ fn template_concat_getter_fault_sites_match_pinned_quickjs() {
 }
 
 #[test]
-fn template_stack_limit_uses_reachable_bytecode_like_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("template stack differential");
+fn template_stack_limit_uses_reachable_bytecode_like_pinned_reference() {
+    let oracle = require_reference_oracle!("template stack differential");
 
     let accepted_boundary = format!("`{}`", "${0}".repeat(65_532));
-    Runtime::new_with_host_services(quickjs_oxide_host::SystemHost::default())
+    Runtime::new_with_host_services(tachyon_host::SystemHost::default())
         .new_context()
         .expect("create context")
         .compile(&accepted_boundary)
@@ -555,7 +555,7 @@ fn rust_error_name_message<T: std::fmt::Debug>(
 
 fn run_oracle_file(oracle: &OsStr, source: &str, suffix: &str) -> std::process::Output {
     let path = std::env::temp_dir().join(format!(
-        "quickjs-oxide-template-stack-{}-{suffix}.js",
+        "tachyon-template-stack-{}-{suffix}.js",
         std::process::id()
     ));
     std::fs::write(&path, source).expect("write temporary QuickJS source");

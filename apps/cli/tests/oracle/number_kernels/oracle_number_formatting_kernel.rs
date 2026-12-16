@@ -1,8 +1,8 @@
 use std::process::Command;
 
 #[test]
-fn number_formatting_kernel_matches_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("Number formatting differential");
+fn number_formatting_kernel_matches_pinned_reference() {
+    let oracle = require_reference_oracle!("Number formatting differential");
 
     let mut bits = vec![
         0_u64,
@@ -74,5 +74,5 @@ for (var i = 0; i < bits.length; i++) {{
         );
         String::from_utf8(output.stdout).expect("Number formatting output is UTF-8")
     };
-    assert_eq!(run(env!("CARGO_BIN_EXE_qjs").as_ref()), run(&oracle));
+    assert_eq!(run(env!("CARGO_BIN_EXE_tachyon").as_ref()), run(&oracle));
 }

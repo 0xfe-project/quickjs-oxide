@@ -9,12 +9,12 @@ src/engine/compiler/register/run_tests.rs):
 
     cargo test --release --lib --no-run   # prints the binary path
     python3 scripts/benchmark/bench.py slopes instructions \\
-        --binary target/release/deps/quickjs_oxide-HASH --cpu 2 --repeat 3
+        --binary target/release/deps/tachyon-HASH --cpu 2 --repeat 3
 
 or any engine run as `PATH FILE` (each named column):
 
     python3 scripts/benchmark/bench.py slopes instructions --engine quickjs=$QJS \\
-        --engine oxide=target/release/qjs
+        --engine tachyon=target/release/tachyon
 """
 import argparse
 import json
@@ -135,7 +135,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", help="the root crate's release test binary")
     parser.add_argument("--engine", action="append", default=[],
-                        help="NAME=PATH of a binary run as `PATH FILE` (QuickJS, qjs)")
+                        help="NAME=PATH of a binary run as `PATH FILE` (QuickJS, tachyon)")
     parser.add_argument("--cpu", type=int, default=2)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--only", nargs="*")
@@ -143,7 +143,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     engines = {}
     if args.binary:
-        engines["oxide"] = hook(args.binary)
+        engines["tachyon"] = hook(args.binary)
     for spec in args.engine:
         name, path = spec.split("=", 1)
         engines[name] = ([path], {})

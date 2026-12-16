@@ -4,7 +4,7 @@ use crate::engine::code::bytecode::Instruction;
 use crate::engine::code::debug::Pc2LineTable;
 
 use crate::engine::value::{JsString, PrimitiveValue};
-use oxide_regexp::CompiledRegExp;
+use tachyon_regexp::CompiledRegExp;
 
 use metadata::*;
 use std::{error::Error, fmt, rc::Rc};

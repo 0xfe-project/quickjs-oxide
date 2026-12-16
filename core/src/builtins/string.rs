@@ -669,14 +669,14 @@ pub(super) fn locale_compare(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, T
     let string = this_string(cx, &site)?;
     let that = site.arg(cx, 0);
     let that = to_string_id(cx, that)?;
-    let normalize = |text: Vec<u16>| match oxide_regexp::unicode::normalize::normalize(
+    let normalize = |text: Vec<u16>| match tachyon_regexp::unicode::normalize::normalize(
         &text[..],
-        oxide_regexp::unicode::normalize::NormalizationForm::Nfc,
+        tachyon_regexp::unicode::normalize::NormalizationForm::Nfc,
     ) {
-        Ok(oxide_regexp::unicode::CodeUnitBuf::Latin1(bytes)) => {
+        Ok(tachyon_regexp::unicode::CodeUnitBuf::Latin1(bytes)) => {
             bytes.into_iter().map(u16::from).collect()
         }
-        Ok(oxide_regexp::unicode::CodeUnitBuf::Utf16(units)) => units,
+        Ok(tachyon_regexp::unicode::CodeUnitBuf::Utf16(units)) => units,
         Err(_) => text,
     };
     let (a, b) = (normalize(units(cx, string)), normalize(units(cx, that)));
@@ -688,7 +688,7 @@ pub(super) fn locale_compare(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, T
 }
 
 pub(super) fn normalize(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw> {
-    use oxide_regexp::unicode::normalize::NormalizationForm;
+    use tachyon_regexp::unicode::normalize::NormalizationForm;
     let string = this_string(cx, &site)?;
     let form = site.arg(cx, 0);
     let form = if form.is_undefined() {
@@ -704,11 +704,11 @@ pub(super) fn normalize(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw>
         }
     };
     let text = units(cx, string);
-    match oxide_regexp::unicode::normalize::normalize(&text[..], form) {
-        Ok(oxide_regexp::unicode::CodeUnitBuf::Latin1(bytes)) => {
+    match tachyon_regexp::unicode::normalize::normalize(&text[..], form) {
+        Ok(tachyon_regexp::unicode::CodeUnitBuf::Latin1(bytes)) => {
             string_repr(cx, StringRepr::OneByte(bytes.into()))
         }
-        Ok(oxide_regexp::unicode::CodeUnitBuf::Utf16(units)) => string_units(cx, &units),
+        Ok(tachyon_regexp::unicode::CodeUnitBuf::Utf16(units)) => string_units(cx, &units),
         Err(_) => Err(error::range_error(cx, "invalid string length")),
     }
 }

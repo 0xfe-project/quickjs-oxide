@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Three-way differential of the JavaScript oracle cases.
 
-Every case under `apps/cli/tests/oracle/cases` runs on `qjs` (built with
+Every case under `apps/cli/tests/oracle/cases` runs on `tachyon` (built with
 `test262-host`), the pinned QuickJS and Node (V8, a third implementation).
 What the specification leaves to the implementation is normalized away:
 error messages and `stack` (a thrown object compares by its constructor's
@@ -10,7 +10,7 @@ source text (a function compares as `function`). A case where QuickJS and
 Node disagree is a candidate departure; each candidate is decided by the
 specification clause, never by majority.
 
-    python3 scripts/checks/spec-triage.py --qjs target/release/qjs \\
+    python3 scripts/checks/spec-triage.py --tachyon target/release/tachyon \\
         --quickjs target/oracle/quickjs-2026-06-04/qjs --node node \\
         --output target/spec-triage.tsv
 
@@ -53,8 +53,8 @@ def verdict(observed):
         return "timeout"
     if normalized(observed["quickjs"]) != normalized(observed["node"]):
         return "candidate"
-    if normalized(observed["qjs"]) != normalized(observed["quickjs"]):
-        return "qjs-differs"
+    if normalized(observed["tachyon"]) != normalized(observed["quickjs"]):
+        return "tachyon-differs"
     return "agree"
 
 
@@ -104,7 +104,7 @@ for (var __index = 0; __index < __scripts.length; __index++) {
 """
 
 ENGINES = {
-    "qjs": ("var __evalScript = $262.evalScript; var __out = print;\n", ["--test262"]),
+    "tachyon": ("var __evalScript = $262.evalScript; var __out = print;\n", ["--test262"]),
     "quickjs": ("var __evalScript = std.evalScript; var __out = print;\n", ["--std"]),
     "node": (
         "var __evalScript = function (source) { return require('vm').runInThisContext(source); };\n"
@@ -195,7 +195,7 @@ def observe(engine, executable, case, directory, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--qjs", required=True, help="qjs built with test262-host")
+    parser.add_argument("--tachyon", required=True, help="tachyon built with test262-host")
     parser.add_argument("--quickjs", required=True, help="the pinned QuickJS qjs")
     parser.add_argument("--node", default="node")
     parser.add_argument("--output", required=True, help="TSV of every case")
@@ -208,7 +208,7 @@ def main():
     for line in ATTRIBUTIONS.read_text().splitlines()[1:]:
         case, deviation = line.split("\t")
         attributed[case] = deviation
-    executables = {"qjs": args.qjs, "quickjs": args.quickjs, "node": args.node}
+    executables = {"tachyon": args.tachyon, "quickjs": args.quickjs, "node": args.node}
     cases = [case for case in all_cases() if not args.only or args.only in case["name"]]
     runnable = [case for case in cases if not case["flags"]]
     with tempfile.TemporaryDirectory() as directory, \
@@ -225,15 +225,15 @@ def main():
                          attributed.get(case["name"], "-"), observed))
 
     with open(args.output, "w") as output:
-        output.write("case\tmode\tverdict\tattribution\tqjs\tquickjs\tnode\n")
+        output.write("case\tmode\tverdict\tattribution\ttachyon\tquickjs\tnode\n")
         for name, mode, decided, attribution, observed in rows:
-            cells = [json.dumps(observed[engine]) for engine in ("qjs", "quickjs", "node")]
+            cells = [json.dumps(observed[engine]) for engine in ("tachyon", "quickjs", "node")]
             output.write("\t".join([name, mode, decided, attribution, *cells]) + "\n")
     counts = {}
     for row in rows:
         counts[row[2]] = counts.get(row[2], 0) + 1
     skipped = len(cases) - len(runnable)
-    print(f"spec triage: {len(rows)} cases ({skipped} with qjs flags skipped): "
+    print(f"spec triage: {len(rows)} cases ({skipped} with tachyon flags skipped): "
           + ", ".join(f"{verdict} {count}" for verdict, count in sorted(counts.items())))
 
 

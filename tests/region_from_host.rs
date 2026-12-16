@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use quickjs_oxide::engine::api::core::{Context, JsString, PropertyKey, Runtime, Scope, Value};
+use tachyon::engine::api::core::{Context, JsString, PropertyKey, Runtime, Scope, Value};
 
 /// What keeps a caller's bytes alive, and the flag it sets when dropped.
 struct Guard {
@@ -54,7 +54,7 @@ fn publish(
     scope: &mut Scope<'_>,
     name: &'static str,
     buffer: Value,
-) -> Result<(), quickjs_oxide::engine::api::core::RuntimeError> {
+) -> Result<(), tachyon::engine::api::core::RuntimeError> {
     let key = PropertyKey::from_js_string(JsString::from_static(name));
     let target = scope.global_object()?;
     scope.set_property(&target, &key, buffer)?;

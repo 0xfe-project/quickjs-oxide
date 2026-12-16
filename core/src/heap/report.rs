@@ -208,7 +208,7 @@ fn kib(bytes: usize) -> String {
 }
 
 impl fmt::Display for MemoryReport {
-    /// `qjs --memory-report`'s table.
+    /// `tachyon --memory-report`'s table.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,

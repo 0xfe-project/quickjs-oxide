@@ -104,7 +104,7 @@ def main(argv=None):
     tooling_files = {"build.py": Path(__file__), "common.py": Path(__file__).with_name("common.py")}
     tooling_bytes = {name: path.read_bytes() for name, path in tooling_files.items()}
     tooling_repository = git_metadata(ROOT)
-    env = {**os.environ, "QUICKJS_OXIDE_BUILD_COMMIT": revision}
+    env = {**os.environ, "TACHYON_BUILD_COMMIT": revision}
     base_flags = (env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if "CARGO_ENCODED_RUSTFLAGS" in env
                   else shlex.split(env.get("RUSTFLAGS", "")))
     if args.explicit_target:
@@ -115,7 +115,7 @@ def main(argv=None):
     if rustc["exit_code"] or cargo["exit_code"]:
         parser.error("rustc and cargo must be available on the build host")
     # Every build is the plain CLI with no optional features; counters come
-    # from `qjs --gc-stats`, `--ic-stats` and `--memory-report`.
+    # from `tachyon --gc-stats`, `--ic-stats` and `--memory-report`.
     selected_builds = [("plain", args.plain_target)]
     if repo_path != ROOT and any(target.resolve() == (ROOT / "target").resolve()
                                  for _, target in selected_builds):
@@ -125,15 +125,15 @@ def main(argv=None):
         target_triple = args.explicit_target or env.get("CARGO_BUILD_TARGET")
         artifact_dir = target / target_triple / "release" if target_triple else target / "release"
         artifact_dir.mkdir(parents=True, exist_ok=True)
-        binary = artifact_dir / ("qjs.exe" if os.name == "nt" else "qjs")
+        binary = artifact_dir / ("tachyon.exe" if os.name == "nt" else "tachyon")
         stdout_path = binary.with_suffix(".build.stdout.log")
         stderr_path = binary.with_suffix(".build.stderr.log")
         tooling_snapshots = {}
         for filename, contents in tooling_bytes.items():
-            snapshot = artifact_dir / f"qjs.build.tooling-{filename}"
+            snapshot = artifact_dir / f"tachyon.build.tooling-{filename}"
             snapshot.write_bytes(contents)
             tooling_snapshots[filename] = {"path": str(snapshot), "sha256": digest(snapshot)}
-        command = ["cargo", "build", "--locked", "--release", "--verbose", "-p", "quickjs-oxide-cli",
+        command = ["cargo", "build", "--locked", "--release", "--verbose", "-p", "tachyon-cli",
                    "--no-default-features", "--target-dir", str(target), "--jobs", str(args.jobs)]
         if args.explicit_target:
             command += ["--target", args.explicit_target]
@@ -146,9 +146,9 @@ def main(argv=None):
         if git_metadata(repo_path) != source:
             raise RuntimeError("source worktree changed during build; logs kept, receipt rejected")
         rustc_invocations = observed_rustc(stderr_path.read_text(errors="replace"))
-        invocation = next((row for row in rustc_invocations if row["crate"] == "qjs"), None)
+        invocation = next((row for row in rustc_invocations if row["crate"] == "tachyon"), None)
         manifest = {
-            "schema": "oxide-build-v3", "mode": name,
+            "schema": "tachyon-build-v3", "mode": name,
             "features": [],
             "commit": revision, "source": source, "binary_sha256": digest(binary),
             "tooling": {"repository": tooling_repository, "snapshots": tooling_snapshots},
@@ -161,7 +161,7 @@ def main(argv=None):
             "release_profile": {"manifest": release_profile_manifest(repo_path),
                                 "environment_overrides": build_environment(env),
                                 "cargo_config_sha256": cargo_configuration_hashes(repo_path, env),
-                                "qjs_rustc_invocation": invocation,
+                                "tachyon_rustc_invocation": invocation,
                                 "observed_rustc_compilations": len(rustc_invocations),
                                 "observed_codegen_groups": observed_codegen_groups(rustc_invocations)},
             "target": {"requested_triple": target_triple, "rustc_host": next(

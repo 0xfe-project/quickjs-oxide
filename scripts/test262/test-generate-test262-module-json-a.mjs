@@ -14,7 +14,7 @@ const protectedFiles = [
   "dev-support/test262/admissions.tsv",
   "dev-support/test262/negative-diagnostics.tsv",
   "dev-support/test262/negative-diagnostic-rules.tsv",
-  "compat/test262-oxide.conf",
+  "compat/test262-tachyon.conf",
   "dev-support/test262/generated/test262-class-private-callables-b.txt",
 ].map((relativePath) => join(root, relativePath));
 
@@ -29,7 +29,7 @@ function run(arguments_, expectedStatus = 0) {
 }
 
 const before = new Map(protectedFiles.map((path) => [path, readFileSync(path)]));
-const output = mkdtempSync(join(tmpdir(), "quickjs-oxide-module-json-a-"));
+const output = mkdtempSync(join(tmpdir(), "tachyon-module-json-a-"));
 try {
   const generated = run(["--output", output]);
   assert.match(generated.stdout, /generated 13 candidate files/u);

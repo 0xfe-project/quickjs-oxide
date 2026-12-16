@@ -268,7 +268,7 @@ def cases(smoke: bool) -> list[Case]:
 
 
 def node_check(node: str, path: Path, expected: str) -> None:
-    # Generated workloads use qjs' print output contract.
+    # Generated workloads use tachyon' print output contract.
     adapter = "globalThis.print=console.log;require(process.argv[1]);"
     environment = os.environ.copy()
     environment.pop("FORCE_COLOR", None)

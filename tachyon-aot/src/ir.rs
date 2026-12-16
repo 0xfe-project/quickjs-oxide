@@ -21,7 +21,7 @@ pub enum ValType {
     U32,
     /// Unboxed IEEE-754 double-precision float.
     F64,
-    /// Boxed 64-bit `oxide_core::Value` (requires GC rooting across safepoints).
+    /// Boxed 64-bit `tachyon_core::Value` (requires GC rooting across safepoints).
     JsVal,
     /// Raw heap/arena reference or opaque handle pointer.
     Ptr,

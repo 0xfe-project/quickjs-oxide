@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn raw_module_and_script_source_length_guard_matches_quickjs_signed_debug_limit() {
+fn raw_module_and_script_source_length_guard_matches_reference_signed_debug_limit() {
     // Both explicitly sized compiler entry points call this shared guard before
     // constructing a SourceText carrier.
     assert_eq!(validate_source_length(i32::MAX as usize), Ok(()));

@@ -3,8 +3,8 @@
 //! Every test follows the rooting rule, so the suite also passes under
 //! `--features gc-stress`, where each allocation collects first.
 
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::{Heap, HeapError, ObjectId, ObjectKind, PropertyFlags, PropertyKey, Value};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::{Heap, HeapError, ObjectId, ObjectKind, PropertyFlags, PropertyKey, Value};
 
 fn key(heap: &mut Heap, name: &str) -> PropertyKey {
     heap.property_key(name).unwrap()

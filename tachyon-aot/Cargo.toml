@@ -16,9 +16,9 @@ oxc = { workspace = true }
 tachyon-frontend = { workspace = true }
 
 [dev-dependencies]
-quickjs-oxide = { workspace = true }
+tachyon = { workspace = true }
 tachyon-abi = { path = "../tachyon-abi" }
 
 [features]
 default = []
-gc-stress = ["quickjs-oxide/gc-stress", "tachyon-abi/gc-stress"]
+gc-stress = ["tachyon/gc-stress", "tachyon-abi/gc-stress"]

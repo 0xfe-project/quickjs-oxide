@@ -1,11 +1,11 @@
 //! Full Unicode case mapping for `toLowerCase` and `toUpperCase` past their
-//! ASCII pass, from the tables of `quickjs-oxide-regexp`, including the final-sigma
+//! ASCII pass, from the tables of `tachyon-regexp`, including the final-sigma
 //! rule and the multi-unit expansions.
 
 use alloc::vec::Vec;
 
-use oxide_regexp::unicode::case::convert_case_with_limit;
-use oxide_regexp::unicode::{CodeUnitBuf, MAX_STRING_LEN};
+use tachyon_regexp::unicode::case::convert_case_with_limit;
+use tachyon_regexp::unicode::{CodeUnitBuf, MAX_STRING_LEN};
 
 /// `String.prototype.toLowerCase` of UTF-16 text; `None` past the string
 /// length limit.

@@ -4,11 +4,11 @@ use std::io::Write;
 
 use std::process::{Command, Stdio};
 
-use quickjs_oxide::engine::api::core::{Runtime, RuntimeError, Value};
+use tachyon::engine::api::core::{Runtime, RuntimeError, Value};
 
 #[test]
-fn compiler_call_capacity_matches_quickjs_error_classes() {
-    let oracle = require_qjs_oracle!("compiler-capacity oracle differential");
+fn compiler_call_capacity_matches_reference_error_classes() {
+    let oracle = require_reference_oracle!("compiler-capacity oracle differential");
 
     let arguments = std::iter::repeat_n("0", usize::from(u16::MAX))
         .collect::<Vec<_>>()
@@ -64,33 +64,33 @@ fn run_oracle_error(oracle: &OsStr, source: &str, description: &str) -> String {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap_or_else(|error| {
-            panic!("could not execute QJS_ORACLE for {description:?} ({source:?}): {error}")
+            panic!("could not execute REFERENCE_ORACLE for {description:?} ({source:?}): {error}")
         });
     child
         .stdin
         .take()
-        .expect("QJS_ORACLE stdin was not piped")
+        .expect("REFERENCE_ORACLE stdin was not piped")
         .write_all(script.as_bytes())
         .unwrap_or_else(|error| {
-            panic!("could not write QJS_ORACLE source for {description:?}: {error}")
+            panic!("could not write REFERENCE_ORACLE source for {description:?}: {error}")
         });
     let output = child.wait_with_output().unwrap_or_else(|error| {
-        panic!("could not wait for QJS_ORACLE for {description:?}: {error}")
+        panic!("could not wait for REFERENCE_ORACLE for {description:?}: {error}")
     });
     assert!(
         output.status.success(),
-        "QJS_ORACLE failed for {description:?} ({source:?}): {}",
+        "REFERENCE_ORACLE failed for {description:?} ({source:?}): {}",
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout)
-        .expect("QJS_ORACLE emitted non-UTF-8 error output")
+        .expect("REFERENCE_ORACLE emitted non-UTF-8 error output")
         .trim_end()
         .to_owned()
 }
 
 fn rust_error_observation(
     runtime: &Runtime,
-    context: &mut quickjs_oxide::engine::api::core::Context,
+    context: &mut tachyon::engine::api::core::Context,
     exception: Value,
 ) -> String {
     let Value::Object(error) = exception else {

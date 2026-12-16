@@ -70,10 +70,10 @@ impl From<JsStringError> for RuntimeError {
     }
 }
 
-impl From<oxide_core::HeapError> for RuntimeError {
-    fn from(error: oxide_core::HeapError) -> Self {
+impl From<tachyon_core::HeapError> for RuntimeError {
+    fn from(error: tachyon_core::HeapError) -> Self {
         match error {
-            oxide_core::HeapError::OutOfMemory => RuntimeError::OutOfMemory,
+            tachyon_core::HeapError::OutOfMemory => RuntimeError::OutOfMemory,
             other => RuntimeError::Internal(format!("{other:?}")),
         }
     }

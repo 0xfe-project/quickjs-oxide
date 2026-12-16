@@ -13,20 +13,20 @@ object.method().next().then(function (result) {
 });
 "#;
 
-    let oxide = run(env!("CARGO_BIN_EXE_qjs").as_ref(), SOURCE);
+    let tachyon = run(env!("CARGO_BIN_EXE_tachyon").as_ref(), SOURCE);
     assert!(
-        oxide.status.success(),
-        "quickjs-oxide rejected the async-generator object method smoke: {}",
-        String::from_utf8_lossy(&oxide.stderr)
+        tachyon.status.success(),
+        "tachyon rejected the async-generator object method smoke: {}",
+        String::from_utf8_lossy(&tachyon.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&oxide.stdout), "42\n");
+    assert_eq!(String::from_utf8_lossy(&tachyon.stdout), "42\n");
 
-    let oracle = require_pinned_qjs_oracle!("async-generator object-method smoke oracle check");
-    let quickjs = run(&oracle, SOURCE);
+    let oracle = require_pinned_reference_oracle!("async-generator object-method smoke oracle check");
+    let reference = run(&oracle, SOURCE);
     assert!(
-        quickjs.status.success(),
+        reference.status.success(),
         "pinned QuickJS rejected the async-generator object-method smoke: {}",
-        String::from_utf8_lossy(&quickjs.stderr)
+        String::from_utf8_lossy(&reference.stderr)
     );
-    assert_eq!(quickjs.stdout, oxide.stdout);
+    assert_eq!(reference.stdout, tachyon.stdout);
 }

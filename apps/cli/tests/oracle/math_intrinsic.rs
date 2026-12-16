@@ -1,6 +1,6 @@
 use crate::runtime_observation::host_runtime_context;
 use crate::runtime_observation::property_callable_with_read_context as property_callable;
-use quickjs_oxide::engine::api::core::{Context, ObjectRef, Runtime, RuntimeError, Value};
+use tachyon::engine::api::core::{Context, ObjectRef, Runtime, RuntimeError, Value};
 
 const METHODS: &[(&str, usize)] = &[
     ("min", 2),

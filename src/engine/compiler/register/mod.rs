@@ -1,4 +1,4 @@
-//! Lowering from the compiler's stack code to `quickjs-oxide-core`'s register code.
+//! Lowering from the compiler's stack code to `tachyon-core`'s register code.
 //!
 //! The input is the [`UnlinkedFunction`] tree the front end compiles:
 //! QuickJS-shaped stack code whose operand-stack depth is static at every
@@ -32,15 +32,15 @@ mod tests;
 #[cfg(test)]
 mod window_tests;
 
-use oxide_core::{FxHashMap, FxHashSet};
+use tachyon_core::{FxHashMap, FxHashSet};
 use std::fmt;
 
-use oxide_core::bytecode::builder::UnitLayout;
-use oxide_core::bytecode::{
+use tachyon_core::bytecode::builder::UnitLayout;
+use tachyon_core::bytecode::{
     Capture, CodeBuilder, CodeUnit, CodeUnitId, Handler, Opcode, ValidateError, flags,
 };
-use oxide_core::vm::compile::Compiler;
-use oxide_core::{HeapError, ObjectId, PropertyKey, Runtime, StringId, Value as CoreValue};
+use tachyon_core::vm::compile::Compiler;
+use tachyon_core::{HeapError, ObjectId, PropertyKey, Runtime, StringId, Value as CoreValue};
 
 use self::analysis::{Analysis, analyze_into};
 use crate::engine::code::bytecode::{
@@ -165,11 +165,11 @@ fn lower_script_with(
 pub(crate) fn lower_module_tree_into(
     runtime: &mut Compiler<'_>,
     module: &crate::engine::code::module::UnlinkedModule,
-) -> Result<(oxide_core::vm::module::ModuleSource, CodeUnitId), LowerError> {
+) -> Result<(tachyon_core::vm::module::ModuleSource, CodeUnitId), LowerError> {
     use crate::engine::code::module::{
         ModuleExportTarget, ModuleImportName, ModuleLinkInitializerValue,
     };
-    use oxide_core::vm::module as core;
+    use tachyon_core::vm::module as core;
     let lowered = lower_script_into(runtime, module.function())?;
     let function = module.function();
     let text = |string: &JsString| String::from_utf16_lossy(&string_units(string));
@@ -276,13 +276,13 @@ pub(crate) fn lower_module_tree_into(
 
 /// Whether a unit of the tree under `root` has an `import()` call.
 #[cfg(feature = "test262-host")]
-pub(crate) fn tree_has_import_call(units: oxide_core::Units<'_>, root: CodeUnitId) -> bool {
+pub(crate) fn tree_has_import_call(units: tachyon_core::Units<'_>, root: CodeUnitId) -> bool {
     units.tree(root).into_iter().any(|unit| {
         units
             .get(unit)
             .code
             .iter()
-            .any(|insn| insn.op == oxide_core::bytecode::Opcode::ImportCall)
+            .any(|insn| insn.op == tachyon_core::bytecode::Opcode::ImportCall)
     })
 }
 
@@ -526,7 +526,7 @@ impl Layout {
         let locals = u32::from(metadata.local_count);
         // One temporary above the deepest stack for scratch values.
         let temps = analysis.max_depth + 1;
-        let window = oxide_core::bytecode::WINDOW;
+        let window = tachyon_core::bytecode::WINDOW;
         let stress = cfg!(feature = "register-stress");
         if !stress && first_local + locals + temps <= window {
             return Ok(Layout {
@@ -772,7 +772,7 @@ fn unsupported_instruction(instruction: &Instruction) -> LowerError {
 
 /// The `DefineMethod` flags of a stack-code method definition.
 fn method_flags(kind: DefineMethodKind, enumerable: bool) -> u32 {
-    use oxide_core::bytecode::opcode::method;
+    use tachyon_core::bytecode::opcode::method;
     let kind = match kind {
         DefineMethodKind::Method => 0,
         DefineMethodKind::Getter => method::GETTER,
@@ -1636,7 +1636,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
             // 10 and 11): the lexical names, then every var and function
             // name against the lexical declarations, then whether the
             // global object can take each function, then each var.
-            use oxide_core::bytecode::opcode::global;
+            use tachyon_core::bytecode::opcode::global;
             let mut declarations = Vec::new();
             let eval = self.global_flags();
             for index in 0..self.function.closure_variables().len() {
@@ -1676,11 +1676,11 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                         1 => (Opcode::CheckGlobalVar, flags | global::LEXICAL_CONFLICT),
                         _ => (Opcode::CheckGlobalVar, flags | global::DEFINABLE),
                     };
-                    self.emit(|b| b.raw(oxide_core::Insn::new(check, 0, flags, 0, key.raw())));
+                    self.emit(|b| b.raw(tachyon_core::Insn::new(check, 0, flags, 0, key.raw())));
                 }
             }
             for (declare, flags, key) in declarations {
-                self.emit(|b| b.raw(oxide_core::Insn::new(declare, 0, flags, 0, key.raw())));
+                self.emit(|b| b.raw(tachyon_core::Insn::new(declare, 0, flags, 0, key.raw())));
             }
         }
         let metadata = self.function.metadata();
@@ -2007,7 +2007,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                 let object = self.operand(self.stack.len() - 1)?;
                 if let Some(&slot) = self.literal_field_slots.get(&pc) {
                     self.emit(|b| {
-                        b.raw(oxide_core::Insn::new(
+                        b.raw(tachyon_core::Insn::new(
                             Opcode::InitField,
                             object,
                             value,
@@ -2038,7 +2038,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                 let object = self.operand(self.stack.len() - 1)?;
                 let flags = method_flags(kind, enumerable);
                 self.emit(|b| {
-                    b.raw(oxide_core::Insn::new(
+                    b.raw(tachyon_core::Insn::new(
                         Opcode::DefineMethod,
                         object,
                         function,
@@ -2052,7 +2052,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                 let object = self.operand(self.stack.len() - 1)?;
                 let flags = method_flags(kind, enumerable);
                 self.emit(|b| {
-                    b.raw(oxide_core::Insn::new(
+                    b.raw(tachyon_core::Insn::new(
                         Opcode::DefineMethodComputed,
                         object,
                         key,
@@ -2426,7 +2426,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                     IteratorCallKind::ReturnWithoutValue => 2,
                 };
                 self.emit(|b| {
-                    b.raw(oxide_core::Insn::new(
+                    b.raw(tachyon_core::Insn::new(
                         Opcode::IterCall,
                         dst,
                         record,
@@ -2514,7 +2514,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                 self.materialize(base + 1)?;
                 let (parent, closure) = (self.operand(base)?, self.operand(base + 1)?);
                 self.emit(|b| {
-                    b.raw(oxide_core::Insn::new(
+                    b.raw(tachyon_core::Insn::new(
                         Opcode::MakeClass,
                         parent,
                         closure,
@@ -2637,7 +2637,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                     _ => 0,
                 };
                 self.emit(|b| {
-                    b.raw(oxide_core::Insn::new(
+                    b.raw(tachyon_core::Insn::new(
                         Opcode::NamePrivateMethod,
                         method,
                         0,
@@ -2737,7 +2737,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
                 let environment = self.operand(self.stack.len() - 1)?;
                 let dst = self.result_register()?;
                 let at = self.emit(|b| {
-                    b.raw(oxide_core::Insn::new(
+                    b.raw(tachyon_core::Insn::new(
                         Opcode::GetRef,
                         dst,
                         environment,
@@ -3291,7 +3291,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
         let (_, [value]) = self.pop_operands::<1>()?;
         if op == Opcode::DefineGlobal {
             let flags = self.global_flags();
-            self.emit(|b| b.raw(oxide_core::Insn::new(op, value, flags, 0, key.raw())));
+            self.emit(|b| b.raw(tachyon_core::Insn::new(op, value, flags, 0, key.raw())));
         } else {
             self.emit(|b| b.a_key(op, value, key));
         }
@@ -3304,7 +3304,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
         if self.function.metadata().eval_kind == EvalKind::None {
             0
         } else {
-            oxide_core::bytecode::opcode::global::EVAL
+            tachyon_core::bytecode::opcode::global::EVAL
         }
     }
 
@@ -3428,7 +3428,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
         let mut keys = Vec::with_capacity(fields.len());
         for &(_, name) in &fields {
             let key = self.name_key(name)?;
-            let oxide_core::heap::atom::KeyKind::String(atom) = key.kind() else {
+            let tachyon_core::heap::atom::KeyKind::String(atom) = key.kind() else {
                 return Ok(None);
             };
             if keys.contains(&atom) {
@@ -3705,7 +3705,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
 
     /// The source position of each emitted instruction, from the front
     /// end's table for the instruction it lowers, one entry per change.
-    fn positions(&self, len: usize) -> Box<[oxide_core::bytecode::SourcePosition]> {
+    fn positions(&self, len: usize) -> Box<[tachyon_core::bytecode::SourcePosition]> {
         let Some(table) = self
             .function
             .debug()
@@ -3716,7 +3716,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
         // The entries are sorted by pc and the origins rise but for the
         // stubs at the end: walk forward, and search again on a step back.
         let entries = &table.entries;
-        let mut positions: Vec<oxide_core::bytecode::SourcePosition> =
+        let mut positions: Vec<tachyon_core::bytecode::SourcePosition> =
             Vec::with_capacity(entries.len() + 1);
         let mut after = 0;
         let mut previous = 0;
@@ -3742,7 +3742,7 @@ impl<'a, 'c> Lowerer<'a, 'c> {
             {
                 continue;
             }
-            positions.push(oxide_core::bytecode::SourcePosition {
+            positions.push(tachyon_core::bytecode::SourcePosition {
                 pc: pc as u32,
                 line,
                 column,

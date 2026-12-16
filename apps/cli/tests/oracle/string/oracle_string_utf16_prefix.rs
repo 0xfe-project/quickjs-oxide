@@ -1,10 +1,10 @@
 use crate::object_graph_observation::{define_to_primitive, eval_callable, intrinsic_prototype};
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::{JsBigInt, JsString, Value};
+use tachyon::engine::api::core::{JsBigInt, JsString, Value};
 
 #[test]
-fn string_utf16_prefix_cross_realm_and_error_realms_match_quickjs() {
+fn string_utf16_prefix_cross_realm_and_error_realms_match_reference() {
     let runtime = host_runtime();
     let mut first = runtime.new_context().expect("create context");
     let mut second = runtime.new_context().expect("create context");

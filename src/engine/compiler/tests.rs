@@ -135,7 +135,7 @@ mod closures;
 
 mod syntax;
 
-mod quickjs_diagnostics;
+mod reference_diagnostics;
 
 mod dynamic_import;
 

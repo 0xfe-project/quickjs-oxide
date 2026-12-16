@@ -152,7 +152,7 @@ def main(argv=None):
                 subprocess.run([node, "--check", str(path)], check=True)
             workloads.append({"case": path.stem, "path": str(path), "bytes": path.stat().st_size,
                               "sha256": digest(path), "target_bytes": size, "generator": case})
-    manifest = {"schema": "oxide-compile-corpus-v1", "generator_sha256": digest(__file__),
+    manifest = {"schema": "tachyon-compile-corpus-v1", "generator_sha256": digest(__file__),
                 "node_check": command_version(node), "workloads": workloads}
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     for workload in workloads:

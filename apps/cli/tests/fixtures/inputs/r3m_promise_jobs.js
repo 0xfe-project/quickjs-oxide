@@ -16,7 +16,7 @@ function emit(label, value) {
 }
 
 function forceOracleGc() {
-    // The pinned qjs invocation exposes std.gc(). A future Oxide comparison can
+    // The pinned qjs invocation exposes std.gc(). A future Tachyon comparison can
     // run the same fixture without a script-visible GC hook.
     if (typeof std === "object" && typeof std.gc === "function")
         std.gc();
@@ -260,7 +260,7 @@ function checkConstructorIdentityAndSpecies() {
         speciesResult instanceof SpeciesPromise
     ];
 
-    // qjs has no script-level createRealm hook. Constructor and @@species
+    // tachyon has no script-level createRealm hook. Constructor and @@species
     // selection are the allocation-boundary semantics observable in this fixture;
     // true cross-context realm ownership belongs in the Rust runtime tests.
     return wrapped

@@ -1,7 +1,7 @@
 use crate::object_graph_observation::expect_object;
 use crate::runtime_observation::host_runtime;
 use crate::runtime_observation::property_callable;
-use quickjs_oxide::engine::api::core::{JsBigInt, Value};
+use tachyon::engine::api::core::{JsBigInt, Value};
 
 #[test]
 fn bigint_wrapper_keeps_its_realm_graph_alive_until_collection() {

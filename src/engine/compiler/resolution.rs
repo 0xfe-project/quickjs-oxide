@@ -46,7 +46,7 @@ use crate::engine::compiler::pseudo_binding::find_or_create_own_pseudo_binding;
 use crate::engine::compiler::pseudo_binding::install_pseudo_binding_prologues;
 use crate::engine::value::JsString;
 use crate::engine::value::PrimitiveValue as Value;
-use oxide_core::FxHashMap;
+use tachyon_core::FxHashMap;
 
 use crate::engine::compiler::model::bindings::ResolvedBinding;
 

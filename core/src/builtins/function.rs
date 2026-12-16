@@ -210,14 +210,14 @@ fn is_native_function_name(units: &[u16]) -> bool {
 
 fn is_identifier_name(units: &[u16]) -> bool {
     let mut code_points = char::decode_utf16(units.iter().copied());
-    let start = |c: char| c == '$' || c == '_' || oxide_regexp::unicode::is_id_start(c as u32);
+    let start = |c: char| c == '$' || c == '_' || tachyon_regexp::unicode::is_id_start(c as u32);
     match code_points.next() {
         Some(Ok(first)) if start(first) => code_points.all(|c| {
             c.is_ok_and(|c| {
                 start(c)
                     || c == '\u{200c}'
                     || c == '\u{200d}'
-                    || oxide_regexp::unicode::is_id_continue(c as u32)
+                    || tachyon_regexp::unicode::is_id_continue(c as u32)
             })
         }),
         _ => false,

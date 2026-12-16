@@ -9,7 +9,7 @@ fn compiles_precedence_directly_to_stack_bytecode() {
 }
 
 #[test]
-fn bitwise_operators_follow_quickjs_precedence_and_numeric_semantics() {
+fn bitwise_operators_follow_reference_precedence_and_numeric_semantics() {
     assert_eq!(evaluate("~0"), Value::Int(-1));
     assert_eq!(evaluate("~4294967296"), Value::Int(-1));
     assert_eq!(evaluate("-1.9 & 3.7"), Value::Int(3));
@@ -28,7 +28,7 @@ fn bitwise_operators_follow_quickjs_precedence_and_numeric_semantics() {
 }
 
 #[test]
-fn shift_operators_follow_quickjs_precedence_and_numeric_semantics() {
+fn shift_operators_follow_reference_precedence_and_numeric_semantics() {
     assert_eq!(evaluate("1 << 3"), Value::Int(8));
     assert_eq!(evaluate("-8 >> 2"), Value::Int(-2));
     assert_eq!(evaluate("-1 >>> 0"), Value::Float(4_294_967_295.0));
@@ -52,7 +52,7 @@ fn shift_operators_follow_quickjs_precedence_and_numeric_semantics() {
 }
 
 #[test]
-fn exponentiation_follows_quickjs_precedence_associativity_and_unary_rules() {
+fn exponentiation_follows_reference_precedence_associativity_and_unary_rules() {
     assert_eq!(evaluate("2 ** 3 ** 2"), Value::Int(512));
     assert_eq!(evaluate("2 * 3 ** 2"), Value::Int(18));
     assert_eq!(evaluate("2 ** 3 * 4"), Value::Int(32));
@@ -87,7 +87,7 @@ fn exponentiation_follows_quickjs_precedence_associativity_and_unary_rules() {
 }
 
 #[test]
-fn update_expressions_follow_quickjs_lvalue_and_power_shapes() {
+fn update_expressions_follow_reference_lvalue_and_power_shapes() {
     let (runtime, context) = test_context();
 
     assert_eq!(
@@ -216,7 +216,7 @@ fn compiles_short_circuit_and_conditional_control_flow() {
 }
 
 #[test]
-fn nullish_coalescing_uses_one_quickjs_short_circuit_join() {
+fn nullish_coalescing_uses_one_reference_short_circuit_join() {
     assert_eq!(evaluate("null ?? 42"), Value::Int(42));
     assert_eq!(evaluate("void 0 ?? 7"), Value::Int(7));
     assert_eq!(evaluate("false ?? true"), Value::Bool(false));
@@ -380,7 +380,7 @@ fn relational_membership_uses_runtime_object_protocols() {
 }
 
 #[test]
-fn untagged_templates_follow_quickjs_concat_lowering() {
+fn untagged_templates_follow_reference_concat_lowering() {
     assert_eq!(
         evaluate("`plain`"),
         Value::String(JsString::from_static("plain"))

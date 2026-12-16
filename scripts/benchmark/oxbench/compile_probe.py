@@ -62,7 +62,7 @@ def main(argv=None):
                         help="complete frozen export identity; mandatory when --repo is not an exact Git checkout root")
     parser.add_argument("--probe", type=Path, default=Path(__file__).resolve().parents[3] / "apps/cli/examples/compile_probe.rs",
                         help="probe source copied in as src/main.rs")
-    parser.add_argument("--name", default="oxide-compile-probe", help="generated crate and binary name")
+    parser.add_argument("--name", default="tachyon-compile-probe", help="generated crate and binary name")
     args = parser.parse_args(argv)
     repo, output = args.repo.resolve(), args.output.resolve()
     source = args.probe.resolve()
@@ -86,8 +86,8 @@ def main(argv=None):
     manifest = '\n'.join([
         '[package]', f'name={json.dumps(args.name)}', 'version="0.0.0"', 'edition="2024"',
         '[workspace]', '[dependencies]',
-        f'quickjs-oxide={{path={json.dumps(str(repo))},default-features=false}}',
-        f'quickjs-oxide-host={{path={json.dumps(str(repo / "adapters/native"))}}}', '',
+        f'tachyon={{path={json.dumps(str(repo))},default-features=false}}',
+        f'tachyon-host={{path={json.dumps(str(repo / "adapters/native"))}}}', '',
     ])
     (output / "Cargo.toml").write_text(manifest)
     (output / "Cargo.lock").write_bytes((repo / "Cargo.lock").read_bytes())

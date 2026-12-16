@@ -2,7 +2,7 @@ use crate::object_graph_observation::{eval_object, global_callable, intrinsic_pr
 use crate::runtime_observation::{host_runtime, host_runtime_context};
 
 use crate::runtime_observation::{pending_exception_object as exception_object, property_callable};
-use quickjs_oxide::engine::api::core::{JsString, Value};
+use tachyon::engine::api::core::{JsString, Value};
 
 // Pins QuickJS 2026-06-04 `js_object_assign` and `JS_CopyDataProperties`.
 // Ordinary sources use QuickJS's enumerable-at-snapshot optimization; Proxy

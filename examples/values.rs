@@ -5,11 +5,11 @@
 //! cargo run --quiet --example values
 //! ```
 
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     Context, JsBigInt, JsString, OrdinaryPropertyDescriptor, PropertyKey, Runtime, RuntimeError,
     Value, WellKnownSymbol,
 };
-use quickjs_oxide_host::SystemHost;
+use tachyon_host::SystemHost;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -253,7 +253,7 @@ fn conversions(runtime: &Runtime, context: &mut Context) -> Result {
     let function = context.eval("Math.max")?;
     assert_eq!(runtime.type_of(&function)?, "function");
 
-    // QuickJS's printer, as qjs prints an uncaught exception; it runs no JavaScript.
+    // QuickJS's printer, as tachyon prints an uncaught exception; it runs no JavaScript.
     let value = context.eval("[1, 'two', { three: 3 }]")?;
     assert_eq!(runtime.print_value(&value)?, "[ 1, \"two\", { three: 3 } ]");
     // docs:end conversions

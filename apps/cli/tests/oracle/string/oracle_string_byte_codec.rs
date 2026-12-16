@@ -3,11 +3,11 @@ use std::io::Write;
 
 use std::process::{Command, Stdio};
 
-use quickjs_oxide::engine::api::core::JsString;
+use tachyon::engine::api::core::JsString;
 
 #[test]
-fn quickjs_byte_constructor_and_wtf8_export_match_pinned_quickjs() {
-    let oracle = require_qjs_oracle!("String byte-codec differential");
+fn reference_byte_constructor_and_wtf8_export_match_pinned_reference() {
+    let oracle = require_reference_oracle!("String byte-codec differential");
 
     let byte_inputs = vec![
         vec![],

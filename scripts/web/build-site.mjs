@@ -34,7 +34,7 @@ import { readCurrentTest262Metrics } from "../test262/current-test262-metrics.mj
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SITE = path.join(ROOT, "apps/web/site");
 const DOCS = path.join(ROOT, "apps/web/docs");
-const GH = "https://github.com/pocket-nexus/quickjs-oxide";
+const GH = "https://github.com/0xfe-project/quickjs-oxide";
 
 const [outArg] = process.argv.slice(2);
 if (!outArg || process.argv.length !== 3) {
@@ -44,14 +44,14 @@ if (!outArg || process.argv.length !== 3) {
 const OUT = path.resolve(outArg);
 
 // The commit the pages link their sources to: CI's, or the checkout's.
-const commit = /^[0-9a-f]{40}$/.test(process.env.QUICKJS_OXIDE_COMMIT ?? "")
-  ? process.env.QUICKJS_OXIDE_COMMIT
+const commit = /^[0-9a-f]{40}$/.test(process.env.TACHYON_COMMIT ?? "")
+  ? process.env.TACHYON_COMMIT
   : execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
 const shortCommit = commit.slice(0, 8);
 
 // Code colors from the site palette.
 const THEME = {
-  name: "oxide",
+  name: "tachyon",
   type: "dark",
   colors: { "editor.background": "#120c21", "editor.foreground": "#e8e1ff" },
   tokenColors: [
@@ -132,7 +132,7 @@ function renderMarkdown(markdown, slug) {
           ? `<a class="code-file" href="${GH}/blob/${commit}/${file}">${escapeHtml(file)}</a>`
           : "";
         const tag = language === "text" ? "" : `<span class="code-lang">${name === "sh" || name === "console" ? "shell" : name}</span>`;
-        const body = highlighter.codeToHtml(text, { lang: language, theme: "oxide" });
+        const body = highlighter.codeToHtml(text, { lang: language, theme: "tachyon" });
         return `<figure class="code">${label || tag ? `<figcaption>${label}${tag}</figcaption>` : ""}${body}</figure>\n`;
       },
       table(token) {
@@ -196,7 +196,7 @@ function docPage(page, index, { title, html, toc }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${escapeHtml(plainTitle)} · quickjs-oxide docs</title>
+<title>${escapeHtml(plainTitle)} · tachyon docs</title>
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#171226">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -211,7 +211,7 @@ ${header}
     </details>
   </aside>
   <main class="article">
-    <div class="chips"><span class="chip">${escapeHtml(page.section)}</span><a class="chip" href="${GH}/blob/${commit}/apps/web/docs/${page.slug}.md">Source · quickjs-oxide@${shortCommit}</a></div>
+    <div class="chips"><span class="chip">${escapeHtml(page.section)}</span><a class="chip" href="${GH}/blob/${commit}/apps/web/docs/${page.slug}.md">Source · tachyon@${shortCommit}</a></div>
     <h1 class="px px-shadow doc-title">${title}</h1>
     ${html}
     <nav class="pager" aria-label="Pages">
@@ -221,7 +221,7 @@ ${header}
   </main>
   <nav class="toc" aria-label="On this page">${tocHtml}</nav>
 </div>
-${relocate(FOOTER, "../../").replace("</footer>", `<p class="wrap built">built from quickjs-oxide@${shortCommit}</p></footer>`)}
+${relocate(FOOTER, "../../").replace("</footer>", `<p class="wrap built">built from tachyon@${shortCommit}</p></footer>`)}
 <script>
 // Keep the sidebar open on wide screens; it is a disclosure on phones.
 const menu = document.querySelector(".side-menu");
@@ -264,8 +264,8 @@ replaceIn("index.html", [
 
 const docPages = pages.map((page) => `docs/${page.slug}/index.html`);
 const VERSIONED = [
-  ["pkg/quickjs_oxide_web.js", { "worker.js": ['"./pkg/quickjs_oxide_web.js"'] }],
-  ["pkg/quickjs_oxide_web_bg.wasm", { "worker.js": ['"./pkg/quickjs_oxide_web_bg.wasm"'] }],
+  ["pkg/tachyon_web.js", { "worker.js": ['"./pkg/tachyon_web.js"'] }],
+  ["pkg/tachyon_web_bg.wasm", { "worker.js": ['"./pkg/tachyon_web_bg.wasm"'] }],
   ["mandelbrot.js", { "worker.js": ['"./mandelbrot.js"'], "home.js": ['"mandelbrot.js"'] }],
   ["worker.js", { "home.js": ['"worker.js"'] }],
   ["paint.js", { "home.js": ['"paint.js"'], "index.html": ['"paint.js"'] }],
@@ -295,7 +295,7 @@ function replaceIn(file, pairs) {
 // with a redirect; the page below is the fallback for those that do not.
 writeFileSync(path.join(OUT, "_redirects"), `/docs /docs/${pages[0].slug}/ 302\n/docs/ /docs/${pages[0].slug}/ 302\n`);
 writeFileSync(path.join(OUT, "docs", "index.html"), `<!doctype html>
-<meta charset="utf-8"><title>quickjs-oxide docs</title>
+<meta charset="utf-8"><title>tachyon docs</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <meta http-equiv="refresh" content="0; url=${pages[0].slug}/">
 <link rel="canonical" href="${pages[0].slug}/">

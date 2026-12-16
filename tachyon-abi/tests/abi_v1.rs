@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use oxide_core::{AotCx, AotEntry, AotStatus, Value};
-use quickjs_oxide::engine::api::core::{EvalOptions, Runtime, Value as ApiValue};
+use tachyon_core::{AotCx, AotEntry, AotStatus, Value};
+use tachyon::engine::api::core::{EvalOptions, Runtime, Value as ApiValue};
 
 // Ensure tachyon_abi symbols are linked into the test binary for csrc/aot_kernels.c.
 extern crate tachyon_abi;
@@ -123,7 +123,7 @@ fn nan_and_negative_zero_roundtrip_across_aot_boundary() {
 
     let boxed_nan = f64::from_bits(0xFFFA_0000_0000_0001);
     let bits = tachyon_abi::tachyon_val_from_f64(boxed_nan);
-    assert_eq!(bits, oxide_core::value::CANONICAL_NAN);
+    assert_eq!(bits, tachyon_core::value::CANONICAL_NAN);
     assert!(Value::from_bits(bits).as_f64().unwrap().is_nan());
 }
 

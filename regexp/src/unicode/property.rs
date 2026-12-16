@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_property_catalog_matches_pinned_quickjs_shape() {
+    fn generated_property_catalog_matches_pinned_reference_shape() {
         assert_eq!(tables::GENERAL_CATEGORY_NAMES.split(';').count(), 38);
         assert_eq!(tables::SCRIPT_NAMES.split(';').count(), 176);
         assert_eq!(tables::BINARY_PROPERTY_NAMES.split(';').count(), 55);
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_sequence_property_catalog_matches_pinned_quickjs_shape() {
+    fn generated_sequence_property_catalog_matches_pinned_reference_shape() {
         let names = names(tables::SEQUENCE_PROPERTY_NAMES);
         assert_eq!(
             names,

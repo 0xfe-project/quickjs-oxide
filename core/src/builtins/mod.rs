@@ -129,7 +129,7 @@ macro_rules! natives {
 }
 
 natives! {
-    /// qjs's `print`: the arguments' strings joined by a space, then a
+    /// tachyon's `print`: the arguments' strings joined by a space, then a
     /// newline.
     Print => global::print, "print", 1;
     /// `Function.prototype.call`. The loop rewrites a call of it into a call of
@@ -1259,7 +1259,7 @@ fn order_globals(cx: &mut Cx<'_>, global: ObjectId) -> Result<(), HeapError> {
 }
 
 /// Defines `print` on the global object.
-/// qjs's `print` and `console.log`.
+/// tachyon's `print` and `console.log`.
 pub(crate) fn install_print(cx: &mut Cx<'_>) -> Result<(), HeapError> {
     let mark = cx.heap.roots().mark();
     let result = (|| {
@@ -1276,7 +1276,7 @@ pub(crate) fn install_print(cx: &mut Cx<'_>) -> Result<(), HeapError> {
     result
 }
 
-/// qjs's `--std` helpers the suites' shells use: `load` and `read`.
+/// tachyon's `--std` helpers the suites' shells use: `load` and `read`.
 pub(crate) fn install_std(cx: &mut Cx<'_>) -> Result<(), HeapError> {
     let mark = cx.heap.roots().mark();
     let result = (|| {
@@ -1297,7 +1297,7 @@ pub(crate) fn install_std(cx: &mut Cx<'_>) -> Result<(), HeapError> {
     result
 }
 
-/// qjs's `scriptArgs`: an array of the script's path and arguments.
+/// tachyon's `scriptArgs`: an array of the script's path and arguments.
 pub(crate) fn install_script_args(cx: &mut Cx<'_>, args: &[String]) -> Result<(), HeapError> {
     let mark = cx.heap.roots().mark();
     let result = (|| {
@@ -1322,11 +1322,11 @@ fn script_args_array(cx: &mut Cx<'_>, args: &[String]) -> Result<ObjectId, HeapE
     Ok(array)
 }
 
-/// QuickJS's `js_std_add_helpers` as `qjs` runs it: `console` (with `log`),
+/// QuickJS's `js_std_add_helpers` as `tachyon` runs it: `console` (with `log`),
 /// `performance` (with `now`), `scriptArgs` when given, `print`, then
 /// `__loadScript`, in that order, each writable, enumerable and
 /// configurable (`JS_SetPropertyStr`).
-pub(crate) fn install_qjs_helpers(
+pub(crate) fn install_tachyon_helpers(
     cx: &mut Cx<'_>,
     script_args: Option<&[String]>,
 ) -> Result<(), HeapError> {

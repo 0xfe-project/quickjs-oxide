@@ -1,6 +1,6 @@
 use crate::runtime_completion_oracle::observe_read_context_eval_completion_with_prelude;
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{Context, Runtime};
+use tachyon::engine::api::core::{Context, Runtime};
 
 // Differential lock for observable RegExp semantics in pinned QuickJS
 // 2026-06-04. The vectors deliberately stay below later String.prototype

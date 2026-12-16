@@ -8,7 +8,7 @@
 //! leaf, establishing the fixed coordinator -> backing lock order.
 
 use core::time::Duration;
-use oxide_core::vm::waiter::{WaitLocation, WaitOutcome, Waiter};
+use tachyon_core::vm::waiter::{WaitLocation, WaitOutcome, Waiter};
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Instant;

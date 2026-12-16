@@ -43,7 +43,7 @@ use crate::engine::value::JsString;
 use crate::engine::value::PrimitiveValue as Value;
 use crate::source::SourceOffset;
 use crate::source::text::SourceText;
-use oxide_core::FxHashMap;
+use tachyon_core::FxHashMap;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

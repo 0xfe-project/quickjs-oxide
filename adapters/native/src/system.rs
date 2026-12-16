@@ -10,7 +10,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use quickjs_oxide::engine::api::core::Host;
+use tachyon::engine::api::core::Host;
 use tz::TimeZone;
 
 /// The core's host over the system clock and the host TZif/POSIX
@@ -154,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn system_random_seed_preserves_quickjs_microsecond_shape() {
+    fn system_random_seed_preserves_reference_microsecond_shape() {
         assert_eq!(system_time_random_seed(UNIX_EPOCH), 0);
         assert_eq!(
             system_time_random_seed(UNIX_EPOCH.checked_add(Duration::from_micros(7)).unwrap()),
@@ -187,7 +187,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn tz_rules_use_quickjs_offset_sign_and_historical_instants() {
+    fn tz_rules_use_reference_offset_sign_and_historical_instants() {
         let shanghai = TimeZone::from_posix_tz("Asia/Shanghai").unwrap();
         let new_york = TimeZone::from_posix_tz("America/New_York").unwrap();
 

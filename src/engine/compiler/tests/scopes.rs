@@ -72,7 +72,7 @@ fn string_too_long_lex_error_maps_to_js_internal() {
 }
 
 #[test]
-fn parser_records_quickjs_scope_boundaries_and_child_definition_sites() {
+fn parser_records_reference_scope_boundaries_and_child_definition_sites() {
     let source = r#"
         { (function blockChild(){ return 1; }); }
         {}

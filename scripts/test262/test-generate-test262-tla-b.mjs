@@ -14,7 +14,7 @@ const protectedFiles = [
   "dev-support/test262/negative-diagnostics.tsv",
   "dev-support/test262/negative-diagnostic-rules.tsv",
   "dev-support/test262/negative-diagnostic-exemptions.tsv",
-  "compat/test262-oxide.conf",
+  "compat/test262-tachyon.conf",
   "dev-support/test262/generated/test262-class-private-callables-b.txt",
 ].map((relativePath) => join(root, relativePath));
 

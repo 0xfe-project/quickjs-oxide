@@ -5,10 +5,10 @@
 //! against a logical budget matching QuickJS 2026-06-04 at top level, backed
 //! by a physical host-stack check; the reviver walk keeps its nodes on the
 //! heap under its own budget. The boundary tests run on an explicitly sized
-//! thread, as the `qjs` CLI does.
+//! thread, as the `tachyon` CLI does.
 
-use quickjs_oxide::engine::api::core::{Context, Runtime, Value};
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::{Context, Runtime, Value};
+use tachyon_host::SystemHost;
 
 /// Host stack for the boundary thread. Debug frames are larger than release
 /// frames. The reservation is virtual address space, not RSS.
@@ -30,7 +30,7 @@ fn run_on_stack<T: Send + 'static>(
         .stack_size(size)
         .spawn(move || {
             if declare {
-                quickjs_oxide::engine::api::core::declare_thread_stack(size);
+                tachyon::engine::api::core::declare_thread_stack(size);
             }
             task()
         })

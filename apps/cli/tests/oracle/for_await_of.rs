@@ -2,7 +2,7 @@
 //!
 //! The fixture's QuickJS 2026-06-04 transcript records its non-standard close
 //! (QUICKJS-SPEC-016): a completed async iterator's `value` is read and the
-//! iterator closed. quickjs-oxide follows ForIn/OfBodyEvaluation (14.7.5.6),
+//! iterator closed. tachyon follows ForIn/OfBodyEvaluation (14.7.5.6),
 //! whose transcript is `r3ak_for_await_of.spec.txt`; otherwise they agree:
 //! ordinary abrupt exits do not await `return()`, and next/result failures
 //! occur while the iterator unwind record is disabled.
@@ -20,27 +20,27 @@ const EXPECTED: &str =
 const SPECIFIED: &str = include_str!("../fixtures/expected/r3ak_for_await_of.spec.txt");
 
 #[test]
-fn for_await_of_transcript_follows_the_specification_where_quickjs_departs() {
+fn for_await_of_transcript_follows_the_specification_where_reference_departs() {
     let fixture = fixture_path();
-    let oxide = run_file(env!("CARGO_BIN_EXE_qjs").as_ref(), &fixture);
-    assert_success("quickjs-oxide", &oxide);
+    let tachyon = run_file(env!("CARGO_BIN_EXE_tachyon").as_ref(), &fixture);
+    assert_success("tachyon", &tachyon);
     assert_eq!(
-        String::from_utf8_lossy(&oxide.stdout),
+        String::from_utf8_lossy(&tachyon.stdout),
         SPECIFIED,
-        "quickjs-oxide for-await transcript drifted"
+        "tachyon for-await transcript drifted"
     );
 
-    let oracle = require_pinned_qjs_oracle!("for-await differential");
-    let quickjs = run_file(&oracle, &fixture);
-    assert_success("pinned QuickJS", &quickjs);
+    let oracle = require_pinned_reference_oracle!("for-await differential");
+    let reference = run_file(&oracle, &fixture);
+    assert_success("pinned QuickJS", &reference);
     assert_eq!(
-        String::from_utf8_lossy(&quickjs.stdout),
+        String::from_utf8_lossy(&reference.stdout),
         EXPECTED,
         "pinned QuickJS transcript differs from the frozen fixture"
     );
     assert_ne!(
-        oxide.stdout, quickjs.stdout,
-        "QUICKJS-SPEC-016 is attributed but quickjs-oxide matches pinned QuickJS"
+        tachyon.stdout, reference.stdout,
+        "QUICKJS-SPEC-016 is attributed but tachyon matches pinned QuickJS"
     );
 }
 

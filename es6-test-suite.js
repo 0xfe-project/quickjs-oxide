@@ -1,4 +1,4 @@
-// ES6+ Features Test Suite for QuickJS Oxide
+// ES6+ Features Test Suite for Tachyon
 // All features should work correctly with OXC frontend
 
 // 1. Arrow functions

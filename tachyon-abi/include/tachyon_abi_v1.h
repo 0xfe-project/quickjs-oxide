@@ -548,7 +548,7 @@ tachyon_val_as_f64 (
     double * out_num);
 
 /** \brief
- *  Boxes an `f64` into a canonical 64-bit `oxide_core::Value`.
+ *  Boxes an `f64` into a canonical 64-bit `tachyon_core::Value`.
  *  Canonicalizes any boxed-range NaN and preserves `-0.0`.
  */
 uint64_t
@@ -556,7 +556,7 @@ tachyon_val_from_f64 (
     double value);
 
 /** \brief
- *  Boxes an `i32` into a 64-bit `oxide_core::Value`.
+ *  Boxes an `i32` into a 64-bit `tachyon_core::Value`.
  */
 uint64_t
 tachyon_val_from_i32 (
@@ -564,7 +564,7 @@ tachyon_val_from_i32 (
 
 
 
-/* Value constants matching oxide_core::value::Value bit patterns. */
+/* Value constants matching tachyon_core::value::Value bit patterns. */
 #define TACHYON_VAL_UNDEFINED 0xFFFA000000000001ULL
 #define TACHYON_VAL_NULL      0xFFFA000000000002ULL
 #define TACHYON_VAL_FALSE     0xFFFA000000000000ULL
@@ -577,7 +577,7 @@ tachyon_val_from_i32 (
 #define TACHYON_GC_STRESS_INTERVAL 0U
 #endif
 
-/* C-visible shadow root frame (matches oxide_core::aot::AotRootFrame).
+/* C-visible shadow root frame (matches tachyon_core::aot::AotRootFrame).
  * AotCx stores `TachyonRootFrame **shadow_head` at byte offset 0 so AOT C
  * functions link/unlink frames inline with zero FFI at safepoints. */
 typedef struct TachyonRootFrame {
@@ -606,7 +606,7 @@ static inline void tachyon_shadow_pop(void *cx, TachyonRootFrame *frame) {
     *head = frame->prev;
 }
 
-/* C-visible object header & heap view (matches oxide_core::heap::object::ObjectHeader & AotHeapView). */
+/* C-visible object header & heap view (matches tachyon_core::heap::object::ObjectHeader & AotHeapView). */
 typedef struct TachyonObjHeader {
     uint32_t shape;
     uint32_t slots_start;

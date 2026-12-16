@@ -1,4 +1,4 @@
-//! The global functions: qjs's `print`, `parseInt`, `parseFloat`, `isNaN`
+//! The global functions: tachyon's `print`, `parseInt`, `parseFloat`, `isNaN`
 //! and `isFinite`.
 
 use alloc::string::String;
@@ -10,12 +10,12 @@ use crate::vm::native::CallSite;
 use crate::vm::number::number;
 use crate::vm::{Cx, Output, Throw, ops, radix};
 
-/// qjs's `performance.now()`: milliseconds on a monotonic clock.
+/// tachyon's `performance.now()`: milliseconds on a monotonic clock.
 pub(super) fn performance_now(cx: &mut Cx<'_>, _: CallSite) -> Result<Value, Throw> {
     Ok(Value::number(cx.host.hooks.performance_now_ms()))
 }
 
-/// qjs's `print`: the arguments' strings joined by a space, then a newline.
+/// tachyon's `print`: the arguments' strings joined by a space, then a newline.
 pub(super) fn print(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw> {
     let mut line = Vec::new();
     for index in 0..site.argc {

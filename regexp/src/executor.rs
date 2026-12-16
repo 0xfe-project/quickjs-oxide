@@ -2354,7 +2354,7 @@ mod tests {
     }
 
     #[test]
-    fn anchors_dotall_and_multiline_use_quickjs_line_terminators() {
+    fn anchors_dotall_and_multiline_use_reference_line_terminators() {
         let multiline = captured(
             RegExpFlags::EMPTY,
             vec![
@@ -2821,7 +2821,7 @@ mod tests {
     }
 
     #[test]
-    fn unicode_sets_string_lookbehind_preserves_pinned_quickjs_prev_placement() {
+    fn unicode_sets_string_lookbehind_preserves_pinned_reference_prev_placement() {
         for (pattern, input, expected) in [
             (r"(?<=[\q{ab}])c", "abc", None),
             (r"(?<=[\q{ab}])b", "ab", Some(1..2)),
@@ -2844,7 +2844,7 @@ mod tests {
     }
 
     #[test]
-    fn compiler_programs_execute_backreferences_with_quickjs_empty_semantics() {
+    fn compiler_programs_execute_backreferences_with_reference_empty_semantics() {
         for (pattern, input, complete, captures) in [
             (r"(ab)\1", "abab", 0..4, vec![Some(0..4), Some(0..2)]),
             (r"\1(a)", "a", 0..1, vec![Some(0..1), Some(0..1)]),
@@ -2923,7 +2923,7 @@ mod tests {
     }
 
     #[test]
-    fn lookbehind_runs_quickjs_reverse_programs_without_consuming_twice() {
+    fn lookbehind_runs_reference_reverse_programs_without_consuming_twice() {
         for (pattern, input, complete, captures) in [
             (r"(?<=ab)c", "abc", 2..3, vec![Some(2..3)]),
             (r"(?<=(\w){3})d", "abcd", 3..4, vec![Some(3..4), Some(0..1)]),

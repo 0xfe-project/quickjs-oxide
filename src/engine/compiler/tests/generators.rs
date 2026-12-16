@@ -388,7 +388,7 @@ fn generator_destructuring_return_orders_iterator_finally_and_yield_star() {
 }
 
 #[test]
-fn generator_for_of_head_return_drops_outer_iterator_like_quickjs() {
+fn generator_for_of_head_return_drops_outer_iterator_like_reference() {
     let source = r#"
         (function(){
             var log="",out=[],holder={};

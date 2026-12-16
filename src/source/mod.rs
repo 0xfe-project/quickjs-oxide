@@ -1,6 +1,6 @@
 //! Exact source bytes and source coordinates, independent of parsing policy.
 pub mod coordinates;
-pub use coordinates::{DebugMetadataError, LineColumn, QuickJsSourceLocator, SourceOffset};
+pub use coordinates::{DebugMetadataError, LineColumn, SourceLocator, SourceOffset};
 pub mod text;
 pub use text::*;
 

@@ -1,9 +1,9 @@
-use crate::quickjs_raw_source_oracle::{
+use crate::reference_raw_source_oracle::{
     RawModuleObservation, normalized_module_filename, observe_raw_module,
 };
 use crate::runtime_observation::hex_bytes;
 use crate::runtime_observation::host_runtime_context;
-use quickjs_oxide::engine::api::core::{CompileOptions, Context, Runtime, RuntimeError, Value};
+use tachyon::engine::api::core::{CompileOptions, Context, Runtime, RuntimeError, Value};
 
 #[derive(Clone, Copy, Debug)]
 enum Api {
@@ -62,7 +62,7 @@ const CASES: &[Case] = &[
         group: "file prefix",
         description: "shebang comment accepts a malformed continuation byte",
         api: Api::CompileWithOptions,
-        authored: b"#!/usr/bin/env qjs\x80\nexport {}; globalThis.__qjoRawObservation = 42;",
+        authored: b"#!/usr/bin/env tachyon\x80\nexport {}; globalThis.__qjoRawObservation = 42;",
     },
     Case {
         group: "NUL",
@@ -258,8 +258,8 @@ const OBSERVER_SUFFIX: &[u8] = br#"
 "#;
 
 #[test]
-fn raw_module_bytes_match_pinned_quickjs() {
-    let oracle = require_pinned_qjs_oracle!("raw Module byte differential");
+fn raw_module_bytes_match_pinned_reference() {
+    let oracle = require_pinned_reference_oracle!("raw Module byte differential");
     assert!(
         CASES.len() >= 18,
         "raw Module differential lost its broad matrix"
@@ -268,11 +268,11 @@ fn raw_module_bytes_match_pinned_quickjs() {
     let mut failures = Vec::new();
     for case in CASES {
         let source = source_for(case);
-        let quickjs = observe_raw_module(&oracle, &source, case.description);
-        let oxide = oxide_observation(case, &source);
-        if oxide != quickjs {
+        let reference = observe_raw_module(&oracle, &source, case.description);
+        let tachyon = tachyon_observation(case, &source);
+        if tachyon != reference {
             failures.push(format!(
-                "{} / {} / {:?}\nsource: {}\noxide: {oxide:?}\nquickjs: {quickjs:?}",
+                "{} / {} / {:?}\nsource: {}\ntachyon: {tachyon:?}\nquickjs: {reference:?}",
                 case.group,
                 case.description,
                 case.api,
@@ -296,7 +296,7 @@ fn source_for(case: &Case) -> Vec<u8> {
     source
 }
 
-fn oxide_observation(case: &Case, source: &[u8]) -> RawModuleObservation {
+fn tachyon_observation(case: &Case, source: &[u8]) -> RawModuleObservation {
     let (runtime, mut context) = host_runtime_context();
     let compilation = match case.api {
         Api::Compile => context.compile_module_bytes(source),
@@ -319,13 +319,13 @@ fn oxide_observation(case: &Case, source: &[u8]) -> RawModuleObservation {
             )),
         },
         Err(RuntimeError::Exception(exception)) => {
-            oxide_exception(&runtime, &mut context, case, exception)
+            tachyon_exception(&runtime, &mut context, case, exception)
         }
         Err(error) => RawModuleObservation::EngineFailure(error.to_string()),
     }
 }
 
-fn oxide_exception(
+fn tachyon_exception(
     runtime: &Runtime,
     context: &mut Context,
     case: &Case,

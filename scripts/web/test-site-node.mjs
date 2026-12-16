@@ -59,7 +59,7 @@ assert.throws(
 
 const wrapperPath = path.resolve(
   process.cwd(),
-  "target/web-site-node/quickjs_oxide_web.js",
+  "target/web-site-node/tachyon_web.js",
 );
 const { engine_metadata: engineMetadata, evaluate, Session } = require(wrapperPath);
 
@@ -97,28 +97,28 @@ assert.deepEqual(
   {
     engine: metadata.engine,
     crateVersion: metadata.crateVersion,
-    quickjsTarget: metadata.quickjsTarget,
+    referenceVersion: metadata.referenceVersion,
     buildCommit: metadata.buildCommit,
     canBlock: metadata.canBlock,
   },
   {
-    engine: "quickjs-oxide",
+    engine: "tachyon",
     crateVersion: workspaceVersion,
-    quickjsTarget: "QuickJS 2026-06-04",
+    referenceVersion: "2026-06-04",
     buildCommit:
-      process.env.QUICKJS_OXIDE_COMMIT || process.env.GITHUB_SHA || "local",
+      process.env.TACHYON_COMMIT || process.env.GITHUB_SHA || "local",
     canBlock: false,
   },
 );
 
-const qjsHostIsolation = evaluate(
+const tachyonHostIsolation = evaluate(
   '(typeof print) + "|" + (typeof console)',
 );
 assert.deepEqual(
   {
-    ok: qjsHostIsolation.ok,
-    kind: qjsHostIsolation.kind,
-    text: qjsHostIsolation.text,
+    ok: tachyonHostIsolation.ok,
+    kind: tachyonHostIsolation.kind,
+    text: tachyonHostIsolation.text,
   },
   { ok: true, kind: "string", text: "undefined|undefined" },
 );

@@ -2,11 +2,11 @@
 //! invalidation and its pruning at sweep. Every test checks the value read as
 //! well as the entry, and passes under `--features gc-stress`.
 
-use oxide_core::bytecode::builder::UnitLayout;
-use oxide_core::bytecode::{CodeBuilder, Opcode, flags};
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::vm::ic::{IcEntry, LENGTH_TAG, STRING_RECEIVER_TAG};
-use oxide_core::{
+use tachyon_core::bytecode::builder::UnitLayout;
+use tachyon_core::bytecode::{CodeBuilder, Opcode, flags};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::vm::ic::{IcEntry, LENGTH_TAG, STRING_RECEIVER_TAG};
+use tachyon_core::{
     Handle, Intrinsic, ObjectId, ObjectKind, PropertyFlags, PropertyKey, Runtime, Value,
 };
 
@@ -155,7 +155,7 @@ fn chain(reader: &mut Reader) -> (ObjectId, ObjectId, ObjectId) {
     (object, middle, top)
 }
 
-fn cell(entry: IcEntry) -> oxide_core::ValidityCellId {
+fn cell(entry: IcEntry) -> tachyon_core::ValidityCellId {
     entry.cell()
 }
 

@@ -27,7 +27,7 @@ jobs:
       index_sha256: ${{ steps.pages_hashes.outputs.index_sha256 }}
       wasm_sha256: ${{ steps.pages_hashes.outputs.wasm_sha256 }}
     env:
-      QUICKJS_OXIDE_COMMIT: ${{ github.sha }}
+      TACHYON_COMMIT: ${{ github.sha }}
     permissions:
       contents: read
     steps:
@@ -75,8 +75,8 @@ jobs:
         run: |
           set -euo pipefail
           index_sha256=$(sha256sum target/pages/index.html | cut -d ' ' -f 1)
-          glue_sha256=$(sha256sum target/pages/pkg/quickjs_oxide_web.js | cut -d ' ' -f 1)
-          wasm_sha256=$(sha256sum target/pages/pkg/quickjs_oxide_web_bg.wasm | cut -d ' ' -f 1)
+          glue_sha256=$(sha256sum target/pages/pkg/tachyon_web.js | cut -d ' ' -f 1)
+          wasm_sha256=$(sha256sum target/pages/pkg/tachyon_web_bg.wasm | cut -d ' ' -f 1)
           echo "index_sha256=${index_sha256}" >> "$GITHUB_OUTPUT"
           echo "glue_sha256=${glue_sha256}" >> "$GITHUB_OUTPUT"
           echo "wasm_sha256=${wasm_sha256}" >> "$GITHUB_OUTPUT"
@@ -133,15 +133,15 @@ jobs:
 
       - name: Verify the live deployment
         env:
-          QUICKJS_OXIDE_COMMIT: ${{ github.sha }}
-          QUICKJS_OXIDE_GLUE_SHA256: ${{ needs.build.outputs.glue_sha256 }}
-          QUICKJS_OXIDE_INDEX_SHA256: ${{ needs.build.outputs.index_sha256 }}
-          QUICKJS_OXIDE_LIVE_ATTEMPTS: "60"
-          QUICKJS_OXIDE_LIVE_RETRY_MAX_MS: "15000"
-          QUICKJS_OXIDE_LIVE_RETRY_MS: "5000"
-          QUICKJS_OXIDE_LIVE_TIMEOUT_MS: "10000"
-          QUICKJS_OXIDE_PAGES_URL: ${{ env.SITE_URL }}
-          QUICKJS_OXIDE_WASM_SHA256: ${{ needs.build.outputs.wasm_sha256 }}
+          TACHYON_COMMIT: ${{ github.sha }}
+          TACHYON_GLUE_SHA256: ${{ needs.build.outputs.glue_sha256 }}
+          TACHYON_INDEX_SHA256: ${{ needs.build.outputs.index_sha256 }}
+          TACHYON_LIVE_ATTEMPTS: "60"
+          TACHYON_LIVE_RETRY_MAX_MS: "15000"
+          TACHYON_LIVE_RETRY_MS: "5000"
+          TACHYON_LIVE_TIMEOUT_MS: "10000"
+          TACHYON_PAGES_URL: ${{ env.SITE_URL }}
+          TACHYON_WASM_SHA256: ${{ needs.build.outputs.wasm_sha256 }}
         run: node scripts/web/test-live-pages.mjs
 
   # GitHub Pages serves only a page that sends every path under the old
@@ -174,7 +174,7 @@ jobs:
       - name: Create and observe the GitHub Pages deployment
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          QUICKJS_OXIDE_PAGES_ARTIFACT_ID: ${{ steps.redirect_artifact.outputs.artifact_id }}
-          QUICKJS_OXIDE_PAGES_POLL_INTERVAL_MS: "5000"
-          QUICKJS_OXIDE_PAGES_POLL_TIMEOUT_MS: "1500000"
+          TACHYON_PAGES_ARTIFACT_ID: ${{ steps.redirect_artifact.outputs.artifact_id }}
+          TACHYON_PAGES_POLL_INTERVAL_MS: "5000"
+          TACHYON_PAGES_POLL_TIMEOUT_MS: "1500000"
         run: node scripts/web/deploy-pages.mjs

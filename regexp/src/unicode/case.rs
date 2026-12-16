@@ -695,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_tables_are_pinned_to_quickjs_unicode_17() {
+    fn generated_tables_are_pinned_to_reference_unicode_17() {
         assert_eq!(
             tables::SOURCE_SHA256,
             "cf782bc7a07549e976f606bd3cb8555858482b279574554dcb8d46412986006c"
@@ -729,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn regexp_case_change_masks_match_quickjs_unicode_17_shape() {
+    fn regexp_case_change_masks_match_reference_unicode_17_shape() {
         for (unicode, expected_ranges, expected_points) in
             [(false, 634, 1_580_u32), (true, 637, 1_585_u32)]
         {
@@ -743,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn range_canonicalization_matches_pointwise_quickjs_mapping() {
+    fn range_canonicalization_matches_pointwise_reference_mapping() {
         fn naive(ranges: &[(u32, u32)], unicode: bool) -> Vec<(u32, u32)> {
             let mapped = ranges
                 .iter()
@@ -831,7 +831,7 @@ mod tests {
     }
 
     #[test]
-    fn lowercase_uses_quickjs_final_sigma_context() {
+    fn lowercase_uses_reference_final_sigma_context() {
         for (source, expected) in [
             ("ΟΣ", "ος"),
             ("ΟΣΑ", "οσα"),
@@ -946,7 +946,7 @@ mod tests {
     }
 
     #[test]
-    fn exhaustive_kernel_fingerprint_matches_pinned_quickjs_c() {
+    fn exhaustive_kernel_fingerprint_matches_pinned_reference_c() {
         use crate::unicode::tests::hash_u32;
 
         let mut case_hash = 14_695_981_039_346_656_037_u64;

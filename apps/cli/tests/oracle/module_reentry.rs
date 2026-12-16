@@ -1,5 +1,5 @@
 use crate::runtime_observation::host_runtime;
-use quickjs_oxide::engine::api::core::{
+use tachyon::engine::api::core::{
     JsString, ModuleImportAttributes, ModuleLoader, ModuleScope, ModuleSource, NativeErrorKind,
     PromiseState, Value,
 };
@@ -146,32 +146,32 @@ fn dynamic_import_accepts_modules_compiled_through_the_loader_scope() {
 #[test]
 fn module_global_binding_survives_nested_and_sibling_lexical_shadowing() {
     let fixture = module_global_shadow_fixture_dir();
-    let oxide =
-        run_module_global_shadow_file(env!("CARGO_BIN_EXE_qjs").as_ref(), &fixture, "entry.mjs");
-    assert_module_global_shadow_success("quickjs-oxide", "entry.mjs", &oxide);
+    let tachyon =
+        run_module_global_shadow_file(env!("CARGO_BIN_EXE_tachyon").as_ref(), &fixture, "entry.mjs");
+    assert_module_global_shadow_success("tachyon", "entry.mjs", &tachyon);
     assert_eq!(
-        String::from_utf8_lossy(&oxide.stdout),
+        String::from_utf8_lossy(&tachyon.stdout),
         MODULE_GLOBAL_SHADOW_TRANSCRIPT,
-        "quickjs-oxide confused the exported module cell with a nested or sibling lexical",
+        "tachyon confused the exported module cell with a nested or sibling lexical",
     );
 
     for invalid in ["same-scope.mjs", "overlapping-scope.mjs"] {
         let rejected =
-            run_module_global_shadow_file(env!("CARGO_BIN_EXE_qjs").as_ref(), &fixture, invalid);
-        assert_module_global_shadow_rejection("quickjs-oxide", invalid, &rejected);
+            run_module_global_shadow_file(env!("CARGO_BIN_EXE_tachyon").as_ref(), &fixture, invalid);
+        assert_module_global_shadow_rejection("tachyon", invalid, &rejected);
     }
 
-    let oracle = require_pinned_qjs_oracle!("module-global shadow differential");
-    let quickjs = run_module_global_shadow_file(&oracle, &fixture, "entry.mjs");
-    assert_module_global_shadow_success("pinned QuickJS", "entry.mjs", &quickjs);
+    let oracle = require_pinned_reference_oracle!("module-global shadow differential");
+    let reference = run_module_global_shadow_file(&oracle, &fixture, "entry.mjs");
+    assert_module_global_shadow_success("pinned QuickJS", "entry.mjs", &reference);
     assert_eq!(
-        String::from_utf8_lossy(&quickjs.stdout),
+        String::from_utf8_lossy(&reference.stdout),
         MODULE_GLOBAL_SHADOW_TRANSCRIPT,
         "pinned QuickJS transcript differs from the frozen module-global shadow fixture",
     );
     assert_eq!(
-        oxide.stdout, quickjs.stdout,
-        "quickjs-oxide module-global shadow transcript differs from pinned QuickJS",
+        tachyon.stdout, reference.stdout,
+        "tachyon module-global shadow transcript differs from pinned QuickJS",
     );
 
     for invalid in ["same-scope.mjs", "overlapping-scope.mjs"] {

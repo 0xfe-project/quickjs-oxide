@@ -196,9 +196,9 @@ report_header() {
 
 report_engine_semantics_sha256() {
     awk '
-        NR == 1 && /^# quickjs-oxide Test262 outcome vector v[345] engine_semantics_sha256=/ {
+        NR == 1 && /^# tachyon Test262 outcome vector v[345] engine_semantics_sha256=/ {
             line=$0
-            sub(/^# quickjs-oxide Test262 outcome vector v[345] engine_semantics_sha256=/, "", line)
+            sub(/^# tachyon Test262 outcome vector v[345] engine_semantics_sha256=/, "", line)
             print line
             found++
         }
@@ -208,9 +208,9 @@ report_engine_semantics_sha256() {
 
 report_vector_version() {
     awk '
-        NR == 1 && /^# quickjs-oxide Test262 outcome vector v[345] engine_semantics_sha256=/ {
+        NR == 1 && /^# tachyon Test262 outcome vector v[345] engine_semantics_sha256=/ {
             line=$0
-            sub(/^# quickjs-oxide Test262 outcome vector v/, "", line)
+            sub(/^# tachyon Test262 outcome vector v/, "", line)
             sub(/ engine_semantics_sha256=.*/, "", line)
             print line
             found++
@@ -295,7 +295,7 @@ verify_report() {
     fi
     [[ "$expected_tsv_lines" == "$expected_report_lines" ]] \
         || die "$prefix report line count does not match vector v$report_schema"
-    [[ "$(report_header "$report" oxide_profile_sha256)" == "$(spec_value profile_sha256)" \
+    [[ "$(report_header "$report" tachyon_profile_sha256)" == "$(spec_value profile_sha256)" \
         && "$(report_engine_semantics_sha256 "$report")" \
             == "$expected_engine_semantics_sha256" \
         && "$(report_header "$report" profile)" == test262-canonical-classified-v2 \
@@ -355,7 +355,7 @@ done
     && "$(spec_value focused_eligible)" == "$(spec_value focused_runnable)" \
     && "$(spec_value full_eligible)" == "$(spec_value full_runnable)" ]] \
     || die 'unsupported Test262 gate spec contract'
-expected_engine_semantics_files='Cargo.lock,Cargo.toml,compat/test262-oxide.conf,compat/upstream.toml,rust-toolchain.toml,scripts/test262/prepare-test262.sh,scripts/test262/test-test262.sh,scripts/test262/verify-report.cjs'
+expected_engine_semantics_files='Cargo.lock,Cargo.toml,compat/test262-tachyon.conf,compat/upstream.toml,rust-toolchain.toml,scripts/test262/prepare-test262.sh,scripts/test262/test-test262.sh,scripts/test262/verify-report.cjs'
 expected_engine_semantics_trees='adapters,apps,conformance,core,examples,regexp,src,tests'
 [[ "$(spec_value engine_fingerprint_tool)" == scripts/test262/test262-engine-fingerprint.mjs \
     && "$(spec_value engine_semantics_files)" == "$expected_engine_semantics_files" \
@@ -403,7 +403,7 @@ validate_summary_contract focused
 validate_summary_contract full
 
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/quickjs-oxide-test262.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/tachyon-test262.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -434,7 +434,7 @@ check_file "$upstream" "$(spec_value upstream_lines)" \
 check_file "$admissions" "$(spec_value admissions_lines)" \
     "$(spec_value admissions_sha256)" 'Test262 admission data'
 check_file "$profile" "$(spec_value profile_lines)" \
-    "$(spec_value profile_sha256)" 'Oxide profile'
+    "$(spec_value profile_sha256)" 'Tachyon profile'
 check_file "$negative_diagnostics" "$(spec_value negative_diagnostics_lines)" \
     "$(spec_value negative_diagnostics_sha256)" 'negative diagnostic contract'
 check_file "$negative_diagnostic_rules" "$(spec_value negative_diagnostic_rules_lines)" \
@@ -467,14 +467,14 @@ check_file "$dropped_variants" "$(spec_value dropped_variants_lines)" \
         == "$(spec_value test262_metadata_records)" \
     && "$(toml_value test262 metadata_records_sha256 "$upstream")" \
         == "$(spec_value test262_metadata_sha256)" \
-    && "$(toml_value test262 oxide_profile "$upstream")" == "$(spec_value profile)" \
-    && "$(toml_value test262 oxide_profile_sha256 "$upstream")" \
+    && "$(toml_value test262 tachyon_profile "$upstream")" == "$(spec_value profile)" \
+    && "$(toml_value test262 tachyon_profile_sha256 "$upstream")" \
         == "$(spec_value profile_sha256)" ]] \
     || die 'upstream pin and Test262 gate spec disagree'
 
 workspace_engine_fingerprint() {
     node "$engine_fingerprint_tool" --root "$root" \
-        --worktree --files "Cargo.lock,Cargo.toml,compat/test262-oxide.conf,compat/upstream.toml,rust-toolchain.toml,scripts/test262/prepare-test262.sh,scripts/test262/test-test262.sh,scripts/test262/verify-report.cjs" \
+        --worktree --files "Cargo.lock,Cargo.toml,compat/test262-tachyon.conf,compat/upstream.toml,rust-toolchain.toml,scripts/test262/prepare-test262.sh,scripts/test262/test-test262.sh,scripts/test262/verify-report.cjs" \
         --trees "adapters,apps,conformance,core,examples,regexp,src,tests"
 }
 
@@ -510,9 +510,9 @@ case $target_dir in
 esac
 [[ ! -L "$target_dir" ]] || die 'CARGO_TARGET_DIR must not be a symbolic link'
 build_host=$(rustc -vV | awk '$1=="host:" { print $2; found++ } END { if (found!=1) exit 1 }')
-QUICKJS_OXIDE_TEST262_ENGINE_SEMANTICS_SHA256=$workspace_engine_semantics_sha256 \
+TACHYON_TEST262_ENGINE_SEMANTICS_SHA256=$workspace_engine_semantics_sha256 \
     cargo build --locked --release --target "$build_host" \
-    --target-dir "$target_dir" -p quickjs-oxide-test262 --bin run-test262 \
+    --target-dir "$target_dir" -p tachyon-test262 --bin run-test262 \
     --message-format json-render-diagnostics > "$tmp/runner-build.jsonl"
 python3 - "$tmp/runner-build.jsonl" <<'PY_BUILD'
 import json, sys
@@ -590,7 +590,7 @@ if [[ "$mode" == focused ]]; then
     run_output=$("$runner" --suite "$suite" --config "$source_dir/test262.conf" \
         --admissions "$admissions" \
         --admissions-sha256 "$(spec_value admissions_sha256)" \
-        --oxide-profile "$profile" --negative-diagnostics "$negative_diagnostics" \
+        --tachyon-profile "$profile" --negative-diagnostics "$negative_diagnostics" \
         --negative-diagnostics-sha256 "$(spec_value negative_diagnostics_sha256)" \
         --negative-diagnostic-exemptions "$negative_diagnostic_exemptions" \
         --negative-diagnostic-exemptions-sha256 \
@@ -625,7 +625,7 @@ rm -f -- "$full_report" "$full_json"
 run_output=$("$runner" --suite "$suite" --config "$source_dir/test262.conf" \
     --admissions "$admissions" \
     --admissions-sha256 "$(spec_value admissions_sha256)" \
-    --oxide-profile "$profile" --negative-diagnostics "$negative_diagnostics" \
+    --tachyon-profile "$profile" --negative-diagnostics "$negative_diagnostics" \
     --negative-diagnostics-sha256 "$(spec_value negative_diagnostics_sha256)" \
     --negative-diagnostic-exemptions "$negative_diagnostic_exemptions" \
     --negative-diagnostic-exemptions-sha256 \

@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use oxide_core::Runtime;
-use oxide_core::bytecode::CodeUnitId;
-use oxide_core::heap::gc::HeapLimits;
+use tachyon_core::Runtime;
+use tachyon_core::bytecode::CodeUnitId;
+use tachyon_core::heap::gc::HeapLimits;
 
 use super::{LowerError, lower_script};
 use crate::engine::code::bytecode::compute_stack_size;

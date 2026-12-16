@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 wasm_target="wasm32-unknown-unknown"
-wasm_stem="quickjs_oxide_web"
+wasm_stem="tachyon_web"
 cargo_target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 if [[ "${cargo_target_dir}" != /* ]]; then
   cargo_target_dir="${repo_root}/${cargo_target_dir}"
@@ -19,9 +19,9 @@ if ! command -v rg >/dev/null 2>&1; then
 fi
 
 if ! grep -Fqx \
-  'quickjs-oxide = { workspace = true, default-features = false }' \
+  'tachyon = { workspace = true, default-features = false }' \
   apps/web/Cargo.toml; then
-  echo "web wrapper must path-depend on quickjs-oxide without dev-support features" >&2
+  echo "web wrapper must path-depend on tachyon without dev-support features" >&2
   exit 1
 fi
 

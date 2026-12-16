@@ -1,18 +1,18 @@
 [package]
-name = "quickjs-oxide-core"
+name = "tachyon-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "The new quickjs-oxide core: 8-byte values, typed arenas and a mark-sweep heap"
+description = "The new tachyon core: 8-byte values, typed arenas and a mark-sweep heap"
 homepage.workspace = true
 
 include = ["/src", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES"]
 
 [lib]
-name = "oxide_core"
+name = "tachyon_core"
 
 [lints]
 workspace = true
@@ -23,7 +23,7 @@ hashbrown = { workspace = true }
 # Fixed no_std math backend, without platform-libm fallback.
 libm = { workspace = true }
 # The regular-expression engine.
-oxide-regexp = { workspace = true }
+tachyon-regexp = { workspace = true }
 
 [features]
 default = []

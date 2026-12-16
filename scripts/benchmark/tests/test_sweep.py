@@ -21,13 +21,13 @@ def results(cases, ratio):
 
 class SweepTests(unittest.TestCase):
     def test_loop_size_reads_the_run_at_symbol(self):
-        listing = ("00000000000ce9b0 0000000000003b6a t oxide_core::vm::interp::run_at\n"
-                   "00000000000d0000 0000000000000010 t oxide_core::vm::interp::run_at_slow\n")
+        listing = ("00000000000ce9b0 0000000000003b6a t tachyon_core::vm::interp::run_at\n"
+                   "00000000000d0000 0000000000000010 t tachyon_core::vm::interp::run_at_slow\n")
         with mock.patch.object(sweep.subprocess, "run", return_value=mock.Mock(stdout=listing)):
-            self.assertEqual(sweep.loop_size("qjs"), 0x3b6a)
+            self.assertEqual(sweep.loop_size("tachyon"), 0x3b6a)
         with mock.patch.object(sweep.subprocess, "run", return_value=mock.Mock(stdout="")), \
                 self.assertRaisesRegex(ValueError, "no vm::interp::run_at"):
-            sweep.loop_size("qjs")
+            sweep.loop_size("tachyon")
 
     def sweep(self, v8_ratio, fixed_ratio=None, size=0x3b6a, status=0):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,12 +1,12 @@
 [package]
-name = "quickjs-oxide-test262"
+name = "tachyon-test262"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Test262 conformance runner for quickjs-oxide"
+description = "Test262 conformance runner for tachyon"
 
 [lints]
 workspace = true
@@ -15,9 +15,9 @@ workspace = true
 # OXC frontend is now the only frontend
 
 [dependencies]
-quickjs-oxide-host = { workspace = true }
+tachyon-host = { workspace = true }
 
-[dependencies.quickjs-oxide]
+[dependencies.tachyon]
 workspace = true
 features = ["test262-host"]
 [[bin]]

@@ -1,13 +1,13 @@
 //! Public compile API timing: source I/O, Runtime/Context creation, execution,
 //! and teardown are outside the measured interval.
-use quickjs_oxide::engine::api::core::Runtime;
-use quickjs_oxide_host::SystemHost;
+use tachyon::engine::api::core::Runtime;
+use tachyon_host::SystemHost;
 use std::{env, fs, time::Instant};
 
 fn main() {
     let path = env::args().nth(1).expect("source path");
     if path == "--version" {
-        println!("oxide-compile-probe 1");
+        println!("tachyon-compile-probe 1");
         return;
     }
     let source = fs::read_to_string(&path).expect("UTF-8 benchmark source");

@@ -9,12 +9,12 @@ script_dir=$(CDPATH= cd -- "$tool_dir/.." && pwd)
 root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 cd -- "$root"
 
-oracle=${QJS_ORACLE:-}
+oracle=${REFERENCE_ORACLE:-}
 if [[ -z "$oracle" ]]; then
     oracle=$($script_dir/quickjs/build-quickjs-oracle.sh)
 fi
 if [[ ! -x "$oracle" ]]; then
-    echo "error: QJS_ORACLE is not executable: $oracle" >&2
+    echo "error: REFERENCE_ORACLE is not executable: $oracle" >&2
     exit 2
 fi
 
@@ -32,10 +32,10 @@ for unicode_file in libunicode.c libunicode.h cutils.c cutils.h; do
         break
     fi
 done
-generated_ident=$(mktemp "${TMPDIR:-/tmp}/quickjs-oxide-unicode-ident.XXXXXX")
-generated_case=$(mktemp "${TMPDIR:-/tmp}/quickjs-oxide-unicode-case.XXXXXX")
-generated_property=$(mktemp "${TMPDIR:-/tmp}/quickjs-oxide-unicode-property.XXXXXX")
-generated_normalize=$(mktemp "${TMPDIR:-/tmp}/quickjs-oxide-unicode-normalize.XXXXXX")
+generated_ident=$(mktemp "${TMPDIR:-/tmp}/tachyon-unicode-ident.XXXXXX")
+generated_case=$(mktemp "${TMPDIR:-/tmp}/tachyon-unicode-case.XXXXXX")
+generated_property=$(mktemp "${TMPDIR:-/tmp}/tachyon-unicode-property.XXXXXX")
+generated_normalize=$(mktemp "${TMPDIR:-/tmp}/tachyon-unicode-normalize.XXXXXX")
 trap 'rm -f -- "$generated_ident" "$generated_case" "$generated_property" "$generated_normalize"' EXIT HUP INT TERM
 ./scripts/unicode/generate-unicode-ident-tables.sh "$unicode_source" "$generated_ident"
 if ! cmp -s "$generated_ident" regexp/src/unicode/generated/unicode/unicode_ident_tables.rs; then
@@ -62,13 +62,13 @@ rm -f -- "$generated_ident" "$generated_case" "$generated_property" "$generated_
 trap - EXIT HUP INT TERM
 
 cargo fmt --all -- --check
-QJS_ORACLE="$oracle" cargo test --locked --workspace --all-targets
-QJS_ORACLE="$oracle" cargo test --locked --workspace \
+REFERENCE_ORACLE="$oracle" cargo test --locked --workspace --all-targets
+REFERENCE_ORACLE="$oracle" cargo test --locked --workspace \
     --features test262-host --lib --bins --test unsupported_diagnostics
-QJS_ORACLE="$oracle" cargo test --locked --workspace \
+REFERENCE_ORACLE="$oracle" cargo test --locked --workspace \
     --features test262-host --test oracle test262_
 ./scripts/checks/check-oracle-registry.sh --compiled
-./scripts/quickjs/test-quickjs-fixtures.sh --all --oxide ./target/debug/qjs
+./scripts/quickjs/test-quickjs-fixtures.sh --all --tachyon ./target/debug/tachyon
 ./scripts/test262/test-test262.sh --check
 ./scripts/test262/test-test262.sh --focused
 ./scripts/test262/test-test262.sh --full

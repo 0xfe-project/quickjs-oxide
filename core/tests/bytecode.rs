@@ -3,12 +3,12 @@
 //! follows the rooting rule, so the suite also passes under
 //! `--features gc-stress`.
 
-use oxide_core::bytecode::builder::UnitLayout;
-use oxide_core::bytecode::{
+use tachyon_core::bytecode::builder::UnitLayout;
+use tachyon_core::bytecode::{
     Capture, CodeBuilder, CodeUnit, Format, Handler, Insn, Opcode, ValidateErrorKind, flags,
 };
-use oxide_core::heap::gc::HeapLimits;
-use oxide_core::{CodeStore, PropertyKey, Runtime, Value};
+use tachyon_core::heap::gc::HeapLimits;
+use tachyon_core::{CodeStore, PropertyKey, Runtime, Value};
 
 fn layout(registers: u16) -> UnitLayout {
     UnitLayout {
@@ -27,7 +27,7 @@ fn unit(registers: u16, build: impl FnOnce(&mut CodeBuilder)) -> CodeUnit {
 }
 
 fn validate(unit: &CodeUnit) -> Result<(), ValidateErrorKind> {
-    oxide_core::bytecode::validate::validate(unit, &|_| None).map_err(|error| error.kind)
+    tachyon_core::bytecode::validate::validate(unit, &|_| None).map_err(|error| error.kind)
 }
 
 #[test]
@@ -188,9 +188,9 @@ fn every_opcode_round_trips_through_the_disassembler() {
     unit.children = vec![leaf].into();
     let id = store.publish(unit).unwrap();
 
-    let text = oxide_core::bytecode::disassemble(
+    let text = tachyon_core::bytecode::disassemble(
         store.get(id),
-        &mut oxide_core::bytecode::disasm::key_placeholder,
+        &mut tachyon_core::bytecode::disasm::key_placeholder,
     );
     let mut lines = text.lines();
     assert_eq!(
@@ -392,13 +392,13 @@ fn validator_rejects_each_malformation() {
     let mut unpublished = unit_returning();
     unpublished.children = vec![CodeStore::default().publish(unit_returning()).unwrap()].into();
     assert_eq!(
-        oxide_core::bytecode::validate::validate(&unpublished, &|_| None).map_err(|e| e.kind),
+        tachyon_core::bytecode::validate::validate(&unpublished, &|_| None).map_err(|e| e.kind),
         Err(E::UnpublishedChild(0))
     );
     assert_eq!(
         {
             let published = [unit_returning()];
-            oxide_core::bytecode::validate::validate(&unpublished, &|id: oxide_core::CodeUnitId| {
+            tachyon_core::bytecode::validate::validate(&unpublished, &|id: tachyon_core::CodeUnitId| {
                 published.get(id.index() as usize)
             })
         },
@@ -409,7 +409,7 @@ fn validator_rejects_each_malformation() {
     assert_eq!(
         {
             let published = [capturing.clone()];
-            oxide_core::bytecode::validate::validate(&unpublished, &|id: oxide_core::CodeUnitId| {
+            tachyon_core::bytecode::validate::validate(&unpublished, &|id: tachyon_core::CodeUnitId| {
                 published.get(id.index() as usize)
             })
         }
@@ -421,7 +421,7 @@ fn validator_rejects_each_malformation() {
     assert_eq!(
         {
             let published = [capturing];
-            oxide_core::bytecode::validate::validate(&unpublished, &|id: oxide_core::CodeUnitId| {
+            tachyon_core::bytecode::validate::validate(&unpublished, &|id: tachyon_core::CodeUnitId| {
                 published.get(id.index() as usize)
             })
         }
@@ -430,7 +430,7 @@ fn validator_rejects_each_malformation() {
         "the parent has no captures"
     );
 
-    let position = |pc| oxide_core::bytecode::SourcePosition {
+    let position = |pc| tachyon_core::bytecode::SourcePosition {
         pc,
         line: 1,
         column: 1,
@@ -676,9 +676,9 @@ fn spill_scope_accesses_validate() {
     });
     assert_eq!(validate(&unit), Ok(()));
     assert_eq!(unit.temp_base(), 5);
-    let text = oxide_core::bytecode::disassemble(
+    let text = tachyon_core::bytecode::disassemble(
         &unit,
-        &mut oxide_core::bytecode::disasm::key_placeholder,
+        &mut tachyon_core::bytecode::disasm::key_placeholder,
     );
     assert!(text.contains("StoreSlot           t0, spill, 1"), "{text}");
     for bad in [

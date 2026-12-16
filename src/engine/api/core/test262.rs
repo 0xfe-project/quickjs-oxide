@@ -7,10 +7,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use oxide_core::heap::gc::Handle;
-use oxide_core::vm::compile::{CompileError, Compiler};
-use oxide_core::vm::module::{ModuleHost, ModulePhase, ModuleSource};
-use oxide_core::{Runtime, RuntimeOptions};
+use tachyon_core::heap::gc::Handle;
+use tachyon_core::vm::compile::{CompileError, Compiler};
+use tachyon_core::vm::module::{ModuleHost, ModulePhase, ModuleSource};
+use tachyon_core::{Runtime, RuntimeOptions};
 
 use super::compile::{
     ModuleCompileError, compile_for_core, compile_module, core_error_kind, run_agent_script,
@@ -20,7 +20,7 @@ use crate::engine::code::debug::DebugInfoMode;
 use crate::engine::compiler::compile_unlinked_script_bytes_with_filename;
 use crate::engine::compiler::register::LowerError;
 use crate::engine::compiler::register::{lower_script, tree_has_import_call};
-use crate::source::coordinates::QuickJsSourceLocator;
+use crate::source::coordinates::SourceLocator;
 
 /// A thrown value as the runner records it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -111,8 +111,8 @@ pub struct Worker {
 impl Worker {
     /// A runtime with `$262` and the agent host, `print` captured, the
     /// clock and time zone of `host`.
-    pub fn new(can_block: bool, host: Box<dyn oxide_core::host::Host>) -> Result<Worker, String> {
-        let failed = |error: oxide_core::HeapError| error.to_string();
+    pub fn new(can_block: bool, host: Box<dyn tachyon_core::host::Host>) -> Result<Worker, String> {
+        let failed = |error: tachyon_core::HeapError| error.to_string();
         let mut runtime = Runtime::with_host(RuntimeOptions::default(), host).map_err(failed)?;
         runtime.set_waiter(super::waiter::ProcessWaiter::shared());
         runtime.set_can_block(can_block);
@@ -155,7 +155,7 @@ impl Worker {
             .map_err(|error| lower_failure(error, source.as_bytes()))?;
         let function = self
             .runtime
-            .hold(oxide_core::Value::object(lowered.function));
+            .hold(tachyon_core::Value::object(lowered.function));
         Ok(Script {
             function,
             contains_dynamic_import: tree_has_import_call(self.runtime.units(), lowered.root),
@@ -256,13 +256,13 @@ impl Worker {
         self.runtime.join_agents();
     }
 
-    fn thrown(&mut self, value: oxide_core::Value) -> Failure {
+    fn thrown(&mut self, value: tachyon_core::Value) -> Failure {
         Failure::Thrown(self.diagnostic(value))
     }
 
     /// The runner's view of a thrown value, read without running
     /// JavaScript.
-    fn diagnostic(&mut self, value: oxide_core::Value) -> Diagnostic {
+    fn diagnostic(&mut self, value: tachyon_core::Value) -> Diagnostic {
         if let Some(summary) = self.runtime.thrown_summary(value) {
             return Diagnostic {
                 error_type: summary.name.unwrap_or_else(|| "ThrownObject".into()),
@@ -272,7 +272,7 @@ impl Worker {
                 stack: summary.stack,
             };
         }
-        use oxide_core::value::Kind;
+        use tachyon_core::value::Kind;
         let kind = match value.kind() {
             Kind::Undefined | Kind::Empty => "undefined",
             Kind::Null => "null",
@@ -318,7 +318,7 @@ fn compile_failure(error: &Error, source: &[u8]) -> Failure {
         .then(|| error.span())
         .flatten()
         .and_then(|span| {
-            QuickJsSourceLocator::from_bytes(source)
+            SourceLocator::from_bytes(source)
                 .locate_byte_offset(span.start.byte_offset)
                 .ok()
         })
@@ -404,5 +404,5 @@ fn load_module(
 }
 
 fn reference_error(message: String) -> CompileError {
-    CompileError::new(oxide_core::ErrorKind::Reference, message)
+    CompileError::new(tachyon_core::ErrorKind::Reference, message)
 }

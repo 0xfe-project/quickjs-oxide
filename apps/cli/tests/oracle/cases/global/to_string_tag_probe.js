@@ -28,7 +28,7 @@ print("direct-redefine=" + [
 ].join("|"));
 Object.defineProperty(globalThis, tag, { value: "global" });
 
-var marker = "__quickjs_oxide_global_tag_last_string__";
+var marker = "__tachyon_global_tag_last_string__";
 Object.defineProperty(globalThis, marker, {
     value: 1, writable: true, enumerable: true, configurable: true
 });

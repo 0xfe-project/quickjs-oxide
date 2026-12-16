@@ -1,6 +1,6 @@
 //! Timeout conversion and argument ordering at the Atomics.wait host boundary.
 
-use quickjs_oxide::engine::api::core::{JsString, Runtime, Value};
+use tachyon::engine::api::core::{JsString, Runtime, Value};
 
 #[test]
 fn large_finite_timeouts_respect_the_non_blocking_host_policy() {

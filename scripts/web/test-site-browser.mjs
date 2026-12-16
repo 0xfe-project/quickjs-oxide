@@ -1,5 +1,5 @@
 // Loads the built site (target/pages) in Chromium: the homepage's demo runs
-// quickjs-oxide to completion at every detail level, the Source view shows the
+// tachyon to completion at every detail level, the Source view shows the
 // files the demo runs, and every docs page renders without errors, without
 // sideways scrolling, and with working internal links.
 //
@@ -91,7 +91,7 @@ await check("homepage demo computes the Mandelbrot set at every detail level", a
     return seen.size;
   });
   assert.ok(colors > 100, `only ${colors} colors on the canvas`);
-  assert.match(await page.locator('[data-meta="engine"]').textContent(), /^quickjs-oxide \d+\.\d+\.\d+ · wasm32$/);
+  assert.match(await page.locator('[data-meta="engine"]').textContent(), /^tachyon \d+\.\d+\.\d+ · wasm32$/);
   assert.deepEqual(errors, []);
   await page.close();
 });
