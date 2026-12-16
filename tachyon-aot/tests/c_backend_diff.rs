@@ -341,3 +341,22 @@ fn diff_hybrid_fallback_and_gc_disabled_baseline() {
     assert_diff("hybrid_fallback", src, SourceKind::TypeScript);
 
 }
+
+#[test]
+fn diff_method_chain() {
+    assert_diff("method_chain", r#"function source() { console.log(1); return [1,2,3]; }
+console.log(source().filter(x=>x>1).map(x=>x*2).reduce((a,b)=>a+b,0));"#, SourceKind::JavaScript);
+}
+
+#[test]
+fn diff_method_order() {
+    assert_diff("method_order", r#"function source() { console.log(1); return { reduce: (cb, init) => cb(init, 4) }; }
+function arg() { console.log(2); return 3; }
+console.log(source().reduce((a,b)=>a+b,arg()));"#, SourceKind::JavaScript);
+}
+
+#[test]
+fn diff_method_err() {
+    assert_diff("method_err", r#"function source() { console.log(1); return [1,2]; }
+source().map(x=>{console.log(x);throw 42;}).slice(0);"#, SourceKind::JavaScript);
+}

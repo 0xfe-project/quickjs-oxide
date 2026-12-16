@@ -211,8 +211,14 @@ fn assign_safepoints_expr(expr: &mut Expr, abi_may_gc: &[bool], next_id: &mut u3
             *safepoint = Some(alloc_sp(next_id));
         }
         ExprKind::CallDynamic { callee, this_arg, args, safepoint, .. } => {
+            // A member call carries a copy of the receiver as this_arg. Give
+            // both uses the same safepoints; the backend evaluates it once.
+            let shared = matches!((&callee.kind, this_arg.as_deref()),
+                (ExprKind::PropGet { object, .. }, Some(t)) if object.as_ref() == t);
             assign_safepoints_expr(callee, abi_may_gc, next_id);
-            if let Some(t) = this_arg {
+            if shared && let ExprKind::PropGet { object, .. } = &callee.kind {
+                *this_arg = Some(object.clone());
+            } else if let Some(t) = this_arg {
                 assign_safepoints_expr(t, abi_may_gc, next_id);
             }
             for a in args {

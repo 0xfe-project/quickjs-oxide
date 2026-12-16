@@ -2247,6 +2247,9 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                         ("forEach", 1) => Some((3u32, false)),
                         _ => None,
                     }
+                    // An effectful initial value must run after method lookup.
+                    && (!is_reduce || matches!(&args[1].kind, ExprKind::Const(_) | ExprKind::Local(_))
+                        || matches!(&args[1].kind, ExprKind::Convert { arg, .. } if matches!(arg.kind, ExprKind::Const(_))))
                     && let ExprKind::MakeClosure { func: cb_fn_id, captures, .. } = &args[0].kind
                     && let Some(cb_fn) = self.module.functions.get(cb_fn_id.0 as usize)
                     && cb_fn.is_compiled()
@@ -2305,13 +2308,14 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     } else {
                         writeln!(self.out, "{p1}uint32_t {prev_env} = tachyon_swap_env_raw(cx, 0xFFFFFFFFU);")?;
                     }
+                    let on_error = ctx.catch_targets.last().map(String::as_str).unwrap_or("L_fn_err").to_owned();
                     let mi = self.fresh_tmp("mi");
                     let mel = self.fresh_tmp("mel");
                     writeln!(self.out, "{p1}for (uint32_t {mi} = 0U; {mi} < {mlen}; {mi}++) {{")?;
                     writeln!(self.out, "{p2}uint64_t {mel} = TACHYON_VAL_UNDEFINED;")?;
                     writeln!(self.out, "{p2}if (__builtin_expect(!tachyon_elem_get_fast(cx, {rbox}, {mi}, &{mel}), 0)) {{")?;
                     writeln!(self.out, "{p2}    _st = tachyon_get_elem(cx, {rbox}, tachyon_box_u32({mi}), &{mel});")?;
-                    writeln!(self.out, "{p2}    if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto L_fn_err; }}")?;
+                    writeln!(self.out, "{p2}    if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto {on_error}; }}")?;
                     writeln!(self.out, "{p2}}}")?;
                     let loop_saved = ctx.active_temp_roots.len();
                     self.push_temp_root(ctx, &mel, indent + 2)?;
@@ -2350,7 +2354,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                         write!(self.out, ", &{cb_ret}")?;
                     }
                     writeln!(self.out, ");")?;
-                    writeln!(self.out, "{p2}if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto L_fn_err; }}")?;
+                    writeln!(self.out, "{p2}if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto {on_error}; }}")?;
                     if method_id == 0 {
                         // filter
                         let cond_expr = if cb_fn.return_type == ValType::None {
@@ -2361,7 +2365,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                         writeln!(self.out, "{p2}if ({cond_expr}) {{")?;
                         writeln!(self.out, "{p2}    if (__builtin_expect(!tachyon_array_push1_fast(cx, {dst}, {mel}, NULL), 0)) {{")?;
                         writeln!(self.out, "{p2}        _st = tachyon_array_push1(cx, {dst}, {mel}, NULL);")?;
-                        writeln!(self.out, "{p2}        if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto L_fn_err; }}")?;
+                        writeln!(self.out, "{p2}        if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto {on_error}; }}")?;
                         writeln!(self.out, "{p2}    }}")?;
                         writeln!(self.out, "{p2}}}")?;
                     } else if method_id == 1 {
@@ -2373,7 +2377,7 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                         };
                         writeln!(self.out, "{p2}if (__builtin_expect(!tachyon_elem_set_fast(cx, {dst}, {mi}, {mval}), 0)) {{")?;
                         writeln!(self.out, "{p2}    _st = tachyon_set_elem(cx, {dst}, tachyon_box_u32({mi}), {mval});")?;
-                        writeln!(self.out, "{p2}    if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto L_fn_err; }}")?;
+                        writeln!(self.out, "{p2}    if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto {on_error}; }}")?;
                         writeln!(self.out, "{p2}}}")?;
                     } else if method_id == 2 {
                         // reduce
@@ -2471,7 +2475,19 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                 } else {
                     "TACHYON_VAL_UNDEFINED".to_owned()
                 };
-                let cv = self.emit_expr(ctx, callee, indent)?;
+                let cv = if let ExprKind::PropGet { object, key: PropKey::Named(sid), .. } = &callee.kind
+                    && this_arg.as_deref() == Some(object.as_ref())
+                {
+                    let dst = self.fresh_tmp("method");
+                    let ic = self.fresh_ic();
+                    writeln!(self.out, "{pad}uint64_t {dst} = TACHYON_VAL_UNDEFINED;")?;
+                    writeln!(self.out, "{pad}static TachyonPropIC _ic_{ic} = TACHYON_PROP_IC_INIT;")?;
+                    writeln!(self.out, "{pad}_st = tachyon_prop_get_shared(cx, {this_box}, tachyon_str_{}, &_ic_{ic}, &{dst});", sid.0)?;
+                    self.emit_err_jump(ctx, indent)?;
+                    dst
+                } else {
+                    self.emit_expr(ctx, callee, indent)?
+                };
                 let callee_box = self.emit_coerce(ctx, &cv, callee.ty, ValType::JsVal, indent)?;
                 self.push_temp_root(ctx, &callee_box, indent)?;
                 extra_roots.push(callee_box.clone());
