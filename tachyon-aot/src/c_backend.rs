@@ -1965,7 +1965,11 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
                     PropKey::Named(sid) => {
                         // Compile-time constant shape guard fast path
                         if let ExprKind::Local(lid) = object.kind
-                            && let Some(&shape_id) = ctx.known_shapes.get(&lid)
+                            // Array loads lose their static shape. Speculate when only
+                            // one literal layout exists, still checking shape and epoch.
+                            && let Some(shape_id) = ctx.known_shapes.get(&lid).copied().or_else(|| {
+                                (self.module.shapes.len() == 1).then_some(ShapeDescId(0))
+                            })
                             && let Some(slot_idx) = self.find_shape_slot(shape_id, *sid)
                         {
                             writeln!(
@@ -2737,7 +2741,8 @@ TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
         } else {
             let lb = self.emit_coerce(ctx, lhs, lty, ValType::JsVal, indent)?;
             let rb = self.emit_coerce(ctx, rhs, rty, ValType::JsVal, indent)?;
-            writeln!(self.out, "{pad}int32_t {dst} = tachyon_strict_eq(cx, {lb}, {rb}) ? 1 : 0;")?;
+            writeln!(self.out, "{pad}bool {dst} = false;")?;
+            writeln!(self.out, "{pad}if (!tachyon_eq_num_fast({lb}, {rb}, &{dst})) {dst} = tachyon_strict_eq(cx, {lb}, {rb});")?;
         }
         Ok(dst)
     }

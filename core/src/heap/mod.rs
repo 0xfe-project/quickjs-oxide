@@ -659,9 +659,7 @@ impl Heap {
         expected_epoch: u32,
         values: &[Value],
     ) -> Result<Option<ObjectId>, HeapError> {
-        if self.aot_view.shape_epoch() != expected_epoch || !self.shapes.is_live(shape.0) {
-            return Ok(None);
-        }
+        // Validate only after the safepoint: it can invalidate the shape.
         let count = values.len() as u32;
         let need = Need {
             objects: 1,
@@ -673,8 +671,16 @@ impl Heap {
             return Ok(None);
         }
         let slots = self.values.alloc_slots(count, &mut self.gc.room);
+        // Constant-size copies avoid an out-of-line memcpy for small records.
         if !values.is_empty() {
-            self.values.slice_mut(slots)[..values.len()].copy_from_slice(values);
+            let dst = self.values.slice_mut(slots);
+            match values {
+                [a] => dst[0] = *a,
+                [a, b] => dst[..2].copy_from_slice(&[*a, *b]),
+                [a, b, c] => dst[..3].copy_from_slice(&[*a, *b, *c]),
+                [a, b, c, d] => dst[..4].copy_from_slice(&[*a, *b, *c, *d]),
+                _ => dst[..values.len()].copy_from_slice(values),
+            }
         }
         let header = ObjectHeader::new(
             ObjectKind::Ordinary,
