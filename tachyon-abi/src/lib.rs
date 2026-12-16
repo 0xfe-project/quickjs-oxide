@@ -504,6 +504,19 @@ pub extern "C" fn tachyon_prop_ic_get(
     let cx = unsafe { cx_mut(cx) };
     let key_str = unsafe { name.as_str() };
     let obj_val = Value::from_bits(object);
+    // Primitive strings and genuine arrays have an own, non-configurable length.
+    if key_str == "length" {
+        let heap = cx.native().heap();
+        let len = obj_val.as_string().map(|id| heap.string_len(id) as u32).or_else(|| {
+            obj_val.as_object().filter(|&id| heap.object_kind(id) == oxide_core::ObjectKind::Array)
+                .map(|id| heap.array_length(id))
+        });
+        if let Some(len) = len {
+            if !out_shape.is_null() { unsafe { *out_shape = u32::MAX }; }
+            if !out_val.is_null() { unsafe { *out_val = Value::number(f64::from(len)).bits() }; }
+            return TachyonAbiStatus::Ok;
+        }
+    }
     if let Some(obj_id) = obj_val.as_object() {
         let key = match key_from_str(cx, key_str) {
             Ok(k) => k,
@@ -1258,6 +1271,36 @@ pub extern "C" fn tachyon_add(
     out_val: *mut u64,
 ) -> TachyonAbiStatus {
     let cx = unsafe { cx_mut(cx) };
+    // Exact decimal integers need neither ToPrimitive nor a second string for concat.
+    let left = Value::from_bits(lhs);
+    let right = Value::from_bits(rhs);
+    if let Some((number, empty)) = left.as_f64().zip(right.as_string())
+        .or_else(|| right.as_f64().zip(left.as_string()))
+        && cx.native().heap().string_len(empty) == 0
+        && f64::from(number as i32) == number
+    {
+        let mut digits = [b'0'; 11];
+        let mut pos = digits.len();
+        let mut n = (number as i32).unsigned_abs();
+        loop {
+            pos -= 1;
+            digits[pos] += (n % 10) as u8;
+            n /= 10;
+            if n == 0 { break; }
+        }
+        if number < 0.0 { pos -= 1; digits[pos] = b'-'; }
+        let text = core::str::from_utf8(&digits[pos..]).expect("decimal ASCII");
+        return match cx.native_mut().new_string(text) {
+            Ok(v) => {
+                if !out_val.is_null() { unsafe { *out_val = v.bits() }; }
+                TachyonAbiStatus::Ok
+            }
+            Err(_) => {
+                cx.set_exception(Value::UNDEFINED);
+                TachyonAbiStatus::Threw
+            }
+        };
+    }
     match cx
         .native_mut()
         .add(Value::from_bits(lhs), Value::from_bits(rhs))
