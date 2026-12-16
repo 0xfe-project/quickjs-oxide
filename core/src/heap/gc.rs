@@ -901,7 +901,11 @@ impl Heap {
         values.finish_sweep();
         freed += self.payloads.functions.sweep(|_, _| {});
         freed += self.payloads.internals.sweep(|_, _| {});
-        freed += self.shapes.sweep(|_, _| {});
+        let freed_shapes = self.shapes.sweep(|_, _| {});
+        if freed_shapes > 0 {
+            self.aot_view.bump_shape_epoch();
+        }
+        freed += freed_shapes;
         let ics = &mut self.ics;
         self.code.sweep(|unit| ics.release(unit));
         self.regexps.sweep();
@@ -915,6 +919,7 @@ impl Heap {
         freed += self.symbols.sweep(|_, _| {});
         freed += self.bigints.sweep(|_, _| {});
         freed += self.cells.sweep(|_, _| {});
+        self.sync_aot_view();
         freed
     }
 

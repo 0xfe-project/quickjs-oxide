@@ -173,17 +173,32 @@ pub(crate) fn host_call(cx: &mut Cx<'_>, site: CallSite) -> Result<Value, Throw>
         .heap
         .function_scope(function)
         .expect("a host closure's data");
-    let InternalData::HostFn(body) = &cx.heap.internal(data.object()).data else {
-        unreachable!("a host function's data holds its body");
-    };
-    let body = Rc::clone(&body.0);
-    // The body may call back in (and so recurse through itself): it counts
-    // as a re-entry against the native-stack budget, as a C function's call
-    // does in QuickJS.
-    if !cx.heap.vm.enter_native() {
-        return Err(super::error::stack_overflow(cx));
+    let data_obj = data.object();
+    match &cx.heap.internal(data_obj).data {
+        InternalData::HostFn(body) => {
+            let body = Rc::clone(&body.0);
+            if !cx.heap.vm.enter_native() {
+                return Err(super::error::stack_overflow(cx));
+            }
+            let result = body(&mut NativeCx::from_cx(cx), NativeCall(site));
+            cx.heap.vm.leave_native();
+            result
+        }
+        InternalData::AotClosure(entry) => {
+            let entry_fn = *entry;
+            let env = cx
+                .heap
+                .internal(data_obj)
+                .slots
+                .first()
+                .and_then(|v| v.as_object());
+            if !cx.heap.vm.enter_native() {
+                return Err(super::error::stack_overflow(cx));
+            }
+            let result = crate::aot::call_aot_closure_from_vm(cx, entry_fn, env, site);
+            cx.heap.vm.leave_native();
+            result
+        }
+        _ => unreachable!("a host function's data holds its body"),
     }
-    let result = body(&mut NativeCx::from_cx(cx), NativeCall(site));
-    cx.heap.vm.leave_native();
-    result
 }

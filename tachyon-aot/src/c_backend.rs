@@ -274,6 +274,14 @@ impl<'a> CEmitter<'a> {
 
         // Fast inline NaN-boxing & JS numeric helpers matching oxide_core::Value
         self.out.push_str(r#"
+#if defined(__GNUC__) || defined(__clang__)
+#define TACHYON_ALWAYS_INLINE static inline __attribute__((always_inline))
+#define TACHYON_COLD_NOINLINE static __attribute__((noinline, cold))
+#else
+#define TACHYON_ALWAYS_INLINE static inline
+#define TACHYON_COLD_NOINLINE static
+#endif
+
 #define TACHYON_BOXED_MIN    0xFFF9000000000000ULL
 #define TACHYON_TAG_INT32    0xFFF9000000000000ULL
 #define TACHYON_CANON_NAN    0x7FF8000000000000ULL
@@ -465,35 +473,80 @@ static inline int32_t tachyon_truthy_fast(void *cx, uint64_t v) {
     return tachyon_to_boolean(cx, v) ? 1 : 0;
 }
 
-/* 12-word direct-mapped (shape & 3) inline cache for property get/set (Porffor-style). */
+/* Direct-mapped (shape & 3) inline cache for property get/set with GC shape-epoch guard. */
 typedef struct TachyonPropIC {
+    uint32_t epoch;
+    uint32_t _pad;
     uint32_t shapes[4];
     uint32_t slots[4];
-    uint32_t hits[4];
 } TachyonPropIC;
 
-#define TACHYON_PROP_IC_INIT { { TACHYON_SHAPE_NONE, TACHYON_SHAPE_NONE, TACHYON_SHAPE_NONE, TACHYON_SHAPE_NONE }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } }
+#define TACHYON_PROP_IC_INIT { 0U, 0U, { TACHYON_SHAPE_NONE, TACHYON_SHAPE_NONE, TACHYON_SHAPE_NONE, TACHYON_SHAPE_NONE }, { 0, 0, 0, 0 } }
 
-/* Shared generic property get dispatch sub-function with 4-slot direct-mapped IC. */
-static TachyonAbiStatus_t tachyon_prop_get_shared(
+TACHYON_ALWAYS_INLINE bool tachyon_known_slot_get(
+    const void *cx,
+    uint64_t obj,
+    uint32_t cached_shape,
+    uint32_t cached_epoch,
+    uint32_t slot,
+    uint64_t *out_val)
+{
+    if (__builtin_expect((obj >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)obj;
+        if (__builtin_expect(cached_epoch != 0U && cached_epoch == hv->shape_epoch && oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(hdr->shape == cached_shape && hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+                *out_val = hv->values_ptr[hdr->slots_start + slot];
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+TACHYON_ALWAYS_INLINE bool tachyon_known_slot_set(
+    const void *cx,
+    uint64_t obj,
+    uint32_t cached_shape,
+    uint32_t cached_epoch,
+    uint32_t slot,
+    uint64_t val)
+{
+    if (__builtin_expect((obj >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)obj;
+        if (__builtin_expect(cached_epoch != 0U && cached_epoch == hv->shape_epoch && oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            if (__builtin_expect(hdr->shape == cached_shape && hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+                hv->values_ptr[hdr->slots_start + slot] = val;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Cold slow-path property get dispatch (called only on IC miss). */
+TACHYON_COLD_NOINLINE TachyonAbiStatus_t tachyon_prop_get_slow(
     void *cx,
     uint64_t obj,
     TachyonAbiStr_t key,
     TachyonPropIC *ic,
     uint64_t *out_val)
 {
-    uint32_t sh = tachyon_obj_shape(cx, obj);
-    if (sh != TACHYON_SHAPE_NONE) {
-        uint32_t idx = sh & 3U;
-        if (ic->shapes[idx] == sh) {
-            *out_val = tachyon_obj_slot_get(cx, obj, ic->slots[idx]);
-            return TACHYON_ABI_STATUS_OK;
-        }
-    }
     uint32_t new_shape = TACHYON_SHAPE_NONE;
     uint32_t new_slot = 0;
     TachyonAbiStatus_t st = tachyon_prop_ic_get(cx, obj, key, &new_shape, &new_slot, out_val);
     if (st == TACHYON_ABI_STATUS_OK && new_shape != TACHYON_SHAPE_NONE) {
+        uint32_t cur_epoch = tachyon_heap_view(cx)->shape_epoch;
+        if (ic->epoch != cur_epoch) {
+            ic->shapes[0] = TACHYON_SHAPE_NONE;
+            ic->shapes[1] = TACHYON_SHAPE_NONE;
+            ic->shapes[2] = TACHYON_SHAPE_NONE;
+            ic->shapes[3] = TACHYON_SHAPE_NONE;
+            ic->epoch = cur_epoch;
+        }
         uint32_t idx = new_shape & 3U;
         ic->shapes[idx] = new_shape;
         ic->slots[idx] = new_slot;
@@ -501,27 +554,26 @@ static TachyonAbiStatus_t tachyon_prop_get_shared(
     return st;
 }
 
-/* Shared generic property set dispatch sub-function with 4-slot direct-mapped IC. */
-static TachyonAbiStatus_t tachyon_prop_set_shared(
+/* Cold slow-path property set dispatch (called only on IC miss). */
+TACHYON_COLD_NOINLINE TachyonAbiStatus_t tachyon_prop_set_slow(
     void *cx,
     uint64_t obj,
     TachyonAbiStr_t key,
     uint64_t val,
     TachyonPropIC *ic)
 {
-    uint32_t sh = tachyon_obj_shape(cx, obj);
-    if (sh != TACHYON_SHAPE_NONE) {
-        uint32_t idx = sh & 3U;
-        if (ic->shapes[idx] == sh) {
-            if (tachyon_obj_slot_set(cx, obj, ic->slots[idx], val)) {
-                return TACHYON_ABI_STATUS_OK;
-            }
-        }
-    }
     uint32_t new_shape = TACHYON_SHAPE_NONE;
     uint32_t new_slot = 0;
     TachyonAbiStatus_t st = tachyon_prop_ic_set(cx, obj, key, val, &new_shape, &new_slot);
     if (st == TACHYON_ABI_STATUS_OK && new_shape != TACHYON_SHAPE_NONE) {
+        uint32_t cur_epoch = tachyon_heap_view(cx)->shape_epoch;
+        if (ic->epoch != cur_epoch) {
+            ic->shapes[0] = TACHYON_SHAPE_NONE;
+            ic->shapes[1] = TACHYON_SHAPE_NONE;
+            ic->shapes[2] = TACHYON_SHAPE_NONE;
+            ic->shapes[3] = TACHYON_SHAPE_NONE;
+            ic->epoch = cur_epoch;
+        }
         uint32_t idx = new_shape & 3U;
         ic->shapes[idx] = new_shape;
         ic->slots[idx] = new_slot;
@@ -529,36 +581,125 @@ static TachyonAbiStatus_t tachyon_prop_set_shared(
     return st;
 }
 
-/* Inline loop-hot IC fast path (checks shape & 3 directly before calling shared helper). */
-static inline TachyonAbiStatus_t tachyon_prop_get_inline(
+/* Zero-FFI inline IC fast path for property get. */
+TACHYON_ALWAYS_INLINE TachyonAbiStatus_t tachyon_prop_get_inline(
     void *cx,
     uint64_t obj,
     TachyonAbiStr_t key,
     TachyonPropIC *ic,
     uint64_t *out_val)
 {
-    uint32_t sh = tachyon_obj_shape(cx, obj);
-    if (__builtin_expect(sh != TACHYON_SHAPE_NONE && ic->shapes[sh & 3U] == sh, 1)) {
-        *out_val = tachyon_obj_slot_get(cx, obj, ic->slots[sh & 3U]);
-        return TACHYON_ABI_STATUS_OK;
+    if (__builtin_expect((obj >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)obj;
+        if (__builtin_expect(ic->epoch == hv->shape_epoch && oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            uint32_t sh = hdr->shape;
+            uint32_t idx = sh & 3U;
+            if (__builtin_expect(ic->shapes[idx] == sh, 1)) {
+                uint32_t slot = ic->slots[idx];
+                if (__builtin_expect(hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+                    *out_val = hv->values_ptr[hdr->slots_start + slot];
+                    return TACHYON_ABI_STATUS_OK;
+                }
+            }
+        }
     }
-    return tachyon_prop_get_shared(cx, obj, key, ic, out_val);
+    return tachyon_prop_get_slow(cx, obj, key, ic, out_val);
 }
 
-static inline TachyonAbiStatus_t tachyon_prop_set_inline(
+/* Zero-FFI inline IC fast path for property set. */
+TACHYON_ALWAYS_INLINE TachyonAbiStatus_t tachyon_prop_set_inline(
     void *cx,
     uint64_t obj,
     TachyonAbiStr_t key,
     uint64_t val,
     TachyonPropIC *ic)
 {
-    uint32_t sh = tachyon_obj_shape(cx, obj);
-    if (__builtin_expect(sh != TACHYON_SHAPE_NONE && ic->shapes[sh & 3U] == sh, 1)) {
-        if (__builtin_expect(tachyon_obj_slot_set(cx, obj, ic->slots[sh & 3U], val), 1)) {
-            return TACHYON_ABI_STATUS_OK;
+    if (__builtin_expect((obj >> 48) == 0xFFFBULL, 1)) {
+        const TachyonHeapView *hv = tachyon_heap_view(cx);
+        uint32_t oid = (uint32_t)obj;
+        if (__builtin_expect(ic->epoch == hv->shape_epoch && oid < hv->objects_len, 1)) {
+            const TachyonObjHeader *hdr = &hv->objects_ptr[oid];
+            uint32_t sh = hdr->shape;
+            uint32_t idx = sh & 3U;
+            if (__builtin_expect(ic->shapes[idx] == sh, 1)) {
+                uint32_t slot = ic->slots[idx];
+                if (__builtin_expect(hdr->slots_log != 0xFFU && slot < (1U << hdr->slots_log), 1)) {
+                    hv->values_ptr[hdr->slots_start + slot] = val;
+                    return TACHYON_ABI_STATUS_OK;
+                }
+            }
         }
     }
-    return tachyon_prop_set_shared(cx, obj, key, val, ic);
+    return tachyon_prop_set_slow(cx, obj, key, val, ic);
+}
+
+TACHYON_ALWAYS_INLINE TachyonAbiStatus_t tachyon_prop_get_shared(
+    void *cx,
+    uint64_t obj,
+    TachyonAbiStr_t key,
+    TachyonPropIC *ic,
+    uint64_t *out_val)
+{
+    return tachyon_prop_get_inline(cx, obj, key, ic, out_val);
+}
+
+TACHYON_ALWAYS_INLINE TachyonAbiStatus_t tachyon_prop_set_shared(
+    void *cx,
+    uint64_t obj,
+    TachyonAbiStr_t key,
+    uint64_t val,
+    TachyonPropIC *ic)
+{
+    return tachyon_prop_set_inline(cx, obj, key, val, ic);
+}
+
+TACHYON_ALWAYS_INLINE bool tachyon_val_to_u32_index(uint64_t key, uint32_t *out_idx) {
+    if ((key >> 48) == 0xFFF9ULL) {
+        int32_t i = (int32_t)(uint32_t)key;
+        if (__builtin_expect(i >= 0, 1)) {
+            *out_idx = (uint32_t)i;
+            return true;
+        }
+        return false;
+    }
+    if (__builtin_expect(key < TACHYON_BOXED_MIN, 1)) {
+        double d = 0.0;
+        memcpy(&d, &key, sizeof(d));
+        uint32_t u = (uint32_t)d;
+        if (__builtin_expect(d >= 0.0 && d < 4294967295.0 && (double)u == d, 1)) {
+            *out_idx = u;
+            return true;
+        }
+    }
+    return false;
+}
+
+TACHYON_ALWAYS_INLINE bool tachyon_computed_get_fast(
+    const void *cx,
+    uint64_t obj,
+    uint64_t key,
+    uint64_t *out_val)
+{
+    uint32_t idx = 0;
+    if (__builtin_expect(tachyon_val_to_u32_index(key, &idx), 1)) {
+        return tachyon_elem_get_fast(cx, obj, idx, out_val);
+    }
+    return false;
+}
+
+TACHYON_ALWAYS_INLINE bool tachyon_computed_set_fast(
+    const void *cx,
+    uint64_t obj,
+    uint64_t key,
+    uint64_t val)
+{
+    uint32_t idx = 0;
+    if (__builtin_expect(tachyon_val_to_u32_index(key, &idx), 1)) {
+        return tachyon_elem_set_fast(cx, obj, idx, val);
+    }
+    return false;
 }
 "#);
         Ok(())
@@ -577,6 +718,8 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                 "static const TachyonAbiStr_t tachyon_str_{i} = {{ tachyon_str_bytes_{i}, {}U }};",
                 s.len()
             )?;
+            writeln!(self.out, "static uint64_t tachyon_sval_{i} = TACHYON_VAL_UNDEFINED;")?;
+            writeln!(self.out, "static const void *tachyon_sval_hv_{i} = NULL;")?;
         }
         Ok(())
     }
@@ -600,6 +743,7 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                 writeln!(self.out, " }};")?;
             }
             writeln!(self.out, "static uint32_t tachyon_shape_cache_{i} = TACHYON_SHAPE_NONE;")?;
+            writeln!(self.out, "static uint32_t tachyon_shape_epoch_{i} = 0U;")?;
         }
         Ok(())
     }
@@ -993,17 +1137,11 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                             && let Some(&shape_id) = ctx.known_shapes.get(&lid)
                             && let Some(slot_idx) = self.find_shape_slot(shape_id, *sid)
                         {
-                            let sh_var = self.fresh_tmp("sh");
                             writeln!(
                                 self.out,
-                                "{pad}uint32_t {sh_var} = tachyon_obj_shape(cx, {obj_box});"
-                            )?;
-                            writeln!(
-                                self.out,
-                                "{pad}if (__builtin_expect({sh_var} != TACHYON_SHAPE_NONE && {sh_var} == tachyon_shape_cache_{} && tachyon_obj_slot_set(cx, {obj_box}, {slot_idx}U, {val_box}), 1)) {{}}",
+                                "{pad}if (__builtin_expect(!tachyon_known_slot_set(cx, {obj_box}, tachyon_shape_cache_{0}, tachyon_shape_epoch_{0}, {slot_idx}U, {val_box}), 0)) {{",
                                 shape_id.0
                             )?;
-                            writeln!(self.out, "{pad}else {{")?;
                             let ic_id = self.fresh_ic();
                             writeln!(self.out, "{pad}    static TachyonPropIC _ic_{ic_id} = TACHYON_PROP_IC_INIT;")?;
                             let mark = self.emit_root_enter(ctx, *safepoint, &extra_roots, indent + 1)?;
@@ -1045,10 +1183,12 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                         self.restore_temp_roots(ctx, saved_t, indent)?;
                         let val_box = self.emit_box_jsval(ctx, &val, value, indent)?;
                         extra_roots.push(val_box.clone());
-                        let mark = self.emit_root_enter(ctx, *safepoint, &extra_roots, indent)?;
-                        writeln!(self.out, "{pad}_st = tachyon_set_prop(cx, {obj_box}, {k_box}, {val_box});")?;
-                        self.emit_root_exit(ctx, mark, indent)?;
-                        self.emit_err_jump(ctx, indent)?;
+                        writeln!(self.out, "{pad}if (__builtin_expect(!tachyon_computed_set_fast(cx, {obj_box}, {k_box}, {val_box}), 0)) {{")?;
+                        let mark = self.emit_root_enter(ctx, *safepoint, &extra_roots, indent + 1)?;
+                        writeln!(self.out, "{pad}    _st = tachyon_set_prop(cx, {obj_box}, {k_box}, {val_box});")?;
+                        self.emit_root_exit(ctx, mark, indent + 1)?;
+                        self.emit_err_jump(ctx, indent + 1)?;
+                        writeln!(self.out, "{pad}}}")?;
                     }
                 }
             }
@@ -1405,16 +1545,25 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                 ConstLit::Null => Ok("TACHYON_VAL_NULL".to_owned()),
                 ConstLit::Undefined => Ok("TACHYON_VAL_UNDEFINED".to_owned()),
                 ConstLit::String(sid) => {
-                    let dst = self.fresh_tmp("str");
-                    writeln!(self.out, "{pad}uint64_t {dst} = TACHYON_VAL_UNDEFINED;")?;
-                    let mark = self.emit_root_enter(ctx, None, &[], indent)?;
                     writeln!(
                         self.out,
-                        "{pad}_st = tachyon_new_string(cx, tachyon_str_{0}.ptr, tachyon_str_{0}.len, &{dst});",
+                        "{pad}if (__builtin_expect(tachyon_sval_hv_{0} != (const void *)tachyon_heap_view(cx), 0)) {{",
                         sid.0
                     )?;
-                    self.emit_root_exit(ctx, mark, indent)?;
-                    self.emit_err_jump(ctx, indent)?;
+                    writeln!(
+                        self.out,
+                        "{pad}    _st = tachyon_const_string(cx, tachyon_str_{0}, &tachyon_sval_{0});",
+                        sid.0
+                    )?;
+                    self.emit_err_jump(ctx, indent + 1)?;
+                    writeln!(
+                        self.out,
+                        "{pad}    tachyon_sval_hv_{0} = (const void *)tachyon_heap_view(cx);",
+                        sid.0
+                    )?;
+                    writeln!(self.out, "{pad}}}")?;
+                    let dst = format!("tachyon_sval_{}", sid.0);
+                    ctx.non_heap_temps.insert(dst.clone());
                     Ok(dst)
                 }
             },
@@ -1714,7 +1863,8 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                 if vals.is_empty() {
                     writeln!(
                         self.out,
-                        "{pad}_st = tachyon_new_object_lit(cx, NULL, NULL, 0U, &{dst});"
+                        "{pad}_st = tachyon_new_object_lit_cached(cx, NULL, NULL, 0U, &tachyon_shape_cache_{0}, &tachyon_shape_epoch_{0}, &{dst});",
+                        shape.0
                     )?;
                 } else {
                     let arr_var = self.fresh_tmp("ovals");
@@ -1726,19 +1876,13 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                     )?;
                     writeln!(
                         self.out,
-                        "{pad}_st = tachyon_new_object_lit(cx, tachyon_shape_keys_{}, {arr_var}, {}U, &{dst});",
+                        "{pad}_st = tachyon_new_object_lit_cached(cx, tachyon_shape_keys_{0}, {arr_var}, {1}U, &tachyon_shape_cache_{0}, &tachyon_shape_epoch_{0}, &{dst});",
                         shape.0,
                         vals.len()
                     )?;
                 }
                 self.emit_root_exit(ctx, mark, indent)?;
                 self.emit_err_jump(ctx, indent)?;
-                // Populate compile-time shape cache on first allocation
-                writeln!(
-                    self.out,
-                    "{pad}if (__builtin_expect(tachyon_shape_cache_{0} == TACHYON_SHAPE_NONE, 0)) tachyon_shape_cache_{0} = tachyon_obj_shape(cx, {dst});",
-                    shape.0
-                )?;
                 Ok(dst)
             }
             ExprKind::NewArray { elements, safepoint } => {
@@ -1809,21 +1953,11 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                             && let Some(&shape_id) = ctx.known_shapes.get(&lid)
                             && let Some(slot_idx) = self.find_shape_slot(shape_id, *sid)
                         {
-                            let sh_var = self.fresh_tmp("sh");
                             writeln!(
                                 self.out,
-                                "{pad}uint32_t {sh_var} = tachyon_obj_shape(cx, {obj_box});"
-                            )?;
-                            writeln!(
-                                self.out,
-                                "{pad}if (__builtin_expect({sh_var} != TACHYON_SHAPE_NONE && {sh_var} == tachyon_shape_cache_{}, 1)) {{",
+                                "{pad}if (__builtin_expect(!tachyon_known_slot_get(cx, {obj_box}, tachyon_shape_cache_{0}, tachyon_shape_epoch_{0}, {slot_idx}U, &{dst}), 0)) {{",
                                 shape_id.0
                             )?;
-                            writeln!(
-                                self.out,
-                                "{pad}    {dst} = tachyon_obj_slot_get(cx, {obj_box}, {slot_idx}U);"
-                            )?;
-                            writeln!(self.out, "{pad}}} else {{")?;
                             let ic_id = self.fresh_ic();
                             writeln!(self.out, "{pad}    static TachyonPropIC _ic_{ic_id} = TACHYON_PROP_IC_INIT;")?;
                             let mark = self.emit_root_enter(ctx, *safepoint, &[obj_box.clone()], indent + 1)?;
@@ -1860,10 +1994,12 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                         let k = self.emit_expr(ctx, kexpr, indent)?;
                         self.restore_temp_roots(ctx, saved_t, indent)?;
                         let k_box = self.emit_coerce(ctx, &k, kexpr.ty, ValType::JsVal, indent)?;
-                        let mark = self.emit_root_enter(ctx, *safepoint, &[obj_box.clone(), k_box.clone()], indent)?;
-                        writeln!(self.out, "{pad}_st = tachyon_get_prop(cx, {obj_box}, {k_box}, &{dst});")?;
-                        self.emit_root_exit(ctx, mark, indent)?;
-                        self.emit_err_jump(ctx, indent)?;
+                        writeln!(self.out, "{pad}if (__builtin_expect(!tachyon_computed_get_fast(cx, {obj_box}, {k_box}, &{dst}), 0)) {{")?;
+                        let mark = self.emit_root_enter(ctx, *safepoint, &[obj_box.clone(), k_box.clone()], indent + 1)?;
+                        writeln!(self.out, "{pad}    _st = tachyon_get_prop(cx, {obj_box}, {k_box}, &{dst});")?;
+                        self.emit_root_exit(ctx, mark, indent + 1)?;
+                        self.emit_err_jump(ctx, indent + 1)?;
+                        writeln!(self.out, "{pad}}}")?;
                     }
                 }
                 self.emit_coerce(ctx, &dst, ValType::JsVal, expr.ty, indent)
@@ -2152,7 +2288,7 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                     let inner_saved = ctx.active_temp_roots.len();
                     self.push_temp_root(ctx, &acc_var, indent + 1)?;
                     if method_id == 0 {
-                        writeln!(self.out, "{p1}_st = tachyon_new_array(cx, &{dst});")?;
+                        writeln!(self.out, "{p1}_st = tachyon_new_array(cx, NULL, 0U, &{dst});")?;
                         self.emit_err_jump(ctx, indent + 1)?;
                     } else if method_id == 1 {
                         writeln!(self.out, "{p1}_st = tachyon_new_array_sized(cx, {mlen}, &{dst});")?;
@@ -2223,8 +2359,10 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                             self.emit_truthy(ctx, &cb_ret, cb_fn.return_type, indent + 2)?
                         };
                         writeln!(self.out, "{p2}if ({cond_expr}) {{")?;
-                        writeln!(self.out, "{p2}    _st = tachyon_array_push1(cx, {dst}, {mel}, NULL);")?;
-                        writeln!(self.out, "{p2}    if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto L_fn_err; }}")?;
+                        writeln!(self.out, "{p2}    if (__builtin_expect(!tachyon_array_push1_fast(cx, {dst}, {mel}, NULL), 0)) {{")?;
+                        writeln!(self.out, "{p2}        _st = tachyon_array_push1(cx, {dst}, {mel}, NULL);")?;
+                        writeln!(self.out, "{p2}        if (_st != TACHYON_ABI_STATUS_OK) {{ tachyon_swap_env_raw(cx, {prev_env}); goto L_fn_err; }}")?;
+                        writeln!(self.out, "{p2}    }}")?;
                         writeln!(self.out, "{p2}}}")?;
                     } else if method_id == 1 {
                         // map
@@ -2313,11 +2451,13 @@ static inline TachyonAbiStatus_t tachyon_prop_set_inline(
                     self.restore_temp_roots(ctx, saved_temps, indent)?;
                     let dst = self.fresh_tmp("push");
                     writeln!(self.out, "{pad}uint64_t {dst} = TACHYON_VAL_UNDEFINED;")?;
-                    let mark = self.emit_root_enter(ctx, *safepoint, &[rbox.clone(), abox.clone()], indent)?;
-                    writeln!(self.out, "{pad}_st = tachyon_array_push1(cx, {rbox}, {abox}, &{dst});")?;
-                    self.emit_root_exit(ctx, mark, indent)?;
-                    self.emit_err_jump(ctx, indent)?;
-                    self.emit_refresh_fast_arrays(ctx, indent)?;
+                    writeln!(self.out, "{pad}if (__builtin_expect(!tachyon_array_push1_fast(cx, {rbox}, {abox}, &{dst}), 0)) {{")?;
+                    let mark = self.emit_root_enter(ctx, *safepoint, &[rbox.clone(), abox.clone()], indent + 1)?;
+                    writeln!(self.out, "{pad}    _st = tachyon_array_push1(cx, {rbox}, {abox}, &{dst});")?;
+                    self.emit_root_exit(ctx, mark, indent + 1)?;
+                    self.emit_err_jump(ctx, indent + 1)?;
+                    self.emit_refresh_fast_arrays(ctx, indent + 1)?;
+                    writeln!(self.out, "{pad}}}")?;
                     return self.emit_coerce(ctx, &dst, ValType::JsVal, expr.ty, indent);
                 }
                 let mut extra_roots = Vec::new();

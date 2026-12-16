@@ -315,6 +315,11 @@ macro_rules! identifier {
             pub const fn index(self) -> u32 {
                 self.0
             }
+
+            #[inline]
+            pub const fn from_index(index: u32) -> Self {
+                $name(index)
+            }
         }
 
         impl fmt::Debug for $name {

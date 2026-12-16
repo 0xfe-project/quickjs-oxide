@@ -243,6 +243,11 @@ impl<T: Record> Arena<T> {
     }
 
     #[inline]
+    pub fn as_mut_ptr(&mut self) -> *mut T {
+        self.records.as_mut_ptr()
+    }
+
+    #[inline]
     pub fn len(&self) -> u32 {
         self.records.len() as u32
     }
