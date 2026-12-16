@@ -158,6 +158,7 @@ pub struct Heap {
     /// Weak in key and dependents.
     pub(crate) prototypes: FxHashMap<ObjectId, PrototypeInfo>,
     pub(crate) roots: Roots,
+    pub(crate) aot_view: crate::aot::AotHeapViewCell,
     pub(crate) gc: GcState,
     /// The register file and the frame table: fixed roots, so a safepoint marks
     /// the running frames with no parameter.
@@ -270,6 +271,11 @@ impl Heap {
 
     pub fn roots_ref(&self) -> &RootStack {
         &self.roots.stack
+    }
+
+    #[inline]
+    pub(crate) fn shadow_roots_head_ptr(&self) -> *mut *mut crate::aot::AotRootFrame {
+        self.roots.shadow.head_ptr()
     }
 
     pub fn handles(&mut self) -> &mut Handles {

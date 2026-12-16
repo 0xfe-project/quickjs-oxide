@@ -147,6 +147,8 @@ pub struct Roots {
     /// Runtime roots: the realm's global object and intrinsics, and from later
     /// phases the job queue and module registry.
     pub fixed: Vec<Value>,
+    /// Shadow root frames pushed inline by AOT-compiled C functions.
+    pub shadow: crate::aot::ShadowRootHead,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -494,6 +496,7 @@ impl Heap {
         stack.extend_from_slice(self.roots.stack.values());
         stack.extend(self.roots.handles.values());
         stack.extend_from_slice(&self.roots.fixed);
+        self.roots.shadow.push_roots_to(&mut stack);
         for job in &self.jobs {
             job.trace(&mut stack);
         }

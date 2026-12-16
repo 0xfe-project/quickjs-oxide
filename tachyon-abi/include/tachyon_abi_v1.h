@@ -67,6 +67,16 @@ tachyon_array_fast_buf (
     uint32_t * out_len);
 
 /** \brief
+ *  Fast single-element `arr.push(value)` helper with full JS fallback.
+ */
+TachyonAbiStatus_t
+tachyon_array_push1 (
+    void * cx,
+    uint64_t receiver,
+    uint64_t value,
+    uint64_t * out_val);
+
+/** \brief
  *  Calls `callee` with `this_val` and `args[0..argc]`.
  */
 TachyonAbiStatus_t
@@ -332,7 +342,6 @@ tachyon_rt_free (
  */
 void *
 tachyon_rt_new (
-    int32_t gc_enabled,
     uint32_t gc_stress_interval);
 
 /** \brief
@@ -499,15 +508,39 @@ tachyon_val_from_i32 (
 #define TACHYON_VAL_TRUE      0xFFFA000000000004ULL
 #define TACHYON_SHAPE_NONE    0xFFFFFFFFU
 
-/* Compile-time GC toggle (1 = automatic GC enabled, 0 = manual/disabled for pure numeric baselines). */
-#ifndef TACHYON_GC_ENABLED
-#define TACHYON_GC_ENABLED 1
-#endif
-
 /* Compile-time GC stress interval (0 = disabled). */
 #ifndef TACHYON_GC_STRESS_INTERVAL
 #define TACHYON_GC_STRESS_INTERVAL 0U
 #endif
+
+/* C-visible shadow root frame (matches oxide_core::aot::AotRootFrame).
+ * AotCx stores `TachyonRootFrame **shadow_head` at byte offset 0 so AOT C
+ * functions link/unlink frames inline with zero FFI at safepoints. */
+typedef struct TachyonRootFrame {
+    struct TachyonRootFrame *prev;
+    uint64_t *slots;
+    uint32_t count;
+    uint32_t _pad;
+} TachyonRootFrame;
+
+static inline void tachyon_shadow_push(
+    void *cx,
+    TachyonRootFrame *frame,
+    uint64_t *slots,
+    uint32_t count)
+{
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    frame->prev = *head;
+    frame->slots = slots;
+    frame->count = count;
+    frame->_pad = 0U;
+    *head = frame;
+}
+
+static inline void tachyon_shadow_pop(void *cx, TachyonRootFrame *frame) {
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    *head = frame->prev;
+}
 
 /* Helper to build a TachyonAbiStr_t from a C string literal. */
 #define TACHYON_ABI_STR(lit) ((TachyonAbiStr_t){ (const uint8_t *)(lit), sizeof(lit) - 1 })

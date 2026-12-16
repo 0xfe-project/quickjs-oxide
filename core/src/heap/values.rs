@@ -497,6 +497,16 @@ impl ValueHeap {
         self.values.len()
     }
 
+    #[inline]
+    pub fn as_mut_ptr(&mut self) -> *mut Value {
+        self.values.as_mut_ptr()
+    }
+
+    #[inline]
+    pub fn len(&self) -> u32 {
+        self.values.len() as u32
+    }
+
     /// Slots sitting in free lists.
     pub fn free_slots(&self) -> usize {
         self.free_slots

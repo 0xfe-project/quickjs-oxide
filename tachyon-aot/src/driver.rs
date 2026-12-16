@@ -24,8 +24,6 @@ pub struct NativeBuildConfig {
     pub abi_static_lib: PathBuf,
     /// C optimization level (e.g. `"-O2"`, `"-O3"`, `"-O0"`).
     pub opt_level: String,
-    /// Compile-time GC toggle (`TACHYON_GC_ENABLED`).
-    pub gc_enabled: bool,
     /// Compile-time GC stress interval (`TACHYON_GC_STRESS_INTERVAL`).
     pub gc_stress_interval: u32,
     /// Optional path to keep the generated C file for inspection.
@@ -47,7 +45,6 @@ impl NativeBuildConfig {
             abi_include_dir: workspace_root.join("tachyon-abi/include"),
             abi_static_lib: workspace_root.join(format!("target/{profile}/libtachyon_abi.a")),
             opt_level: if release { "-O3".to_owned() } else { "-O2".to_owned() },
-            gc_enabled: true,
             gc_stress_interval: 0,
             keep_c_path: None,
         }
@@ -104,7 +101,6 @@ pub fn compile_source_to_native(
     let c_cfg = CBackendConfig {
         emit_main: true,
         fallback_js_source: Some(fallback_js),
-        gc_enabled: config.gc_enabled,
         gc_stress_interval: config.gc_stress_interval,
     };
     let c_output = compile_with_backend(&module, &CBackend::new(c_cfg)).map_err(|e| {

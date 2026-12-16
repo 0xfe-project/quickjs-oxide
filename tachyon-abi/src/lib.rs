@@ -23,7 +23,7 @@ fn key_from_str(cx: &mut AotCx<'_>, s: &str) -> Result<PropertyKey, oxide_core::
     let units: Vec<u16> = s.encode_utf16().collect();
     cx.native_mut().key_from_units(&units)
 }
-use quickjs_oxide::engine::api::core::{EvalOptions, GcPolicy, QjsHelpers, Runtime};
+use quickjs_oxide::engine::api::core::{EvalOptions, QjsHelpers, Runtime};
 use safer_ffi::prelude::*;
 
 /// Status returned by `tachyon_abi_v1` runtime helpers and AOT entry points.
@@ -748,6 +748,32 @@ pub extern "C" fn tachyon_len_get(
     }
 }
 
+/// Fast single-element `arr.push(value)` helper with full JS fallback.
+#[ffi_export]
+pub extern "C" fn tachyon_array_push1(
+    cx: *mut c_void,
+    receiver: u64,
+    value: u64,
+    out_val: *mut u64,
+) -> TachyonAbiStatus {
+    let cx = unsafe { cx_mut(cx) };
+    match cx
+        .native_mut()
+        .array_push_one(Value::from_bits(receiver), Value::from_bits(value))
+    {
+        Ok(res) => {
+            if !out_val.is_null() {
+                unsafe { *out_val = res.bits() };
+            }
+            TachyonAbiStatus::Ok
+        }
+        Err(throw) => {
+            cx.set_exception(throw.0);
+            TachyonAbiStatus::Threw
+        }
+    }
+}
+
 /// Fast-loop hoisting helper for dense JS Arrays.
 #[ffi_export]
 pub extern "C" fn tachyon_array_fast_buf(
@@ -1167,11 +1193,8 @@ struct StandaloneRuntime {
 
 /// Creates a standalone runtime for a compiled AOT native executable.
 #[ffi_export]
-pub extern "C" fn tachyon_rt_new(gc_enabled: i32, gc_stress_interval: u32) -> *mut c_void {
+pub extern "C" fn tachyon_rt_new(gc_stress_interval: u32) -> *mut c_void {
     let rt = Runtime::new();
-    if gc_enabled == 0 {
-        let _ = rt.set_gc_policy(GcPolicy::Manual);
-    }
     if gc_stress_interval > 0 {
         let _ = rt.set_gc_stress(Some(gc_stress_interval));
     }
@@ -1343,15 +1366,39 @@ fn generate_c_header() -> std::io::Result<()> {
 #define TACHYON_VAL_TRUE      0xFFFA000000000004ULL
 #define TACHYON_SHAPE_NONE    0xFFFFFFFFU
 
-/* Compile-time GC toggle (1 = automatic GC enabled, 0 = manual/disabled for pure numeric baselines). */
-#ifndef TACHYON_GC_ENABLED
-#define TACHYON_GC_ENABLED 1
-#endif
-
 /* Compile-time GC stress interval (0 = disabled). */
 #ifndef TACHYON_GC_STRESS_INTERVAL
 #define TACHYON_GC_STRESS_INTERVAL 0U
 #endif
+
+/* C-visible shadow root frame (matches oxide_core::aot::AotRootFrame).
+ * AotCx stores `TachyonRootFrame **shadow_head` at byte offset 0 so AOT C
+ * functions link/unlink frames inline with zero FFI at safepoints. */
+typedef struct TachyonRootFrame {
+    struct TachyonRootFrame *prev;
+    uint64_t *slots;
+    uint32_t count;
+    uint32_t _pad;
+} TachyonRootFrame;
+
+static inline void tachyon_shadow_push(
+    void *cx,
+    TachyonRootFrame *frame,
+    uint64_t *slots,
+    uint32_t count)
+{
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    frame->prev = *head;
+    frame->slots = slots;
+    frame->count = count;
+    frame->_pad = 0U;
+    *head = frame;
+}
+
+static inline void tachyon_shadow_pop(void *cx, TachyonRootFrame *frame) {
+    TachyonRootFrame **head = *(TachyonRootFrame ***)cx;
+    *head = frame->prev;
+}
 
 /* Helper to build a TachyonAbiStr_t from a C string literal. */
 #define TACHYON_ABI_STR(lit) ((TachyonAbiStr_t){ (const uint8_t *)(lit), sizeof(lit) - 1 })

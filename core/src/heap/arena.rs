@@ -237,6 +237,16 @@ impl<T: Record> Arena<T> {
         self.records.len()
     }
 
+    #[inline]
+    pub fn as_ptr(&self) -> *const T {
+        self.records.as_ptr()
+    }
+
+    #[inline]
+    pub fn len(&self) -> u32 {
+        self.records.len() as u32
+    }
+
     /// Bytes of record storage and bitmaps.
     fn bytes_without_extra(&self) -> usize {
         #[allow(unused_mut)]

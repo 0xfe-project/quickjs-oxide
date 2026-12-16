@@ -544,6 +544,55 @@ impl NativeCx<'_> {
         self.heap.alloc_object(ObjectKind::Ordinary, prototype, 4)
     }
 
+    /// Fast path for `receiver.push(value)` on dense ordinary Arrays with pristine `Array.prototype.push`.
+    /// Falls back to full JS property lookup + call when invariants do not hold.
+    pub fn array_push_one(&mut self, receiver: Value, value: Value) -> Result<Value, Throw> {
+        if let Some(obj_id) = receiver.as_object() {
+            let header = *self.heap.header(obj_id);
+            if header.kind == ObjectKind::Array
+                && !header.has(crate::heap::object::flags::SPARSE)
+                && header.has(crate::heap::object::flags::EXTENSIBLE)
+                && !header.has(crate::heap::object::flags::LENGTH_READONLY)
+                && self.heap.holes_writable()
+                && header.payload < u32::MAX - 1
+            {
+                let array_proto = self.realm.intrinsic(crate::Intrinsic::ArrayPrototype);
+                let push_key = crate::runtime::Names::key(self.realm.names.push);
+                if self.heap.prototype_of(obj_id) == Some(array_proto)
+                    && self.heap.lookup_own(obj_id, push_key).is_none()
+                    && let Some((slot, pflags)) = self.heap.lookup_own(array_proto, push_key)
+                    && !pflags.has(crate::shape::PropertyFlags::ACCESSOR)
+                    && let Some(push_fn) = self.heap.get_slot(array_proto, slot).as_object()
+                    && self.heap.object_kind(push_fn) == ObjectKind::Function
+                    && self.heap.function_record(push_fn).native
+                        == crate::builtins::Native::ArrayPush.index()
+                {
+                    let len = header.payload;
+                    self.heap
+                        .set_element(obj_id, len, value)
+                        .map_err(|error| crate::vm::error::heap_error(&self.cx(), error))?;
+                    return Ok(crate::vm::property::length_value(len + 1));
+                }
+            }
+        }
+        let push_key = crate::runtime::Names::key(self.realm.names.push);
+        let mark = self.heap.roots().mark();
+        self.heap.roots().push(receiver);
+        self.heap.roots().push(value);
+        let res = (|| {
+            let callee = if let Some(obj_id) = receiver.as_object() {
+                self.get(obj_id, push_key, receiver)?
+            } else {
+                let key_val = Value::string(self.realm.names.push);
+                self.get_computed(receiver, key_val)?
+            };
+            self.heap.roots().push(callee);
+            self.call(callee, receiver, &[value])
+        })();
+        self.heap.roots().truncate(mark);
+        res
+    }
+
     /// `CreateArrayFromList(values)`.
     pub fn new_array_from(&mut self, values: &[Value]) -> Result<ObjectId, Throw> {
         let mut cx = self.cx();

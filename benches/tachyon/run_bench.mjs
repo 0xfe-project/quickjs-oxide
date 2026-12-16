@@ -13,19 +13,19 @@ const nodeBin = process.env.NODE_BIN || '/home/lemonhx/.nvm/versions/node/v26.14
 const bunBin = process.env.BUN_BIN || '/home/lemonhx/.bun/bin/bun';
 
 const benches = [
-  { name: 'fib', numericNoGc: true },
-  { name: 'intloop', numericNoGc: true },
-  { name: 'floatloop', numericNoGc: true },
-  { name: 'sieve', numericNoGc: false },
-  { name: 'matmul', numericNoGc: false },
-  { name: 'nbody', numericNoGc: false },
-  { name: 'quicksort', numericNoGc: false },
-  { name: 'arrayops', numericNoGc: false },
-  { name: 'closures', numericNoGc: false },
-  { name: 'shape-objfield', numericNoGc: false },
-  { name: 'strconcat', numericNoGc: false },
-  { name: 'alloc', numericNoGc: false },
-  { name: 'mapfilter', numericNoGc: false },
+  { name: 'fib' },
+  { name: 'intloop' },
+  { name: 'floatloop' },
+  { name: 'sieve' },
+  { name: 'matmul' },
+  { name: 'nbody' },
+  { name: 'quicksort' },
+  { name: 'arrayops' },
+  { name: 'closures' },
+  { name: 'shape-objfield' },
+  { name: 'strconcat' },
+  { name: 'alloc' },
+  { name: 'mapfilter' },
 ];
 
 const tmpDir = '/tmp/tachyon_bench_run';
@@ -57,17 +57,11 @@ let allMatched = true;
 for (const b of benches) {
   const tsPath = resolve(__dirname, b.name + '.ts');
   const jsPath = resolve(tmpDir, b.name + '.js');
-  const binGc = resolve(tmpDir, b.name + '_gc1');
-  const binNoGc = resolve(tmpDir, b.name + '_gc0');
+  const bin = resolve(tmpDir, b.name + '_aot');
 
-  execFileSync(aotc, [tsPath, '--release', '--emit-js', jsPath, '-o', binGc], { stdio: 'pipe' });
-  let noGcRes = null;
-  if (b.numericNoGc) {
-    execFileSync(aotc, [tsPath, '--release', '--no-gc', '-o', binNoGc], { stdio: 'pipe' });
-    noGcRes = runTimed(binNoGc, [], 3);
-  }
+  execFileSync(aotc, [tsPath, '--release', '--emit-js', jsPath, '-o', bin], { stdio: 'pipe' });
 
-  const aotRes = runTimed(binGc, [], 3);
+  const aotRes = runTimed(bin, [], 3);
   const qjsRes = runTimed(qjs, [jsPath], 3);
   const nodeRes = runTimed(nodeBin, [tsPath], 3);
   const bunRes = runTimed(bunBin, [tsPath], 3);
@@ -75,15 +69,13 @@ for (const b of benches) {
   const match =
     aotRes.stdout === qjsRes.stdout &&
     aotRes.stdout === nodeRes.stdout &&
-    aotRes.stdout === bunRes.stdout &&
-    (!noGcRes || noGcRes.stdout === aotRes.stdout);
+    aotRes.stdout === bunRes.stdout;
   if (!match) allMatched = false;
 
   const row = {
     name: b.name,
     match,
     aotMs: aotRes.ms,
-    aotNoGcMs: noGcRes ? noGcRes.ms : null,
     qjsMs: qjsRes.ms,
     nodeMs: nodeRes.ms,
     bunMs: bunRes.ms,
@@ -92,7 +84,7 @@ for (const b of benches) {
   };
   rows.push(row);
   console.error(
-    `[${b.name}] match=${match} | AOT=${row.aotMs}ms${row.aotNoGcMs !== null ? ` (noGC=${row.aotNoGcMs}ms)` : ''} | qjs=${row.qjsMs}ms (${row.speedupVsQjs}x) | Node=${row.nodeMs}ms | Bun=${row.bunMs}ms`
+    `[${b.name}] match=${match} | AOT=${row.aotMs}ms | qjs=${row.qjsMs}ms (${row.speedupVsQjs}x) | Node=${row.nodeMs}ms | Bun=${row.bunMs}ms`
   );
 }
 

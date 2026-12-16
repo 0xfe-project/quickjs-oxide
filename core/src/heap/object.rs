@@ -142,6 +142,7 @@ pub mod flags {
 }
 
 /// One fixed-size record per object (20 bytes).
+#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ObjectHeader {
     pub shape: ShapeId,
