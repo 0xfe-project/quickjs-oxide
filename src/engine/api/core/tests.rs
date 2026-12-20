@@ -771,3 +771,66 @@ fn handles_a_host_function_drops_are_released_after_each_call() {
         .unwrap();
     assert!(highest.get() < 16, "{} live handles", highest.get());
 }
+
+#[test]
+fn regexp_backtracking_polls_host_interrupt_and_is_uncatchable() {
+    struct TripAfter {
+        remaining: usize,
+    }
+    impl super::Host for TripAfter {
+        fn interrupt(&mut self) -> bool {
+            if self.remaining == 0 {
+                true
+            } else {
+                self.remaining -= 1;
+                false
+            }
+        }
+    }
+    for source in [
+        "try { /^(a+)+$/.test('a'.repeat(30) + '!'); } catch (e) {}",
+        "try { /^(\\u3042+)+$/.test('\\u3042'.repeat(30) + '!'); } catch (e) {}",
+    ] {
+        let runtime = Runtime::with_host(TripAfter { remaining: 2 }, RuntimeOptions::default());
+        assert_eq!(
+            runtime
+                .context()
+                .eval_with_filename(source, "redos#r1-1.js"),
+            Err(RuntimeError::Interrupted),
+            "{source}"
+        );
+        let stack = runtime
+            .take_interrupt_stack()
+            .expect("interrupt stack should be captured");
+        assert!(stack.contains("redos#r1-1.js"), "{stack}");
+    }
+}
+
+#[test]
+fn interrupt_captures_stack_of_interrupted_frame() {
+    struct TripAfter {
+        remaining: usize,
+    }
+    impl super::Host for TripAfter {
+        fn interrupt(&mut self) -> bool {
+            if self.remaining == 0 {
+                true
+            } else {
+                self.remaining -= 1;
+                false
+            }
+        }
+    }
+    let runtime = Runtime::with_host(TripAfter { remaining: 2 }, RuntimeOptions::default());
+    assert_eq!(
+        runtime
+            .context()
+            .eval_with_filename("while (true) {}", "spin#r2-3.js"),
+        Err(RuntimeError::Interrupted)
+    );
+    let stack = runtime
+        .take_interrupt_stack()
+        .expect("interrupt stack should be captured");
+    assert!(stack.contains("spin#r2-3.js"), "{stack}");
+    assert_eq!(runtime.take_interrupt_stack(), None);
+}

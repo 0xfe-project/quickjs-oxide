@@ -593,20 +593,36 @@ fn run(
     start: usize,
 ) -> Result<Option<RegExpMatch>, Throw> {
     let compiled = cx.heap.regexps.program(program);
+    let already_interrupted = cx.heap.vm.interrupted;
+    let scratch = &cx.host.regexp_scratch;
+    let flag = &cx.host.interrupt;
+    let hooks = &mut *cx.host.hooks;
+    let mut check_interrupt = || {
+        already_interrupted || flag.load(core::sync::atomic::Ordering::Relaxed) || hooks.interrupt()
+    };
     let result = match &cx.heap.string(string).repr() {
         StringRepr::OneByte(bytes) => oxide_regexp::execute_latin1_with_interrupt(
-            &cx.host.regexp_scratch,
+            scratch,
             compiled,
             bytes,
             start,
-            || false,
+            &mut check_interrupt,
         ),
-        StringRepr::TwoByte(units) => {
-            oxide_regexp::execute(&cx.host.regexp_scratch, compiled, units, start)
-        }
+        StringRepr::TwoByte(units) => oxide_regexp::execute_with_interrupt(
+            scratch,
+            compiled,
+            units,
+            start,
+            &mut check_interrupt,
+        ),
     };
     result.map_err(|failure| match failure {
         ExecError::OutOfMemory => error::oom(cx.realm),
+        ExecError::Interrupted => {
+            cx.heap.vm.interrupted = true;
+            cx.heap.vm.poll = 1;
+            error::throw(cx, ErrorKind::Internal, "interrupted")
+        }
         other => error::throw(cx, ErrorKind::Internal, &other.to_string()),
     })
 }

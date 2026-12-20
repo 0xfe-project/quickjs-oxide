@@ -209,6 +209,9 @@ impl View<'_> {
     /// `Interrupted`, and the outermost entry ends its unwinding.
     pub(crate) fn thrown(&mut self, thrown: oxide_core::Throw) -> RuntimeError {
         if self.core.is_interrupted() {
+            if self.shared.last_interrupt_stack.borrow().is_none() {
+                *self.shared.last_interrupt_stack.borrow_mut() = self.core.error_stack(thrown.0);
+            }
             if self.core.owns_code() {
                 self.core.clear_interrupted();
             }

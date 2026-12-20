@@ -76,6 +76,8 @@ pub(crate) struct Shared {
     pub(crate) poisoned: Cell<bool>,
     /// The core's interrupt flag, which `InterruptHandle`s share.
     interrupt: Arc<AtomicBool>,
+    /// The backtrace captured from the most recent interrupt, cleared on entry or take.
+    pub(crate) last_interrupt_stack: RefCell<Option<String>>,
     pub(crate) loader: RefCell<Option<Box<dyn ModuleLoader>>>,
     pub(crate) modules: RefCell<HashMap<String, Preloaded>>,
     pub(crate) debug_info: Cell<DebugInfoMode>,
@@ -264,6 +266,7 @@ impl Runtime {
         Runtime {
             shared: Rc::new(Shared {
                 interrupt,
+                last_interrupt_stack: RefCell::new(None),
                 inner: RefCell::new(Inner { core }),
                 released: RefCell::new(Vec::new()),
                 poisoned: Cell::new(false),
@@ -293,6 +296,7 @@ impl Runtime {
             .map_err(|_| RuntimeError::Reentered)?;
         self.shared.drain_released(&mut inner.core.native_cx());
         if CURRENT.with(|current| current.borrow().is_empty()) {
+            self.shared.last_interrupt_stack.borrow_mut().take();
             inner.core.native_cx().clear_interrupted();
             // The loop's re-entries may use the thread's stack past what this
             // entry needs to unwind an error: QuickJS's one-MiB budget, which
@@ -341,6 +345,11 @@ impl Runtime {
         InterruptHandle {
             flag: Arc::clone(&self.shared.interrupt),
         }
+    }
+
+    /// The backtrace captured from the most recent interrupt, if any; taking it clears the slot.
+    pub fn take_interrupt_stack(&self) -> Option<String> {
+        self.shared.last_interrupt_stack.borrow_mut().take()
     }
 
     /// Whether `Atomics.wait` may block.

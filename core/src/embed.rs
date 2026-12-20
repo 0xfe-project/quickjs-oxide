@@ -266,6 +266,19 @@ impl<'a> NativeCx<'a> {
         self.heap.vm.poll = crate::vm::INTERRUPT_INTERVAL;
     }
 
+    /// The own string `stack` property of an error object, read without
+    /// running JavaScript.
+    pub fn error_stack(&self, value: Value) -> Option<String> {
+        let object = value.as_object()?;
+        let key = crate::runtime::Names::key(self.realm.names.stack);
+        let (slot, flags) = self.heap.lookup_own(object, key)?;
+        if flags.has(crate::shape::PropertyFlags::ACCESSOR) {
+            return None;
+        }
+        let string = self.heap.get_slot(object, slot).as_string()?;
+        Some(self.heap.string_text(string))
+    }
+
     /// Runs `install` with the atoms it interns pinned, as the builtins'
     /// are.
     pub(crate) fn installing<T>(&mut self, install: impl FnOnce(&mut Cx<'_>) -> T) -> T {
